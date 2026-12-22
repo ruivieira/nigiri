@@ -24,7 +24,7 @@ use nigiri_agent::{
     ToolOutput, ToolStartEvent, display_order, observation_detail,
 };
 use nigiri_config::{ToolOutputLines, UiConfig};
-use nigiri_lua::{ChatItem, ChatItemStatus, LuaCommandInfo, WinView};
+use nigiri_lua::{ChatItem, LuaCommandInfo, WinView};
 use nigiri_providers::{ContentBlock, ImageSource, Message, RequestOptions, Role, format_tokens};
 use nigiri_storage::id::NigiriId;
 use ratatui::Frame;
@@ -633,12 +633,7 @@ impl Chat {
     /// spinner item, a terminal status closes it, creating the row when its
     /// running call never reached the transcript.
     pub(crate) fn apply_chat_item(&mut self, item: &ChatItem) {
-        match item.status {
-            ChatItemStatus::Running => self.messages_panel.plugin_item_start(item),
-            ChatItemStatus::Done | ChatItemStatus::Failed | ChatItemStatus::Cancelled => {
-                self.messages_panel.plugin_item_finish(item);
-            }
-        }
+        self.messages_panel.upsert_plugin_item(item);
     }
 
     pub fn set_tool_turn_usage(&mut self, tool_id: &str, usage: String) {
@@ -1058,6 +1053,7 @@ mod tests {
         TurnCompleteEvent,
     };
     use nigiri_config::UiConfig;
+    use nigiri_lua::ChatItemStatus;
     use nigiri_providers::{ImageMediaType, TaskAnswer, TaskEnd, TaskSettled};
     use test_case::test_case;
 
