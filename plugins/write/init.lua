@@ -1,5 +1,5 @@
-local shorten_path = require("maki.shorten_path")
-local ToolView = require("maki.tool_view")
+local shorten_path = require("nigiri.shorten_path")
+local ToolView = require("nigiri.tool_view")
 
 local DESCRIPTION = [[Write content to a file, replacing existing content.
 
@@ -14,7 +14,7 @@ local function write_view_opts(ctx)
 end
 
 local function build_view(content, path, ctx)
-  local buf = maki.ui.buf()
+  local buf = nigiri.ui.buf()
   local view = ToolView.new(buf, write_view_opts(ctx))
   view:set_highlight(content, path:match("%.([^%.]+)$") or "")
   view:finish()
@@ -24,7 +24,7 @@ local function build_view(content, path, ctx)
   return buf
 end
 
-maki.api.register_tool({
+nigiri.api.register_tool({
   name = "write",
   kind = "edit",
   mutable_path = "path",
@@ -55,7 +55,7 @@ maki.api.register_tool({
   },
 
   header = function(input)
-    local buf = maki.ui.buf()
+    local buf = nigiri.ui.buf()
     buf:line({ { shorten_path(input.path or ""), "path" } })
     return buf
   end,
@@ -78,17 +78,17 @@ maki.api.register_tool({
       return { llm_output = "error: content is required", is_error = true }
     end
 
-    local path = maki.fs.abspath(raw)
+    local path = nigiri.fs.abspath(raw)
 
-    local parent = maki.fs.dirname(path)
+    local parent = nigiri.fs.dirname(path)
     if parent then
-      local _, mkdir_err = maki.fs.mkdir(parent, { parents = true })
+      local _, mkdir_err = nigiri.fs.mkdir(parent, { parents = true })
       if mkdir_err then
         return { llm_output = "write error: " .. mkdir_err, is_error = true }
       end
     end
 
-    local write = input.append and maki.fs.append or maki.fs.write
+    local write = input.append and nigiri.fs.append or nigiri.fs.write
     local _, write_err = write(path, content)
     if write_err then
       return { llm_output = "write error: " .. tostring(write_err), is_error = true }
@@ -99,7 +99,7 @@ maki.api.register_tool({
     local llm_output = string.format("wrote %d bytes to %s", byte_count, rel)
     if input.append then
       llm_output = string.format("appended %d bytes to %s", byte_count, rel)
-      local meta = maki.fs.metadata(path)
+      local meta = nigiri.fs.metadata(path)
       if meta then
         llm_output = string.format("%s (file now %d bytes)", llm_output, meta.size)
       end

@@ -7,7 +7,7 @@ group = "Concepts"
 
 # Context
 
-Everything the model knows about your project passes through one context window, and every token in it costs money and attention. This page covers what Maki puts there, when, and where you should put things so they land well.
+Everything the model knows about your project passes through one context window, and every token in it costs money and attention. This page covers what Nigiri puts there, when, and where you should put things so they land well.
 
 ## What loads when
 
@@ -21,36 +21,36 @@ memory tag names                     subdir rules    first read there
 skill names + descriptions           MCP tool defs   tool_search
 ```
 
-The left column is the fixed overhead of every single request, so Maki keeps it small on purpose: a skill contributes one description line, memories one list of tags, a big MCP server one search tool. The bodies stay on disk until the agent asks.
+The left column is the fixed overhead of every single request, so Nigiri keeps it small on purpose: a skill contributes one description line, memories one list of tags, a big MCP server one search tool. The bodies stay on disk until the agent asks.
 
 ## One prompt per session
 
-Maki builds the system prompt and tool definitions once per session and sends the same bytes on every request. Providers cache by prefix, so an edit near the front makes the next request pay for the whole conversation again. On Claude models it also drops earlier thinking.
+Nigiri builds the system prompt and tool definitions once per session and sends the same bytes on every request. Providers cache by prefix, so an edit near the front makes the next request pay for the whole conversation again. On Claude models it also drops earlier thinking.
 
-When something changes mid-session (the date, the model, plan mode, the directory after `/cd`, a new memory tag), Maki appends a short update before your next message.
+When something changes mid-session (the date, the model, plan mode, the directory after `/cd`, a new memory tag), Nigiri appends a short update before your next message.
 
-A fresh prompt is built only on compaction, or for a change an update cannot carry: different tools (`/reload`, `/workflow`, a model with other capabilities) or a resume with different [`--system-prompt` or `--append-system-prompt`](/docs/cli/#shared-flags-detail) text. Such a change starts the cache over, and Maki tells you when it happens.
+A fresh prompt is built only on compaction, or for a change an update cannot carry: different tools (`/reload`, `/workflow`, a model with other capabilities) or a resume with different [`--system-prompt` or `--append-system-prompt`](/docs/cli/#shared-flags-detail) text. Such a change starts the cache over, and Nigiri tells you when it happens.
 
-Claude binds each thinking block to the prompt it was written under. Accounts that enforce this reject a request whose prompt moved under earlier thinking. When that happens Maki drops all earlier thinking once, tells you, and the session goes on. Later thinking is bound to the new prompt.
+Claude binds each thinking block to the prompt it was written under. Accounts that enforce this reject a request whose prompt moved under earlier thinking. When that happens Nigiri drops all earlier thinking once, tells you, and the session goes on. Later thinking is bound to the new prompt.
 
-A resumed session keeps its prompt across Maki upgrades, as long as the upgrade left the tools alone. Run `/compact` to pick up the new default.
+A resumed session keeps its prompt across Nigiri upgrades, as long as the upgrade left the tools alone. Run `/compact` to pick up the new default.
 
-A request carries at most 100 images. Past that, Maki replaces the oldest 25 with a note at once, so the cache breaks once per 25 images rather than on every one.
+A request carries at most 100 images. Past that, Nigiri replaces the oldest 25 with a note at once, so the cache breaks once per 25 images rather than on every one.
 
 ## Plugin prompt overrides
 
 Plugins can replace a named prompt section or a complete template with
-[`maki.api.set_prompt`](/docs/lua-api/#maki-api-set_prompt). Maki keeps its
+[`nigiri.api.set_prompt`](/docs/lua-api/#nigiri-api-set_prompt). Nigiri keeps its
 coding defaults when no plugin replaces them.
 
 ```lua
-maki.api.set_prompt({
+nigiri.api.set_prompt({
     prompt = "system",
     slot = "conventions",
     content = "State uncertainty and cite the evidence you used.",
 })
 
-maki.api.set_prompt({
+nigiri.api.set_prompt({
     prompt = "system",
     content = "You help analyse information.\n{{tool_usage}}\n{{instructions}}",
 })
@@ -76,7 +76,7 @@ Additive hints without `prompt` target all conversational prompts that contain
 the section.
 
 Use `content = ""` to remove default section text or supply an empty template.
-Use [`register_prompt_hint`](/docs/lua-api/#maki-api-register_prompt_hint) to add
+Use [`register_prompt_hint`](/docs/lua-api/#nigiri-api-register_prompt_hint) to add
 text to a section without replacing its default. Additive hints remain in an
 included section after its default is replaced.
 
@@ -101,7 +101,7 @@ keep permission rules in their existing configuration.
 
 ## Instruction files
 
-At session start Maki walks from the project git root down to the working directory (no `.git` root, only the cwd). In each directory it loads **one** project instruction file, first match wins:
+At session start Nigiri walks from the project git root down to the working directory (no `.git` root, only the cwd). In each directory it loads **one** project instruction file, first match wins:
 
 | Order | File |
 |------|------|
@@ -116,26 +116,26 @@ At session start Maki walks from the project git root down to the working direct
 | 9 | `GEMINI.md` |
 | 10 | `CODING_AGENT.md` |
 
-After the match it always loads `AGENTS.local.md` from the same directory if present: that one is yours, keep it gitignored. Closer directories win on conflicts. Finally one global `~/.config/maki/AGENTS.md` for preferences that follow you across projects.
+After the match it always loads `AGENTS.local.md` from the same directory if present: that one is yours, keep it gitignored. Closer directories win on conflicts. Finally one global `~/.config/nigiri/AGENTS.md` for preferences that follow you across projects.
 
 ```
 ~/repo/AGENTS.md           loaded (root)
 ~/repo/AGENTS.local.md     loaded (yours, gitignored)
 ~/repo/api/CLAUDE.md       loaded when cwd is ~/repo/api, wins over root
 ~/repo/web/AGENTS.md       not loaded yet...
-~/.config/maki/AGENTS.md   loaded (global)
+~/.config/nigiri/AGENTS.md   loaded (global)
 ```
 
-That `web/AGENTS.md` is not dead weight. The first time the agent `read`s a file under a subdirectory whose instruction file was never loaded, Maki pulls it in. Monorepo rules live next to the code they govern and cost nothing until someone works there.
+That `web/AGENTS.md` is not dead weight. The first time the agent `read`s a file under a subdirectory whose instruction file was never loaded, Nigiri pulls it in. Monorepo rules live next to the code they govern and cost nothing until someone works there.
 
 Put coding conventions, repo quirks, and off-limits directories in these files. Keep them short; the next section explains why.
 
 ### Your own file list
 
-The table above is the default. `instructions.files` in the global `~/.config/maki/init.lua` replaces it, and `instructions.overrides` narrows it per checkout. Both are personal settings, so a project `init.lua` cannot set them:
+The table above is the default. `instructions.files` in the global `~/.config/nigiri/init.lua` replaces it, and `instructions.overrides` narrows it per checkout. Both are personal settings, so a project `init.lua` cannot set them:
 
 ```lua
-maki.setup({
+nigiri.setup({
     -- Only load CLAUDE.md, wherever it exists:
     instructions = {
         files = { "CLAUDE.md" },
@@ -167,10 +167,10 @@ Rule of thumb: when `AGENTS.md` grows past a screen, the new material probably w
 Naming the file saves the agent a search, which costs a tool call and a few hundred tokens. Type `@` in the chat input to open a completion popup, ranked like the `Ctrl+S` file picker:
 
 ```
-> explain @maki-ui/src/app/mo
+> explain @nigiri-ui/src/app/mo
                 ╭─────────────────────────────────╮
-                │ maki-ui/src/app/mod.rs          │
-                │ maki-ui/src/app/model.rs        │
+                │ nigiri-ui/src/app/mod.rs          │
+                │ nigiri-ui/src/app/model.rs        │
                 ╰ ↑/↓ move Enter insert Esc close ╯
 ```
 
@@ -188,7 +188,7 @@ The inserted path is plain text in your message. Nothing is attached or read unt
 The popup is on by default. To turn it off, set this in `init.lua`:
 
 ```lua
-maki.setup({
+nigiri.setup({
   plugins = {
     completion = { enabled = false },
   },
@@ -201,28 +201,28 @@ Plugins can add their own entries to the popup, such as issues after `#` or peop
 
 ## When the window fills
 
-Long sessions eventually approach the model's context limit. Maki reserves a slice of the window (`agent.compaction_buffer`, default 20%) and before running out it summarizes the older turns and continues from the summary.
+Long sessions eventually approach the model's context limit. Nigiri reserves a slice of the window (`agent.compaction_buffer`, default 20%) and before running out it summarizes the older turns and continues from the summary.
 
 - `/compact` compacts now. `/compact keep the repro steps` steers that one summary.
 - `agent.compaction_instructions` steers every summary.
 - `/usage` shows where the tokens went.
-- `MAKI_DISABLE_AUTOCOMPACT=1` turns off automatic compaction. `/compact` still works.
+- `NIGIRI_DISABLE_AUTOCOMPACT=1` turns off automatic compaction. `/compact` still works.
 
-The [compaction tier](/docs/providers/) model writes the summary when one is set. Maki asks once more when a summary comes back empty or cut off, and a second empty one leaves the session as it was. To write summaries your own way, see the [`agent.compact`](/docs/hooks/#agent-compact) slot.
+The [compaction tier](/docs/providers/) model writes the summary when one is set. Nigiri asks once more when a summary comes back empty or cut off, and a second empty one leaves the session as it was. To write summaries your own way, see the [`agent.compact`](/docs/hooks/#agent-compact) slot.
 
-A plugin can also let the model compact on its own: wrap [`maki.session.request_compact`](/docs/lua-api/#maki-session-request_compact) in a `compact` tool, and Maki compacts before the next request.
+A plugin can also let the model compact on its own: wrap [`nigiri.session.request_compact`](/docs/lua-api/#nigiri-session-request_compact) in a `compact` tool, and Nigiri compacts before the next request.
 
 ### Archives
 
-Compaction replaces the older turns in the session's on-disk log with the summary. Before the rewrite, Maki parks the previous log at `sessions/archive/<session-id>/<n>.jsonl` in the [state directory](/docs/configuration/#directory-layout), with its subagent transcripts and tool output. Archives stay until you delete the session. The highest number is the newest.
+Compaction replaces the older turns in the session's on-disk log with the summary. Before the rewrite, Nigiri parks the previous log at `sessions/archive/<session-id>/<n>.jsonl` in the [state directory](/docs/configuration/#directory-layout), with its subagent transcripts and tool output. Archives stay until you delete the session. The highest number is the newest.
 
-An archive is a complete session file, so `jq` or an editor reads it as it is. To open one in Maki, put it in place of the live log. Move the live log out of the way first:
+An archive is a complete session file, so `jq` or an editor reads it as it is. To open one in Nigiri, put it in place of the live log. Move the live log out of the way first:
 
 ```sh
-cd ~/.local/state/maki/sessions
+cd ~/.local/state/nigiri/sessions
 mv <session-id>.jsonl <session-id>.jsonl.bak
 cp archive/<session-id>/<n>.jsonl <session-id>.jsonl
-maki -r <session-id>
+nigiri -r <session-id>
 ```
 
 ### Window size
@@ -238,7 +238,7 @@ The same window can be set in config:
 |-------|--------|
 | `context_window` on a model row in [`providers.toml`](/docs/providers/#providers-toml) | That model's window, above or below what the provider reports. Ollama and llama.cpp keep the number their server reports |
 | `context_window` on a provider in `providers.toml` | Ceiling for that provider's models without a row |
-| `context_window` in [`maki.setup`](/docs/configuration/) | Ceiling for every provider that sets none |
+| `context_window` in [`nigiri.setup`](/docs/configuration/) | Ceiling for every provider that sets none |
 | `/context <tokens>` | Ceiling for this session, on top of the above |
 
 ## Background tasks
@@ -246,7 +246,7 @@ The same window can be set in config:
 The [`task`](/docs/tools/#task) tool has a `background` input. To make every task wait for its subagent, turn it off:
 
 ```lua
-maki.setup({
+nigiri.setup({
     plugins = {
         task = { allow_background = false },
     },

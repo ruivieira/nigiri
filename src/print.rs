@@ -1,4 +1,4 @@
-//! Non-interactive (headless) mode: `maki "prompt" --print`.
+//! Non-interactive (headless) mode: `nigiri "prompt" --print`.
 //!
 //! Wire format intentionally matches Claude Code so existing scripts work
 //! unchanged. Keep `PrintResult` fields a strict subset of theirs. `StreamJson`
@@ -16,22 +16,22 @@ use std::time::{Duration, Instant};
 use clap::ValueEnum;
 use color_eyre::Result;
 use color_eyre::eyre::{Context, eyre};
-use maki_agent::headless::{self, BackgroundMode, InteractiveHandle, InteractiveParams};
-use maki_agent::permissions::PluginRuleStore;
-use maki_agent::session::Resumed;
-use maki_agent::tools::{QUESTION_TOOL_NAME, ToolRegistry};
-use maki_agent::{
+use nigiri_agent::headless::{self, BackgroundMode, InteractiveHandle, InteractiveParams};
+use nigiri_agent::permissions::PluginRuleStore;
+use nigiri_agent::session::Resumed;
+use nigiri_agent::tools::{QUESTION_TOOL_NAME, ToolRegistry};
+use nigiri_agent::{
     AgentConfig, AgentEvent, AgentInput, AgentMode, DoneReason, Envelope, HostPrompt, ImageSource,
     InputSource, PermissionsConfig, RunOrigin, RunTracker, SteerKind,
 };
-use maki_config::{ModelPolicy, ProjectConfig, SessionDefaults};
-use maki_lua::session_snapshot::{HeadlessMeta, HeadlessSnapshot, MODE_BUILD};
-use maki_lua::{EventHandle, SessionEndReason};
-use maki_providers::TokenUsage;
-use maki_providers::model::Model;
-use maki_storage::StateDir;
-use maki_storage::id::SessionRef;
-use maki_storage::sessions::SessionClaim;
+use nigiri_config::{ModelPolicy, ProjectConfig, SessionDefaults};
+use nigiri_lua::session_snapshot::{HeadlessMeta, HeadlessSnapshot, MODE_BUILD};
+use nigiri_lua::{EventHandle, SessionEndReason};
+use nigiri_providers::TokenUsage;
+use nigiri_providers::model::Model;
+use nigiri_storage::StateDir;
+use nigiri_storage::id::SessionRef;
+use nigiri_storage::sessions::SessionClaim;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -47,9 +47,9 @@ fn load_images(paths: &[PathBuf]) -> Result<Vec<ImageSource>> {
     paths
         .iter()
         .map(|path| {
-            let media_type = maki_ui::image::media_type_for(path)
+            let media_type = nigiri_ui::image::media_type_for(path)
                 .ok_or_else(|| eyre!("unsupported image type: {}", path.display()))?;
-            maki_ui::image::load_file_image(path, media_type)
+            nigiri_ui::image::load_file_image(path, media_type)
                 .map_err(|e| eyre!("failed to load image: {e}"))
         })
         .collect()
@@ -368,7 +368,7 @@ pub struct PrintParams {
     pub verbose: bool,
     pub config: AgentConfig,
     pub permissions_config: PermissionsConfig,
-    pub timeouts: maki_providers::Timeouts,
+    pub timeouts: nigiri_providers::Timeouts,
     pub state_dir: StateDir,
     pub lua_handle: EventHandle,
     pub defaults: SessionDefaults,
@@ -431,7 +431,7 @@ pub async fn run(params: PrintParams) -> Result<Interrupt> {
     let initial_wd = std::env::current_dir().unwrap_or_else(|_| ".".into());
     let cwd = initial_wd.to_string_lossy().into_owned();
     let (mcp_handle, mcp_config_errors) =
-        maki_agent::mcp::start_connected(&initial_wd, project_config.clone()).await;
+        nigiri_agent::mcp::start_connected(&initial_wd, project_config.clone()).await;
     if !mcp_config_errors.is_empty() {
         eprintln!("MCP config error: {mcp_config_errors}");
     }
@@ -512,13 +512,13 @@ pub async fn run(params: PrintParams) -> Result<Interrupt> {
             cwd: cwd.clone(),
             model: model.spec(),
         },
-        // `maki -p` sends its one prompt in build mode and never switches.
+        // `nigiri -p` sends its one prompt in build mode and never switches.
         || MODE_BUILD,
     );
 
     let mut printer = Printer {
         totals: Totals::default(),
-        // The stream shows Maki's own tool names, so a task message does too.
+        // The stream shows Nigiri's own tool names, so a task message does too.
         tasks: SubagentTasks::new(|name| name),
         out,
         session_id: &session_id,
@@ -526,10 +526,10 @@ pub async fn run(params: PrintParams) -> Result<Interrupt> {
     let mut runs = RunTracker::default();
     while let Some(envelope) = events.next().await {
         // Folded in first, so a plugin handling `TurnEnd` finds the finished
-        // totals when it calls `maki.session.read()`.
+        // totals when it calls `nigiri.session.read()`.
         snapshot.observe(&envelope);
         let origin = runs.observe(&envelope);
-        maki_lua::agent_autocmd::dispatch(&lua_handle, &session_id, &envelope, origin);
+        nigiri_lua::agent_autocmd::dispatch(&lua_handle, &session_id, &envelope, origin);
         if envelope.answered_input(origin).is_some() {
             lua_handle.dispatched().await;
             input_tx = None;
@@ -616,8 +616,8 @@ fn dropped_prompt<'a>(event: &'a AgentEvent, parent_tool_use_id: Option<&str>) -
 #[cfg(test)]
 mod tests {
     use super::*;
-    use maki_agent::{RunTotals, TurnCompleteEvent};
-    use maki_providers::{Message, TokenUsage};
+    use nigiri_agent::{RunTotals, TurnCompleteEvent};
+    use nigiri_providers::{Message, TokenUsage};
     use test_case::test_case;
 
     const DROP_REASON: &str = "blocked by a plugin";

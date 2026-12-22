@@ -1,6 +1,6 @@
-local ToolView = require("maki.tool_view")
-local shorten_path = require("maki.shorten_path")
-local output_limits = require("maki.output_limits")
+local ToolView = require("nigiri.tool_view")
+local shorten_path = require("nigiri.shorten_path")
+local output_limits = require("nigiri.output_limits")
 
 local HIGHLIGHT_CONTEXT_LINES = 200
 local CUT_NOTE = "\n\nLines cut at %d bytes, the `...` at their end is not in the file: %s"
@@ -23,7 +23,7 @@ local DESCRIPTION = [[Read a file. Returns contents with line numbers (1-indexed
 - Call in parallel when reading multiple files.
 - Avoid tiny repeated slices - read a larger window if you need more context.]]
 
-local opts = maki.api.register_options({
+local opts = nigiri.api.register_options({
   max_line_bytes = { default = 500, min = 80, desc = "Truncate lines the model sees at this many bytes." },
   max_single_line_bytes = {
     default = 8192,
@@ -40,7 +40,7 @@ end
 
 local function apply_highlights(view, lines, ext, prefix)
   local opts = prefix and { prefix = prefix } or nil
-  local highlighted = maki.ui.highlight(table.concat(lines, "\n"), ext, opts)
+  local highlighted = nigiri.ui.highlight(table.concat(lines, "\n"), ext, opts)
   if not highlighted then
     return
   end
@@ -62,7 +62,7 @@ end
 local function read_window(path, start, limit, count, ctx, max_line_bytes)
   local first = math.max(start - HIGHLIGHT_CONTEXT_LINES, 1)
   local context_len = start - first
-  local page, err = maki.fs.read_lines(path, {
+  local page, err = nigiri.fs.read_lines(path, {
     offset = first,
     limit = limit and context_len + limit,
     max_line_bytes = max_line_bytes or output_limits.line_bytes(opts, ctx),
@@ -87,7 +87,7 @@ local function read_window(path, start, limit, count, ctx, max_line_bytes)
 end
 
 local function build_file_view(lines, start_line, total_lines, path, ctx, prefix)
-  local buf = maki.ui.buf()
+  local buf = nigiri.ui.buf()
   local view = ToolView.new(buf, read_view_opts(ctx))
   local nr_fmt = ToolView.line_nr_fmt(start_line + #lines - 1) .. " "
 
@@ -112,7 +112,7 @@ local function build_file_view(lines, start_line, total_lines, path, ctx, prefix
   view:finish()
 
   local ext = path:match("%.([^%.]+)$") or ""
-  maki.async.run(function()
+  nigiri.async.run(function()
     apply_highlights(view, lines, ext, prefix)
   end)
 
@@ -129,7 +129,7 @@ local function first_line(path, offset, ctx)
   if offset >= 0 then
     return math.max(offset, 1)
   end
-  local page, err = maki.fs.read_lines(path, {
+  local page, err = nigiri.fs.read_lines(path, {
     limit = 1,
     max_line_bytes = output_limits.line_bytes(opts, ctx),
   })
@@ -215,7 +215,7 @@ local function read_file(path, offset, limit, ctx)
     or string.format("%d lines", shown)
 
   local basename = path:match("([^/]+)$")
-  local parent = maki.fs.dirname(path)
+  local parent = nigiri.fs.dirname(path)
   if parent and not ctx:is_instruction_file(basename) then
     ctx:load_instructions(parent)
   end
@@ -227,12 +227,12 @@ local function read_file(path, offset, limit, ctx)
   }
 end
 
-maki.api.register_prompt_hint({
+nigiri.api.register_prompt_hint({
   slot = "tool_usage",
   content = "- When using the **read** tool, only read the sections you actually need.",
 })
 
-maki.api.register_tool({
+nigiri.api.register_tool({
   name = "read",
   permission = "fs_read",
   kind = "read",
@@ -261,7 +261,7 @@ maki.api.register_tool({
   },
 
   header = function(input)
-    local buf = maki.ui.buf()
+    local buf = nigiri.ui.buf()
     local s = shorten_path(input.path or "")
     local start = input.offset or 1
     if start > 0 and input.limit and input.limit > 0 then
@@ -278,7 +278,7 @@ maki.api.register_tool({
       return nil
     end
     local lines, start_line, total_lines = {}, nil, nil
-    for _, raw in ipairs(maki.split(output, "\n")) do
+    for _, raw in ipairs(nigiri.split(output, "\n")) do
       local nr, text = raw:match("^%s*(%d+): (.*)$")
       if nr then
         start_line = start_line or tonumber(nr)
@@ -309,8 +309,8 @@ maki.api.register_tool({
     if not raw then
       return { llm_output = "error: path is required", is_error = true }
     end
-    local path = maki.fs.abspath(raw)
-    local meta = maki.fs.metadata(path)
+    local path = nigiri.fs.abspath(raw)
+    local meta = nigiri.fs.metadata(path)
     if not meta then
       return { llm_output = "error: path not found: " .. path, is_error = true }
     end

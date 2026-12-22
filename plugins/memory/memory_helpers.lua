@@ -60,7 +60,7 @@ function M.fnv1a_64(data)
 end
 
 function M.project_id(path)
-  local base = maki.fs.basename(path) or "root"
+  local base = nigiri.fs.basename(path) or "root"
   return base .. "-" .. M.fnv1a_64(path)
 end
 
@@ -72,8 +72,8 @@ function M.safe_resolve(memories_dir, relative: string?): (string?, string?)
   if relative:find("\0") or first == "/" or first == "\\" or relative:match("^%a:") then
     return nil, "path must be relative"
   end
-  local resolved = maki.fs.normalize(maki.fs.joinpath(memories_dir, relative))
-  local norm_base = maki.fs.normalize(memories_dir)
+  local resolved = nigiri.fs.normalize(nigiri.fs.joinpath(memories_dir, relative))
+  local norm_base = nigiri.fs.normalize(memories_dir)
   local sep = norm_base:find("\\") and "\\" or "/"
   local prefix = norm_base .. sep
   if resolved:sub(1, #prefix) ~= prefix then
@@ -84,9 +84,9 @@ end
 
 local function file_entries(dir)
   local files = {}
-  for _, entry in ipairs(maki.fs.dir(dir) or {}) do
+  for _, entry in ipairs(nigiri.fs.dir(dir) or {}) do
     if entry[2] == "file" then
-      local meta = maki.fs.metadata(maki.fs.joinpath(dir, entry[1]))
+      local meta = nigiri.fs.metadata(nigiri.fs.joinpath(dir, entry[1]))
       if meta then
         files[#files + 1] = { entry[1], meta.size, meta.mtime }
       end
@@ -112,7 +112,7 @@ function M.normalize_tag(raw)
 end
 
 local function stem_tag(path)
-  local base = maki.fs.basename(path) or path
+  local base = nigiri.fs.basename(path) or path
   local stem = base:gsub("%.[^.]*$", "")
   if stem == "" then
     stem = base
@@ -159,7 +159,7 @@ function M.validate_input(input, dir)
   if not VALID_COMMANDS[cmd] then
     local msg = "unknown command '" .. tostring(cmd) .. "'. Valid commands: " .. table.concat(COMMANDS, ", ")
     if dir then
-      msg = msg .. ". " .. EDIT_HINT .. maki.fs.joinpath(dir, has_path and input.path or "<name>")
+      msg = msg .. ". " .. EDIT_HINT .. nigiri.fs.joinpath(dir, has_path and input.path or "<name>")
     end
     return msg
   end
@@ -257,7 +257,7 @@ function M.parse_frontmatter(content)
   if not end_pos then
     return {}, content
   end
-  local fm = maki.yaml.decode(rest:sub(1, end_pos))
+  local fm = nigiri.yaml.decode(rest:sub(1, end_pos))
   if not is_mapping(fm) then
     return {}, content
   end
@@ -290,7 +290,7 @@ function M.tags_for_file(path, content, read_err)
 end
 
 local function read_tags(dir, name)
-  local content, read_err = maki.fs.read(maki.fs.joinpath(dir, name))
+  local content, read_err = nigiri.fs.read(nigiri.fs.joinpath(dir, name))
   local tags, warn = M.tags_for_file(name, content, read_err and tostring(read_err))
   return tags, warn
 end
@@ -300,7 +300,7 @@ end
 local tag_cache = {}
 
 local function cached_tags(dir, name, size, mtime)
-  local key = maki.fs.joinpath(dir, name)
+  local key = nigiri.fs.joinpath(dir, name)
   local c = tag_cache[key]
   if c and mtime and c.mtime == mtime and c.size == size then
     return c.tags
@@ -329,7 +329,7 @@ local function matching_entries(dir, want)
     if warn then
       warnings[#warnings + 1] = name .. ": " .. warn
     elseif has_wanted_tag(tags, want) then
-      local content, read_err = maki.fs.read(maki.fs.joinpath(dir, name))
+      local content, read_err = nigiri.fs.read(nigiri.fs.joinpath(dir, name))
       if content then
         matches[#matches + 1] = { name = name, content = content, size = size }
       else
@@ -422,13 +422,13 @@ function M.format_tag_line(dir, max_tags)
   return line
 end
 
--- maki.yaml.encode renders an empty list as an empty mapping, so an untagged note
+-- nigiri.yaml.encode renders an empty list as an empty mapping, so an untagged note
 -- gets no frontmatter at all: tags_for_file falls back to the stem either way.
 function M.encode_frontmatter(tags)
   if #tags == 0 then
     return ""
   end
-  local yaml, _ = maki.yaml.encode({ tags = tags })
+  local yaml, _ = nigiri.yaml.encode({ tags = tags })
   return "---\n" .. yaml .. "---\n"
 end
 
@@ -522,7 +522,7 @@ function M.append_note(dir, path, content, tags)
   if size_err then
     return nil, size_err
   end
-  local _, mkdir_err = maki.fs.mkdir(dir, { parents = true })
+  local _, mkdir_err = nigiri.fs.mkdir(dir, { parents = true })
   if mkdir_err then
     return nil, "append error: " .. mkdir_err
   end
@@ -530,7 +530,7 @@ function M.append_note(dir, path, content, tags)
   -- Reading the note costs the model nothing, and it is the only way to land the
   -- delta on a line of its own: `write` trims the body it stores, so a note can
   -- well end without a newline.
-  local on_disk = maki.fs.read(file_path)
+  local on_disk = nigiri.fs.read(file_path)
   local explicit = tags and #tags > 0
   local wanted = explicit and tags or inline_tags
   local head = ""
@@ -570,7 +570,7 @@ function M.append_note(dir, path, content, tags)
     return nil, append_over_cap(path, size)
   end
 
-  local ok, append_err = maki.fs.append(file_path, head .. chunk)
+  local ok, append_err = nigiri.fs.append(file_path, head .. chunk)
   if not ok then
     return nil, "append error: " .. tostring(append_err)
   end

@@ -7,14 +7,14 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use color_eyre::Result;
 use color_eyre::eyre::{Context, bail, eyre};
 
-use maki_config::{ModelPolicy, ProviderConfig, SessionDefaults};
-use maki_providers::model::{Model, ModelError, ModelTier};
-use maki_providers::provider::provider_for_slug;
-use maki_providers::spec::ProviderRegistry;
-use maki_providers::{AgentError, Timeouts, custom, plugin};
-use maki_storage::StateDir;
-use maki_storage::log::RotatingFileWriter;
-use maki_storage::model::{read_model, read_thinking};
+use nigiri_config::{ModelPolicy, ProviderConfig, SessionDefaults};
+use nigiri_providers::model::{Model, ModelError, ModelTier};
+use nigiri_providers::provider::provider_for_slug;
+use nigiri_providers::spec::ProviderRegistry;
+use nigiri_providers::{AgentError, Timeouts, custom, plugin};
+use nigiri_storage::StateDir;
+use nigiri_storage::log::RotatingFileWriter;
+use nigiri_storage::model::{read_model, read_thinking};
 use serde_json::Value;
 use tracing::{Event, Subscriber};
 use tracing_subscriber::EnvFilter;
@@ -25,7 +25,7 @@ use tracing_subscriber::registry::LookupSpan;
 
 use crate::provider_scripts;
 
-const LOG_ENV: &str = "MAKI_LOG";
+const LOG_ENV: &str = "NIGIRI_LOG";
 const LOG_ENV_SHARED: &str = "RUST_LOG";
 const DEFAULT_LOG_LEVEL: LevelFilter = LevelFilter::INFO;
 
@@ -102,7 +102,7 @@ async fn fallback_model(provider_config: &ProviderConfig) -> Result<Model> {
             ""
         };
         eyre!(
-            "no provider available - set an API key (e.g. ANTHROPIC_API_KEY), run `maki auth login`, or use -m to specify a model{policy_note}\n\nSee https://maki.sh/docs/providers/ for setup instructions"
+            "no provider available - set an API key (e.g. ANTHROPIC_API_KEY), run `nigiri auth login`, or use -m to specify a model{policy_note}\n\nSee https://nigiri.sh/docs/providers/ for setup instructions"
         )
     })
 }
@@ -172,11 +172,11 @@ fn user_provider_models() -> impl Iterator<Item = Model> {
 /// `init_logging` and the bundled load, or the warning has nowhere to go and
 /// no declaration to check.
 pub fn warn_ignored_provider_fields() {
-    for (slug, def) in &maki_config::providers::ProvidersConfig::load().providers {
+    for (slug, def) in &nigiri_config::providers::ProvidersConfig::load().providers {
         if !ProviderRegistry::is_shipped(slug) || ProviderRegistry::get(slug).is_none() {
             continue;
         }
-        let ignored = maki_config::providers::ignored_builtin_fields(slug, def);
+        let ignored = nigiri_config::providers::ignored_builtin_fields(slug, def);
         if ignored.is_empty() {
             continue;
         }
@@ -204,11 +204,11 @@ pub fn install_panic_log_hook() {
     }));
 }
 
-/// Telemetry is opt-in and must never stop maki from starting, so a bad
+/// Telemetry is opt-in and must never stop nigiri from starting, so a bad
 /// setting is a warning in the log, not an error to the user. Call this after
 /// `init_logging` or the warning has nowhere to go.
-pub fn init_telemetry(config: &maki_config::TelemetryConfig) {
-    if let Err(error) = maki_otel::init(config) {
+pub fn init_telemetry(config: &nigiri_config::TelemetryConfig) {
+    if let Err(error) = nigiri_otel::init(config) {
         tracing::warn!(%error, "telemetry disabled");
     }
 }
@@ -217,7 +217,7 @@ pub fn init_telemetry(config: &maki_config::TelemetryConfig) {
 /// unattributed.
 pub fn report_session_start(start_type: &'static str, session_id: Option<impl Display>) {
     let id = session_id.map(|id| id.to_string());
-    maki_otel::emit::session_started(start_type, id.as_deref());
+    nigiri_otel::emit::session_started(start_type, id.as_deref());
 }
 
 /// The writer every event goes through.
@@ -248,11 +248,11 @@ impl<'a> MakeWriter<'a> for SharedWriter {
     }
 }
 
-/// `MAKI_LOG` is ours and is taken literally, `MAKI_LOG=off` included.
+/// `NIGIRI_LOG` is ours and is taken literally, `NIGIRI_LOG=off` included.
 ///
 /// `RUST_LOG` belongs to every Rust program on the machine, and `EnvFilter`
 /// drops any target no directive names, so a `RUST_LOG=other_crate=debug` left
-/// in a shell profile for an unrelated project silenced maki entirely. We still
+/// in a shell profile for an unrelated project silenced nigiri entirely. We still
 /// read it, and a value that names a level decides ours, but a value that only
 /// lists other people's targets gets our level added underneath, so a foreign
 /// variable can add to our logs and never take them away.
@@ -271,7 +271,7 @@ fn build_log_filter(ours: Option<&str>, shared: Option<&str>) -> EnvFilter {
         match EnvFilter::builder().parse(value) {
             Ok(filter) if is_ours || sets_a_level(value) => return filter,
             Ok(filter) => return filter.add_directive(DEFAULT_LOG_LEVEL.into()),
-            Err(error) => eprintln!("maki: ignoring {name}={value:?}: {error}"),
+            Err(error) => eprintln!("nigiri: ignoring {name}={value:?}: {error}"),
         }
     }
     EnvFilter::default().add_directive(DEFAULT_LOG_LEVEL.into())
@@ -320,12 +320,12 @@ where
 /// Logging is the first thing to set up and the last thing allowed to stop the
 /// program, but a failure here used to be swallowed whole, so an unwritable log
 /// dir looked exactly like an idle one: no logs, no reason, no clue.
-pub fn init_logging(storage_config: &maki_config::StorageConfig, project: &Path) {
+pub fn init_logging(storage_config: &nigiri_config::StorageConfig, project: &Path) {
     let writer =
         match RotatingFileWriter::new(storage_config.max_log_bytes, storage_config.max_log_files) {
             Ok(writer) => writer,
             Err(error) => {
-                eprintln!("maki: logging disabled, cannot open the log file: {error}");
+                eprintln!("nigiri: logging disabled, cannot open the log file: {error}");
                 return;
             }
         };
@@ -348,9 +348,9 @@ mod tests {
     use std::sync::Arc;
     use std::thread;
 
-    use maki_config::{ModelPolicy, ProviderConfig};
-    use maki_storage::StateDir;
-    use maki_storage::model::persist_model;
+    use nigiri_config::{ModelPolicy, ProviderConfig};
+    use nigiri_storage::StateDir;
+    use nigiri_storage::model::persist_model;
     use serde_json::Value;
     use test_case::test_case;
 

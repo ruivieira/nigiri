@@ -12,12 +12,12 @@ use jiff::tz::TimeZone;
 use unicode_width::UnicodeWidthStr;
 
 use crate::cli::UsagePeriod;
-use maki_providers::{Model, model_cost, settle_session};
-use maki_storage::StateDir;
-use maki_storage::id::MakiId;
-use maki_storage::paths::canonicalize_strict;
-use maki_storage::sessions::{SESSIONS_DIR, SessionUsage, StoredTokenUsage, usage_all};
-use maki_storage::usage::{TurnUsage, usage_scan};
+use nigiri_providers::{Model, model_cost, settle_session};
+use nigiri_storage::StateDir;
+use nigiri_storage::id::NigiriId;
+use nigiri_storage::paths::canonicalize_strict;
+use nigiri_storage::sessions::{SESSIONS_DIR, SessionUsage, StoredTokenUsage, usage_all};
+use nigiri_storage::usage::{TurnUsage, usage_scan};
 
 const HEADERS: [&str; 8] = [
     "PERIOD",
@@ -65,7 +65,7 @@ pub fn run(opts: Options, storage: &StateDir) -> Result<()> {
     let cwd = scope_cwd(&opts)?;
     let range = DateRange::parse(&opts, &tz)?;
     let mut usage = Accumulator::default();
-    let live: HashSet<MakiId> = sessions.iter().map(|s| s.id).collect();
+    let live: HashSet<NigiriId> = sessions.iter().map(|s| s.id).collect();
     for session in sessions.iter() {
         match ledgers.get(&session.id) {
             Some(rows) => attribute_rounds(
@@ -636,11 +636,11 @@ fn format_row(cells: &[&str; 8], widths: &[usize; 8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use maki_storage::id::MakiId;
+    use nigiri_storage::id::NigiriId;
     use test_case::test_case;
 
     const EPOCH: u64 = 1_767_312_000;
-    const PROJECT: &str = "/home/dev/maki";
+    const PROJECT: &str = "/home/dev/nigiri";
     const SONNET: &str = "anthropic/claude-sonnet-4";
     const GLM: &str = "zai/glm-4.7";
     type Tokens = (u64, u64, u64, u64);
@@ -685,7 +685,7 @@ mod tests {
     ) -> SessionUsage {
         let (input, output, cache_creation, cache_read) = total;
         SessionUsage {
-            id: MakiId::generate(),
+            id: NigiriId::generate(),
             cwd: PROJECT.to_owned(),
             created_at,
             model: model.to_owned(),
