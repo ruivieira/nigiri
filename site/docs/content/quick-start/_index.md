@@ -58,7 +58,7 @@ Both install to `%LOCALAPPDATA%\nigiri` and add it to your user PATH. Override w
 ### Living on the edge (main branch)
 
 ```sh
-cargo install --locked --git https://github.com/tontinton/nigiri.git nigiri
+cargo install --locked --git https://github.com/ruivieira/nigiri.git nigiri
 ```
 
 Building from source needs a C/C++ toolchain and cmake.
@@ -66,10 +66,10 @@ Building from source needs a C/C++ toolchain and cmake.
 ### With Nix
 
 ```sh
-nix run github:tontinton/nigiri
+nix run github:ruivieira/nigiri
 ```
 
-Or download a pre-built binary from [GitHub Releases](https://github.com/tontinton/nigiri/releases/latest).
+Or download a pre-built binary from [GitHub Releases](https://github.com/ruivieira/nigiri/releases/latest).
 
 ## Connect a provider
 

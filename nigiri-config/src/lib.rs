@@ -3437,9 +3437,9 @@ mod tests {
     #[test_case("ssh://git@github.com/example/repo.git", "github.com/example/repo" ; "ssh_strips_scheme_user_and_git_suffix")]
     #[test_case("https://oauth2:TOKEN@github.com/example/repo.git", "github.com/example/repo" ; "token_userinfo_strips_scheme_user_and_git_suffix")]
     #[test_case("ssh://git@github.com:2222/example/repo.git", "github.com/example/repo" ; "ssh_port_is_dropped")]
-    #[test_case("git://github.com/tontinton/nigiri", "github.com/tontinton/nigiri" ; "git_scheme_without_suffix")]
-    #[test_case("https://github.com/tontinton/nigiri/", "github.com/tontinton/nigiri" ; "trailing_slash_is_dropped")]
-    #[test_case("https://github.com/tontinton/nigiri.git/", "github.com/tontinton/nigiri" ; "trailing_slash_after_git_suffix")]
+    #[test_case("git://github.com/ruivieira/nigiri", "github.com/ruivieira/nigiri" ; "git_scheme_without_suffix")]
+    #[test_case("https://github.com/ruivieira/nigiri/", "github.com/ruivieira/nigiri" ; "trailing_slash_is_dropped")]
+    #[test_case("https://github.com/ruivieira/nigiri.git/", "github.com/ruivieira/nigiri" ; "trailing_slash_after_git_suffix")]
     #[test_case("git@localhost:repo.git", "localhost/repo" ; "dotless_host_normalizes_scp_like")]
     #[test_case("ssh://git@localhost:29418/x.git", "localhost/x" ; "dotless_host_drops_port")]
     #[test_case("/home/user/src/repo", "/home/user/src/repo" ; "local_path_is_left_alone")]
@@ -3537,7 +3537,7 @@ mod tests {
                 .resolve_files(Path::new("/workspace"), &remotes, DEFAULT_FILES)
                 .is_empty()
         );
-        let other = ["https://github.com/tontinton/nigiri.git".to_owned()];
+        let other = ["https://github.com/ruivieira/nigiri.git".to_owned()];
         assert_eq!(
             config.resolve_files(Path::new("/workspace"), &other, DEFAULT_FILES),
             ["AGENTS.md", "CLAUDE.md"]

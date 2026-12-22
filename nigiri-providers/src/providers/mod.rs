@@ -981,7 +981,7 @@ mod tests {
     }
 
     // Codex only admits the overload in `code`, and anything we cannot place has to stay a plain
-    // 400 so a user mistake is not retried forever: https://github.com/tontinton/nigiri/issues/777
+    // 400 so a user mistake is not retried forever: https://github.com/tontinton/maki/issues/777
     #[test_case(r#""type":"service_unavailable_error","code":"server_is_overloaded""#, 529, true  ; "code_beats_type")]
     #[test_case(r#""type":"service_unavailable_error""#,                               503, true  ; "absent_code")]
     #[test_case(r#""type":"service_unavailable_error","code":null"#,                   503, true  ; "null_code")]

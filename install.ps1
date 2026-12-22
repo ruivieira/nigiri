@@ -3,7 +3,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 
-$Repo = "tontinton/nigiri"
+$Repo = "ruivieira/nigiri"
 $Binary = "nigiri"
 $InstallDir = if ($env:NIGIRI_INSTALL_DIR) {
     $env:NIGIRI_INSTALL_DIR

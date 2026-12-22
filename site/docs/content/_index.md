@@ -68,4 +68,4 @@ The docs are sorted by what you came here to do:
   </div>
 </div>
 
-Something missing or wrong? Open an issue on [GitHub](https://github.com/tontinton/nigiri).
+Something missing or wrong? Open an issue on [GitHub](https://github.com/ruivieira/nigiri).

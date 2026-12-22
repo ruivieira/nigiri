@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-REPO="tontinton/nigiri"
+REPO="ruivieira/nigiri"
 BINARY="nigiri"
 
 github_curl() {

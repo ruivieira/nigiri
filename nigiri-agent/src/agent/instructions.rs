@@ -518,7 +518,7 @@ mod tests {
 
         let other = project_override(
             None,
-            Some("github.com/tontinton/*".to_owned()),
+            Some("github.com/ruivieira/*".to_owned()),
             &["CLAUDE.md"],
         );
         let text = &load_instructions_with_global_dir(root.to_str().unwrap(), None, &other).text;

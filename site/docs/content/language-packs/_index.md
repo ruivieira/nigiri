@@ -133,7 +133,7 @@ after each change to the grammar or the spec. If index reports an error, see
 ### Start from the languages plugin
 
 For a pack with many languages, copy
-[`plugins/languages`](https://github.com/tontinton/nigiri/tree/main/plugins/languages).
+[`plugins/languages`](https://github.com/ruivieira/nigiri/tree/main/plugins/languages).
 A built-in plugin has a different layout from a package, so move `init.lua` to
 `plugin/languages.lua` and `languages/` to `lua/languages/`. Keep `parser/` as
 it is. Give the package a name other than `languages`, and ask for `run` and
@@ -204,9 +204,9 @@ Spec version 1:
 | `summaries` | table | no | Maps a capture name to a `(node, source)` function that returns the text for that piece. |
 
 The built-in specs in
-[`plugins/index/lang/`](https://github.com/tontinton/nigiri/tree/main/plugins/index/lang)
+[`plugins/index/lang/`](https://github.com/ruivieira/nigiri/tree/main/plugins/index/lang)
 and
-[`plugins/languages/languages/`](https://github.com/tontinton/nigiri/tree/main/plugins/languages/languages)
+[`plugins/languages/languages/`](https://github.com/ruivieira/nigiri/tree/main/plugins/languages/languages)
 are good examples. They leave out `version` and `parser`, because their
 plugins set those two fields. Your spec must set both.
 
@@ -280,7 +280,7 @@ a grammar when:
 
 A Wasm scanner cannot call stdio functions or `exit`. Patch such calls out
 before you build, as the
-[`build.sh`](https://github.com/tontinton/nigiri/blob/main/plugins/languages/build.sh)
+[`build.sh`](https://github.com/ruivieira/nigiri/blob/main/plugins/languages/build.sh)
 of the `languages` plugin does for Swift.
 
 ## Permissions and trust

@@ -14,7 +14,7 @@ Other platforms and ways to install are [below](#installation). [Docs](https://n
 
 <img src="./site/bench.svg" alt="Nigiri 0.5.5 at 70% pass rate and $2.06 per pass, against the FrontierHarness Eval baselines">
 
-[FrontierHarness Eval](https://frontierharness.org/) benchmark result, [click here to download report.zip](https://github.com/tontinton/nigiri/releases/download/v0.5.5/frontierharness-report-2026-09-21.zip)
+[FrontierHarness Eval](https://frontierharness.org/) benchmark result, [click here to download report.zip](https://github.com/ruivieira/nigiri/releases/download/v0.5.5/frontierharness-report-2026-09-21.zip)
 
 ## Features
 
@@ -60,7 +60,7 @@ The whole conversation is re-sent to the model on every turn, so anything that l
 
 ### Lua plugins
 
-* Extend with neovim like Lua plugins - [Builtin plugins](https://github.com/tontinton/nigiri/tree/main/plugins), [Community plugins](https://nigiri.sh/plugins/), [User made plugins showcase](https://github.com/tontinton/nigiri/discussions/452), [Lua API reference](https://nigiri.sh/docs/lua-api/).
+* Extend with neovim like Lua plugins - [Builtin plugins](https://github.com/ruivieira/nigiri/tree/main/plugins), [Community plugins](https://nigiri.sh/plugins/), [User made plugins showcase](https://github.com/ruivieira/nigiri/discussions/452), [Lua API reference](https://nigiri.sh/docs/lua-api/).
 * Every builtin tool (`read`, `bash`, `edit`, even `batch`) is itself a Lua plugin, so anything nigiri does out of the box your plugin can do too. Tools, slash commands, keymaps, UI, providers.
 * Install packages from git with `nigiri.pack.add`. They get locked to a commit in `pack-lock.json`, so you can commit it with your dotfiles. See [Lua Packages](https://nigiri.sh/docs/packages/).
 * [Hooks](https://nigiri.sh/docs/hooks/) to rewrite a tool call before it runs, or filter its output before the model sees it (e.g. redacting secrets).
@@ -111,10 +111,10 @@ irm https://nigiri.sh/install.ps1 | iex
 brew install nigiri
 
 # Nix
-nix run github:tontinton/nigiri
+nix run github:ruivieira/nigiri
 
 # Living on the edge (main branch)
-cargo install --locked --git https://github.com/tontinton/nigiri.git nigiri
+cargo install --locked --git https://github.com/ruivieira/nigiri.git nigiri
 ```
 
 Building from source needs a C/C++ toolchain and cmake, because wasmtime installs its C headers for tree-sitter.
@@ -123,7 +123,7 @@ Don't blindly trust shell scripts, download it first (`curl -fsSL https://nigiri
 
 The scripts install to `~/.local/bin`, or `%LOCALAPPDATA%\nigiri` on Windows (added to your user PATH). Override with `NIGIRI_INSTALL_DIR` / `$env:NIGIRI_INSTALL_DIR`.
 
-Or download a pre-built binary from [GitHub Releases](https://github.com/tontinton/nigiri/releases/latest).
+Or download a pre-built binary from [GitHub Releases](https://github.com/ruivieira/nigiri/releases/latest).
 
 Then set an API key for one of the [providers](#supported-providers) and run `nigiri` in your project. Config lives in `~/.config/nigiri/init.lua`, the [Quick Start](https://nigiri.sh/docs/quick-start/) goes through the rest.
 
@@ -149,7 +149,7 @@ Run `nigiri acp` or configure your ACP supporting editor to use nigiri, e.g. in 
 
 ## Example config
 
-[tontinton/nigiriconf](https://github.com/tontinton/nigiriconf) - includes a [semble](https://github.com/MinishLab/semble) tool (Lua code) for semantic code search, and an [ast-grep](https://ast-grep.github.io) MCP server for AST-based search and replace.
+[ruivieira/nigiriconf](https://github.com/ruivieira/nigiriconf) - includes a [semble](https://github.com/MinishLab/semble) tool (Lua code) for semantic code search, and an [ast-grep](https://ast-grep.github.io) MCP server for AST-based search and replace.
 
 ## Community
 

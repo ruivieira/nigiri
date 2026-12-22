@@ -801,7 +801,7 @@ data: {\"response\":{\"status\":\"completed\",\"usage\":{\"input_tokens\":5,\"ou
     }
 
     // Codex hides an overload in `code` on an otherwise healthy 200 stream, so these tags are what
-    // decide between backing off and giving up: https://github.com/tontinton/nigiri/issues/777
+    // decide between backing off and giving up: https://github.com/tontinton/maki/issues/777
     #[test_case("service_unavailable_error", "server_is_overloaded", OVERLOAD_MESSAGE, 529, true ; "codex_overload")]
     #[test_case("overloaded_error", "", OVERLOAD_MESSAGE, 529, true                              ; "overload_without_code")]
     #[test_case("invalid_request_error", "invalid_value", BAD_REQUEST_MESSAGE, 400, false        ; "bad_request")]

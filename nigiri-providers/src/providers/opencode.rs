@@ -143,7 +143,7 @@ fn create_with_auth(
 
 /// OpenCode asked clients to send one stable ID per conversation and warned
 /// that requests without it may start failing:
-/// https://github.com/tontinton/nigiri/issues/935
+/// https://github.com/tontinton/maki/issues/935
 const SESSION_HEADERS: &[Cow<'static, str>] = &[Cow::Borrowed("x-opencode-session")];
 const PUBLIC_KEY: &str = "public";
 
