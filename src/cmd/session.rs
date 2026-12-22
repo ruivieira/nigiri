@@ -9,14 +9,14 @@ use color_eyre::Result;
 use color_eyre::eyre::{Context, Report, bail, eyre};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-use maki_agent::Transcript;
-use maki_agent::agent::SessionExport;
-use maki_agent::session::store_new;
-use maki_storage::id::MakiId;
-use maki_storage::paths;
-use maki_storage::sessions::{SessionClaim, SessionSummary};
-use maki_storage::{StateDir, now_epoch};
-use maki_ui::AppSession;
+use nigiri_agent::Transcript;
+use nigiri_agent::agent::SessionExport;
+use nigiri_agent::session::store_new;
+use nigiri_storage::id::NigiriId;
+use nigiri_storage::paths;
+use nigiri_storage::sessions::{SessionClaim, SessionSummary};
+use nigiri_storage::{StateDir, now_epoch};
+use nigiri_ui::AppSession;
 
 use crate::resume::parse_id;
 
@@ -42,9 +42,9 @@ const NO_SESSIONS_HERE: &str = "No sessions found in this directory (try --globa
 const NEEDS_TTY: &str = "refusing to delete without a terminal to confirm on, pass --force";
 const CANCELLED: &str = "Cancelled";
 const STDIN_MARKER: &str = "-";
-const LIVE_SESSION_NOTICE: &str = "session is open in a running maki; exported as last saved";
+const LIVE_SESSION_NOTICE: &str = "session is open in a running nigiri; exported as last saved";
 const INVALID_TRANSCRIPT: &str = "invalid transcript";
-const CONTINUE_HINT: &str = "continue with: maki -r";
+const CONTINUE_HINT: &str = "continue with: nigiri -r";
 const NOT_FOUND: &str = "not found";
 
 pub fn list(global: bool, json: bool, storage: &StateDir) -> Result<()> {
@@ -83,7 +83,7 @@ pub fn delete(session_id: &str, force: bool, storage: &StateDir) -> Result<()> {
         println!("{CANCELLED}");
         return Ok(());
     }
-    // Refusing to delete a session another maki is writing beats unlinking the
+    // Refusing to delete a session another nigiri is writing beats unlinking the
     // file it keeps appending to.
     let claim = SessionClaim::acquire(id, storage).context("claim session")?;
     match AppSession::delete(&claim, storage) {
@@ -118,10 +118,10 @@ pub fn import(file: Option<&Path>, storage: &StateDir) -> Result<()> {
     Ok(())
 }
 
-/// Reads without a claim, so it also works for a session a running maki
+/// Reads without a claim, so it also works for a session a running nigiri
 /// holds, and without resolving the model, so it works for one this machine
 /// cannot run. The flag says whether that session is held right now.
-fn export_json(id: MakiId, storage: &StateDir) -> Result<(String, bool)> {
+fn export_json(id: NigiriId, storage: &StateDir) -> Result<(String, bool)> {
     let session = AppSession::read_only(id, storage).map_err(|e| {
         if e.is_not_found() {
             eyre!("session {id} {NOT_FOUND}")
@@ -135,7 +135,7 @@ fn export_json(id: MakiId, storage: &StateDir) -> Result<(String, bool)> {
     Ok((json, live))
 }
 
-fn import_from(mut reader: impl Read, cwd: &str, storage: &StateDir) -> Result<MakiId> {
+fn import_from(mut reader: impl Read, cwd: &str, storage: &StateDir) -> Result<NigiriId> {
     let mut document = String::new();
     reader
         .read_to_string(&mut document)
@@ -147,10 +147,10 @@ fn import_from(mut reader: impl Read, cwd: &str, storage: &StateDir) -> Result<M
     store_new(session, storage).context("store session")
 }
 
-/// A maki that already has the session open cannot notice the delete: it holds
+/// A nigiri that already has the session open cannot notice the delete: it holds
 /// an open handle, keeps appending to the unlinked file, and loses every turn
 /// after that. The `/sessions` picker asks twice for the same reason.
-fn confirm(id: MakiId) -> Result<bool> {
+fn confirm(id: NigiriId) -> Result<bool> {
     let stdin = io::stdin();
     if !stdin.is_terminal() {
         bail!(NEEDS_TTY);
@@ -168,7 +168,7 @@ fn confirm(id: MakiId) -> Result<bool> {
 fn terminal_budget() -> Option<usize> {
     std::io::stdout()
         .is_terminal()
-        .then(maki_ui::terminal_width)
+        .then(nigiri_ui::terminal_width)
         .flatten()
         .map(usize::from)
 }
@@ -297,9 +297,9 @@ fn format_row(cells: [&str; 4], widths: &[usize; 4]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use maki_agent::agent::NEWER_FORMAT;
-    use maki_agent::session::NOTHING_TO_STORE;
-    use maki_providers::Message;
+    use nigiri_agent::agent::NEWER_FORMAT;
+    use nigiri_agent::session::NOTHING_TO_STORE;
+    use nigiri_providers::Message;
     use serde_json::{Value, json};
     use tempfile::{TempDir, tempdir};
 
@@ -328,7 +328,7 @@ mod tests {
         (dir, storage)
     }
 
-    fn seed(storage: &StateDir, messages: Vec<Message>) -> MakiId {
+    fn seed(storage: &StateDir, messages: Vec<Message>) -> NigiriId {
         let mut session = AppSession::new(MODEL, ORIGIN_CWD);
         session.replace_messages(messages);
         store_new(session, storage).unwrap()
@@ -345,7 +345,7 @@ mod tests {
         document.to_string()
     }
 
-    fn import_text(text: &str, storage: &StateDir) -> Result<MakiId> {
+    fn import_text(text: &str, storage: &StateDir) -> Result<NigiriId> {
         import_from(text.as_bytes(), IMPORT_CWD, storage)
     }
 
@@ -390,7 +390,7 @@ mod tests {
     fn export_of_a_missing_session_reports_not_found() {
         let (_dir, storage) = storage();
 
-        let error = export_json(MakiId::generate(), &storage).unwrap_err();
+        let error = export_json(NigiriId::generate(), &storage).unwrap_err();
 
         assert!(error.to_string().contains(NOT_FOUND), "{error}");
     }
@@ -426,7 +426,7 @@ mod tests {
 
     fn summary(title: &str, cwd: &str, updated_at: u64) -> SessionSummary {
         SessionSummary {
-            id: MakiId::generate(),
+            id: NigiriId::generate(),
             title: title.to_owned(),
             cwd: cwd.to_owned(),
             updated_at,
@@ -447,8 +447,8 @@ mod tests {
         assert_eq!(age(0, secs), expected);
     }
 
-    #[test_case("/home/tony/c/maki", "/home/tony", "~/c/maki" ; "under_home")]
-    #[test_case("/workspace/maki", "/home/tony", "/workspace/maki" ; "outside_home")]
+    #[test_case("/home/tony/c/nigiri", "/home/tony", "~/c/nigiri" ; "under_home")]
+    #[test_case("/workspace/nigiri", "/home/tony", "/workspace/nigiri" ; "outside_home")]
     #[test_case("/home/tony", "/home/tony", "~" ; "home_itself")]
     fn collapse_home_rewrites_prefix(cwd: &str, home: &str, expected: &str) {
         assert_eq!(collapse_home_with(cwd, home), expected);
@@ -464,8 +464,8 @@ mod tests {
         assert!(truncate_end(input, max).width() <= max);
     }
 
-    #[test_case("~/c/maki", 10, "~/c/maki" ; "fits_untouched")]
-    #[test_case("~/c/maki", 5, "…maki" ; "ascii_tail")]
+    #[test_case("~/c/nigiri", 10, "~/c/nigiri" ; "fits_untouched")]
+    #[test_case("~/c/nigiri", 5, "…nigiri" ; "ascii_tail")]
     #[test_case("~/文档/proj", 6, "…/proj" ; "cjk_path")]
     fn truncate_start_keeps_tail(input: &str, max: usize, expected: &str) {
         assert_eq!(truncate_start(input, max), expected);
@@ -476,7 +476,7 @@ mod tests {
     #[test_case(Some(TABLE_BUDGET), "fitted" ; "fitted")]
     fn session_table(budget: Option<usize>, snapshot: &str) {
         let rows = [
-            ("fix the bug", "/workspace/maki", TABLE_NOW),
+            ("fix the bug", "/workspace/nigiri", TABLE_NOW),
             (LONG_TITLE, "/workspace/a/deeply/nested/project/checkout", 0),
             ("文档 review 🚀", "/workspace/文档", TABLE_NOW - 86_400),
         ];

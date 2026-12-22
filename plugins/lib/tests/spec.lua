@@ -1,7 +1,7 @@
-local truncate = require("maki.truncate")
-local ToolView = require("maki.tool_view")
-local output_limits = require("maki.output_limits")
-local th = require("maki.test_helpers")
+local truncate = require("nigiri.truncate")
+local ToolView = require("nigiri.tool_view")
+local output_limits = require("nigiri.output_limits")
+local th = require("nigiri.test_helpers")
 
 -- Splitting a line is a method, not a key, so the random walk names it apart
 -- from the keys it presses.
@@ -513,17 +513,17 @@ end
 -- the text that reached the buf and how many times the renderer ran.
 local function restore_markdown(output, is_error, markdown)
   local buf = mock_buf()
-  local original = { buf = maki.ui.buf, markdown = maki.ui.markdown }
+  local original = { buf = nigiri.ui.buf, markdown = nigiri.ui.markdown }
   local calls = 0
-  maki.ui.buf = function()
+  nigiri.ui.buf = function()
     return buf
   end
-  maki.ui.markdown = function(...)
+  nigiri.ui.markdown = function(...)
     calls = calls + 1
     return markdown(...)
   end
   local ok, err = pcall(ToolView.restore_markdown, output, is_error, RESTORE_OPTS)
-  maki.ui.buf, maki.ui.markdown = original.buf, original.markdown
+  nigiri.ui.buf, nigiri.ui.markdown = original.buf, original.markdown
   assert(ok, tostring(err))
   return all_text(buf.lines), calls
 end
@@ -551,7 +551,7 @@ case("tool_view_restore_markdown_falls_back_when_rendering_fails", function()
   eq(text, RESTORE_OUTPUT, "a failing renderer must not swallow the output")
 end)
 
-local TextInput = require("maki.text_input")
+local TextInput = require("nigiri.text_input")
 
 case("text_input_insert_and_value", function()
   local input = TextInput.new()
@@ -1339,7 +1339,7 @@ case("text_input_trace_cases", function()
   end
 end)
 
-local ListPicker = require("maki.list_picker")
+local ListPicker = require("nigiri.list_picker")
 
 case("set_highlight_number_width_scales", function()
   local buf = mock_buf()
@@ -1634,7 +1634,7 @@ local PEER_STYLE = { fg = "#c0caf5", bg = "#283457" }
 local function row_width(spans)
   local w = 0
   for _, s in ipairs(spans) do
-    w = w + maki.ui.display_width(s[1])
+    w = w + nigiri.ui.display_width(s[1])
   end
   return w
 end
@@ -1679,7 +1679,7 @@ case("fit_row_shrinks_the_detail_before_the_label", function()
   eq(pad, 1, "the two sides never touch")
 
   label, detail = fit_row("abcdefghij", one_part("0123456789"), 18)
-  eq(maki.ui.display_width(detail[1][1]), MIN_DETAIL_COLS, "the detail stops shrinking here")
+  eq(nigiri.ui.display_width(detail[1][1]), MIN_DETAIL_COLS, "the detail stops shrinking here")
   eq(label, "abcdef" .. ELLIPSIS, "only then does the label truncate")
 end)
 
@@ -1837,7 +1837,7 @@ end
 -- single line a picker would guess. Whatever it draws is what the window pins,
 -- or the query scrolls out from under itself.
 case("render_header_pins_the_height_it_actually_drew", function()
-  local TextInput = require("maki.text_input")
+  local TextInput = require("nigiri.text_input")
   local win = mock_win()
   local input = TextInput.new()
   local lines = {}
@@ -1868,16 +1868,16 @@ case("render_header_pins_the_height_it_actually_drew", function()
 end)
 
 -- Picker keys come from a caller the host never parses, so they are
--- normalized on the way in: a spelling maki accepts is a spelling that
+-- normalized on the way in: a spelling nigiri accepts is a spelling that
 -- matches.
 case("picker_keys_are_normalized_and_bad_ones_are_dropped", function()
   local set = ListPicker._key_set({ "<Enter>", "R", "<nope>" })
   eq(set["<CR>"], true, "<Enter> matches a <CR> press")
   eq(set["R"], true, "a plain char is itself")
-  eq(set["<nope>"], nil, "a key maki cannot name is dropped, not stored to never match")
+  eq(set["<nope>"], nil, "a key nigiri cannot name is dropped, not stored to never match")
 end)
 
-local ListNav = require("maki.list_nav")
+local ListNav = require("nigiri.list_nav")
 
 local UP = "<Up>"
 local DOWN = "<Down>"
@@ -2034,14 +2034,14 @@ local function drive_picker(keys, opts)
   function win:set_config() end
   function win:close() end
 
-  local original = { buf = maki.ui.buf, open_win = maki.ui.open_win, flash = maki.ui.flash }
-  maki.ui.buf = mock_buf
-  maki.ui.open_win = function()
+  local original = { buf = nigiri.ui.buf, open_win = nigiri.ui.open_win, flash = nigiri.ui.flash }
+  nigiri.ui.buf = mock_buf
+  nigiri.ui.open_win = function()
     return win
   end
-  maki.ui.flash = function() end
+  nigiri.ui.flash = function() end
   local ok, result = pcall(ListPicker.open, PICK_ITEMS, opts)
-  maki.ui.buf, maki.ui.open_win, maki.ui.flash = original.buf, original.open_win, original.flash
+  nigiri.ui.buf, nigiri.ui.open_win, nigiri.ui.flash = original.buf, original.open_win, original.flash
   if not ok then
     error(result, 0)
   end
@@ -2096,7 +2096,7 @@ for _, c in ipairs(PICKER_KEY_CASES) do
   end)
 end
 
-local parse = require("maki.provider_parse")
+local parse = require("nigiri.provider_parse")
 
 local NULL_AS_NIL = { luanil = { object = true, array = true } }
 
@@ -2107,7 +2107,7 @@ local NUMBERS_JSON = [[{
 }]]
 
 case("provider_parse_as_u64_takes_whole_non_negative_numbers", function()
-  local doc = assert(maki.json.decode(NUMBERS_JSON, NULL_AS_NIL))
+  local doc = assert(nigiri.json.decode(NUMBERS_JSON, NULL_AS_NIL))
   for key, expected in pairs({
     int = 8192,
     whole_float = 8192,
@@ -2126,7 +2126,7 @@ case("provider_parse_as_u64_takes_whole_non_negative_numbers", function()
 end)
 
 case("provider_parse_as_u32_rejects_past_u32_max", function()
-  local doc = assert(maki.json.decode(NUMBERS_JSON, NULL_AS_NIL))
+  local doc = assert(nigiri.json.decode(NUMBERS_JSON, NULL_AS_NIL))
   eq(parse.as_u32(doc.u32_max), 4294967295)
   eq(parse.as_u32(doc.past_u32), nil)
   eq(parse.as_u32(doc.whole_float), 8192)
@@ -2134,7 +2134,7 @@ case("provider_parse_as_u32_rejects_past_u32_max", function()
 end)
 
 case("provider_parse_as_f64_and_as_bool_take_only_their_type", function()
-  local doc = assert(maki.json.decode(NUMBERS_JSON, NULL_AS_NIL))
+  local doc = assert(nigiri.json.decode(NUMBERS_JSON, NULL_AS_NIL))
   eq(parse.as_f64(doc.frac), 1.5)
   eq(parse.as_f64(doc.neg), -1)
   eq(parse.as_f64(doc.str), nil)
@@ -2154,7 +2154,7 @@ case("provider_parse_pricing_needs_both_sides", function()
 end)
 
 case("provider_parse_models_keeps_the_first_row_per_id_sorted", function()
-  local body = assert(maki.json.decode(
+  local body = assert(nigiri.json.decode(
     [[{"data": [
     {"id": "b", "n": 1}, {"id": "a"}, {"id": "b", "n": 2}, {"n": 3}, "stray"
   ]}]],

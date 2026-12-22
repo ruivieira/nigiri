@@ -1,4 +1,4 @@
-local th = require("maki.test_helpers")
+local th = require("nigiri.test_helpers")
 local indexer = require("indexer")
 local case = th.case
 local eq = th.eq
@@ -17,7 +17,7 @@ local MISSING_PARSER = "no_such_grammar"
 local FIRST_FALLBACK = "first fallback"
 local SECOND_FALLBACK = "second fallback"
 
-local languages = maki.api.declare_slot(SLOT, indexer.default_languages, { capability = { "fs_read" } })
+local languages = nigiri.api.declare_slot(SLOT, indexer.default_languages, { capability = { "fs_read" } })
 
 local function default_spec(ext)
   return indexer.default_languages({ path = "a." .. ext, ext = ext })[1]
@@ -119,7 +119,7 @@ local ANSWERS = {
   end,
 }
 
-maki.api.set_slot(SLOT, function(prev, file)
+nigiri.api.set_slot(SLOT, function(prev, file)
   local answer = ANSWERS[file.ext]
   if answer then
     return answer()
@@ -127,7 +127,7 @@ maki.api.set_slot(SLOT, function(prev, file)
   return prev(file)
 end)
 
-maki.api.set_slot(SLOT, function(prev, file)
+nigiri.api.set_slot(SLOT, function(prev, file)
   if file.path == THROWING_PATH then
     error("layer boom")
   end
@@ -231,7 +231,7 @@ case("bad_specs_are_reported", function()
 end)
 
 case("query_compiles_once_per_text", function()
-  local query = maki.treesitter.query
+  local query = nigiri.treesitter.query
   local parse = query.parse
   local compiled = 0
   query.parse = function(...)

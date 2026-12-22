@@ -46,8 +46,8 @@ local _tmpdir_counter = 0
 -- time + clock + counter keeps dirs unique even across parallel test runs
 local function mktmpdir()
   _tmpdir_counter = _tmpdir_counter + 1
-  local name = "/tmp/maki_spec_" .. os.time() .. "_" .. tostring(os.clock()):gsub("%.", "") .. "_" .. _tmpdir_counter
-  maki.fs.mkdir(name)
+  local name = "/tmp/nigiri_spec_" .. os.time() .. "_" .. tostring(os.clock()):gsub("%.", "") .. "_" .. _tmpdir_counter
+  nigiri.fs.mkdir(name)
   return name
 end
 
@@ -56,7 +56,7 @@ local function case_tmp(name, fn)
   case(name, function()
     local dir = mktmpdir()
     local ok, err = pcall(fn, dir)
-    maki.fs.rm(dir, { recursive = true })
+    nigiri.fs.rm(dir, { recursive = true })
     if not ok then
       error(err, 0)
     end
@@ -64,7 +64,7 @@ local function case_tmp(name, fn)
 end
 
 local function write_mem(dir, name, tags, body)
-  maki.fs.write(maki.fs.joinpath(dir, name), encode_frontmatter(tags) .. body)
+  nigiri.fs.write(nigiri.fs.joinpath(dir, name), encode_frontmatter(tags) .. body)
 end
 
 case("fnv1a_known_vectors", function()
@@ -149,7 +149,7 @@ case_tmp("format_list_groups_sorted_by_freq_no_bodies", function(dir)
 end)
 
 case_tmp("format_list_stem_pseudo_tag", function(dir)
-  maki.fs.write(maki.fs.joinpath(dir, "notes.md"), "no frontmatter")
+  nigiri.fs.write(nigiri.fs.joinpath(dir, "notes.md"), "no frontmatter")
   assert(format_list(dir):find("notes %(1%)"), "untagged file grouped under its stem")
   local filtered, err = format_list(dir, { "notes" })
   eq(err, nil)
@@ -195,7 +195,7 @@ end)
 case_tmp("format_list_caps_oversized_output", function(dir)
   local stem = string.rep("a", 180)
   for i = 1, 130 do
-    maki.fs.write(maki.fs.joinpath(dir, stem .. i .. ".md"), "x")
+    nigiri.fs.write(nigiri.fs.joinpath(dir, stem .. i .. ".md"), "x")
   end
   local result = format_list(dir)
   assert(#result <= h.MAX_FILE_BYTES + 200, "list output stays near the cap")
@@ -395,7 +395,7 @@ case_tmp("format_tag_line_sorted_by_freq", function(dir)
   write_mem(dir, "b.md", { "common" }, "B")
   write_mem(dir, "c.md", { "common" }, "C")
   write_mem(dir, "d.md", { "common" }, "D")
-  maki.fs.write(maki.fs.joinpath(dir, "untagged.md"), "no tags")
+  nigiri.fs.write(nigiri.fs.joinpath(dir, "untagged.md"), "no tags")
 
   local line = format_tag_line(dir, 50)
   local common_pos = line:find("common", 1, true)
@@ -414,10 +414,10 @@ case_tmp("format_tag_line_truncates_above_cap", function(dir)
 end)
 
 local function with_read_stub(stub, fn)
-  local orig = maki.fs.read
-  maki.fs.read = stub
+  local orig = nigiri.fs.read
+  nigiri.fs.read = stub
   local ok, err = pcall(fn)
-  maki.fs.read = orig
+  nigiri.fs.read = orig
   if not ok then
     error(err, 0)
   end
@@ -613,7 +613,7 @@ end)
 
 case_tmp("format_read_normalizes_request_and_stem", function(dir)
   write_mem(dir, "a.md", { "auth_flow" }, "A")
-  maki.fs.write(maki.fs.joinpath(dir, "notes.md"), "no frontmatter")
+  nigiri.fs.write(nigiri.fs.joinpath(dir, "notes.md"), "no frontmatter")
 
   assert(format_read(dir, { "Auth-Flow", "AUTH FLOW" }):find("a%.md"), "request tags normalized before matching")
 
@@ -636,10 +636,10 @@ end)
 
 case_tmp("format_read_oversized_picks_hint_by_match_count", function(dir)
   local max = h.MAX_FILE_BYTES
-  local one = maki.fs.joinpath(dir, "one")
-  local many = maki.fs.joinpath(dir, "many")
-  maki.fs.mkdir(one)
-  maki.fs.mkdir(many)
+  local one = nigiri.fs.joinpath(dir, "one")
+  local many = nigiri.fs.joinpath(dir, "many")
+  nigiri.fs.mkdir(one)
+  nigiri.fs.mkdir(many)
   write_mem(one, "big.md", { "bulk" }, string.rep("x", max + 50))
   local half = math.floor(max / 2) + 100
   write_mem(many, "a.md", { "bulk" }, string.rep("a", half))
@@ -722,7 +722,7 @@ case_tmp("append_note_creates_a_note_then_adds_to_it", function(dir)
   assert(res.llm_output:find("^appended log%.md %(now %d+ bytes; tags: auth%)"), res.llm_output)
 
   eq(
-    maki.fs.read(maki.fs.joinpath(dir, "log.md")),
+    nigiri.fs.read(nigiri.fs.joinpath(dir, "log.md")),
     ONE_TAG .. "## first\n## second\n",
     "one header, both bodies in order"
   )
@@ -732,42 +732,42 @@ case_tmp("append_note_keeps_the_header_of_an_existing_note", function(dir)
   write_mem(dir, "log.md", { "auth" }, "one\n")
   local res = append_note(dir, "log.md", "two\n", { "sessions" })
   assert(res.llm_output:find("kept the tags", 1, true), res.llm_output)
-  eq(maki.fs.read(maki.fs.joinpath(dir, "log.md")), ONE_TAG .. "one\ntwo\n", "retagging is write's")
+  eq(nigiri.fs.read(nigiri.fs.joinpath(dir, "log.md")), ONE_TAG .. "one\ntwo\n", "retagging is write's")
 end)
 
 case_tmp("append_note_peels_a_frontmatter_block_off_content", function(dir)
   write_mem(dir, "log.md", { "auth" }, "one\n")
   local res = append_note(dir, "log.md", "---\ntags:\n  - net\n---\ntwo\n")
   assert(res.llm_output:find("kept the tags", 1, true), res.llm_output)
-  eq(maki.fs.read(maki.fs.joinpath(dir, "log.md")), ONE_TAG .. "one\ntwo\n", "the inline header never reaches the body")
+  eq(nigiri.fs.read(nigiri.fs.joinpath(dir, "log.md")), ONE_TAG .. "one\ntwo\n", "the inline header never reaches the body")
 end)
 
 case_tmp("append_note_lands_the_delta_on_a_line_of_its_own", function(dir)
   -- `write` trims the body it stores, so this note has no closing newline.
-  maki.fs.write(maki.fs.joinpath(dir, "log.md"), ONE_TAG .. "one")
+  nigiri.fs.write(nigiri.fs.joinpath(dir, "log.md"), ONE_TAG .. "one")
   append_note(dir, "log.md", "two")
-  eq(maki.fs.read(maki.fs.joinpath(dir, "log.md")), ONE_TAG .. "one\ntwo\n", "both newlines were added")
+  eq(nigiri.fs.read(nigiri.fs.joinpath(dir, "log.md")), ONE_TAG .. "one\ntwo\n", "both newlines were added")
 end)
 
 case_tmp("append_note_refuses_deltas_that_would_outgrow_the_read_cap", function(dir)
   local seed = string.rep("x", h.MAX_FILE_BYTES - 2)
-  maki.fs.write(maki.fs.joinpath(dir, "big.md"), seed)
+  nigiri.fs.write(nigiri.fs.joinpath(dir, "big.md"), seed)
   local res, err = append_note(dir, "big.md", "more\n")
   assert(res == nil, "an over-cap append must not report success")
   assert(err:find("over the " .. h.MAX_FILE_BYTES .. " byte cap", 1, true), err)
   assert(err:find("condense it with `write`", 1, true), err)
   assert(err:find("force = true", 1, true), err)
-  eq(maki.fs.read(maki.fs.joinpath(dir, "big.md")), seed, "the note is left unchanged")
+  eq(nigiri.fs.read(nigiri.fs.joinpath(dir, "big.md")), seed, "the note is left unchanged")
 end)
 
 case_tmp("append_note_refuses_any_delta_on_a_note_already_over_the_cap", function(dir)
   -- The unknown-command hint sends models to `edit`, so a note can end up over
   -- the cap without ever going through `write`.
   local seed = string.rep("x", h.MAX_FILE_BYTES + 100)
-  maki.fs.write(maki.fs.joinpath(dir, "fat.md"), seed)
+  nigiri.fs.write(nigiri.fs.joinpath(dir, "fat.md"), seed)
   local res, err = append_note(dir, "fat.md", "one")
   assert(res == nil and err:find("byte cap", 1, true), "even one byte is refused: " .. tostring(err))
-  eq(maki.fs.read(maki.fs.joinpath(dir, "fat.md")), seed, "the note is left unchanged")
+  eq(nigiri.fs.read(nigiri.fs.joinpath(dir, "fat.md")), seed, "the note is left unchanged")
 end)
 
 case("unknown_command_points_at_the_edit_tool", function()

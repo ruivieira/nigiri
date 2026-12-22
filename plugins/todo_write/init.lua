@@ -1,4 +1,4 @@
-local ToolView = require("maki.tool_view")
+local ToolView = require("nigiri.tool_view")
 
 local MAIN_TASK = "main"
 -- The panel already shows the live list, so the chat keeps each call folded to
@@ -93,8 +93,8 @@ end
 -- A plain buf made during a tool call becomes that call's chat body, and it
 -- would mirror every later list from then on. A scratch buf stays ours.
 local function open_panel(sid)
-  local buf = maki.ui.buf({ scratch = true })
-  local win = maki.ui.open_win(buf, {
+  local buf = nigiri.ui.buf({ scratch = true })
+  local win = nigiri.ui.open_win(buf, {
     split = "panel",
     height = 4,
     order = 10,
@@ -131,7 +131,7 @@ local function sync(sid)
     if s.win then
       s.win:hide()
     end
-    maki.ui.set_status_hint(nil, opts)
+    nigiri.ui.set_status_hint(nil, opts)
     return
   end
   if not (s.win and s.win:is_open()) then
@@ -141,19 +141,19 @@ local function sync(sid)
   s.win:set_config({ height = #items + 2 })
   if s.hidden then
     s.win:hide()
-    maki.ui.set_status_hint(collapsed_hint(items), opts)
+    nigiri.ui.set_status_hint(collapsed_hint(items), opts)
   else
     s.win:show()
-    maki.ui.set_status_hint(nil, opts)
+    nigiri.ui.set_status_hint(nil, opts)
   end
 end
 
-maki.api.register_prompt_hint({
+nigiri.api.register_prompt_hint({
   slot = "tool_usage",
   content = "- Use todo_write for multi-step tasks (3+ steps); update **after EACH step** (done + next in_progress), never batched at the end.",
 })
 
-maki.api.register_tool({
+nigiri.api.register_tool({
   name = "todo_write",
   description = DESCRIPTION,
   schema = {
@@ -231,14 +231,14 @@ local function toggle()
   return true
 end
 
-maki.keymap.set({ "n", "i" }, "<C-t>", toggle, { desc = "Toggle todo panel" })
+nigiri.keymap.set({ "n", "i" }, "<C-t>", toggle, { desc = "Toggle todo panel" })
 
 -- A user's init.lua cannot reach the local above, so this action is the only
 -- way to bind the panel to another key.
-maki.api.register_action("toggle", toggle, { capability = {} })
+nigiri.api.register_action("toggle", toggle, { capability = {} })
 
 -- Subagents run inside the parent's turn, so its end clears their lists too.
-maki.api.create_autocmd("TurnEnd", {
+nigiri.api.create_autocmd("TurnEnd", {
   callback = function(ev)
     local sid = ev.data.session_id
     local s = sessions[sid]
@@ -251,7 +251,7 @@ maki.api.create_autocmd("TurnEnd", {
 
 -- The host already closes the panel and drops the hint when a session leaves
 -- its tab, so forgetting the state is all that is left to do.
-maki.api.create_autocmd("SessionEnd", {
+nigiri.api.create_autocmd("SessionEnd", {
   callback = function(ev)
     sessions[ev.data.session_id] = nil
   end,
@@ -259,7 +259,7 @@ maki.api.create_autocmd("SessionEnd", {
 
 -- Also fires on a tab switch, which is how Ctrl+T learns the tab on screen.
 -- Each tab has its own panel, so all we track per tab is whose chat it shows.
-maki.api.create_autocmd("TaskFocusChanged", {
+nigiri.api.create_autocmd("TaskFocusChanged", {
   callback = function(ev)
     focused_session = ev.data.session_id
     state_of(focused_session).task = ev.data.id

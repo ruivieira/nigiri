@@ -7,7 +7,7 @@ group = "Reference"
 
 # Telemetry
 
-Maki can export OpenTelemetry metrics and events to a collector you run. It is
+Nigiri can export OpenTelemetry metrics and events to a collector you run. It is
 off by default, and once enabled it only ever sends data to the endpoint you
 configure.
 
@@ -32,7 +32,7 @@ Two signals:
 - No model output, and no provider error bodies: an API failure reports its
   status code, because the body is often the request echoed back.
 - No environment variables.
-- No user or organisation identity. Maki has no idea who you are and does not
+- No user or organisation identity. Nigiri has no idea who you are and does not
   invent an id either. If you want team labels, add them yourself through
   `resource_attributes`.
 
@@ -41,7 +41,7 @@ Two signals:
 Run a collector on the usual ports, then in `init.lua`:
 
 ```lua
-maki.setup({
+nigiri.setup({
     telemetry = {
         enabled = true,
         metrics_exporter = "otlp",
@@ -56,11 +56,11 @@ For HTTP instead of gRPC, set `protocol = "http/protobuf"` and
 `endpoint = "http://localhost:4318"`. Without `protocol` and `endpoint`, the
 SDK sends OTLP/JSON over HTTP to `http://localhost:4318`.
 
-For HTTP, maki appends `/v1/metrics` and `/v1/logs` to `endpoint`, as the OTLP
+For HTTP, nigiri appends `/v1/metrics` and `/v1/logs` to `endpoint`, as the OTLP
 spec says to. A per-signal endpoint is used exactly as written.
 
 No collector yet? Set `metrics_exporter` and `logs_exporter` to `"console"`
-and everything is written to the maki log file as OTLP/JSON instead.
+and everything is written to the nigiri log file as OTLP/JSON instead.
 
 ## How it works
 
@@ -72,7 +72,7 @@ emit() --+--> counters, summed in place --> metrics reader thread --> collector
 (one atomic load when disabled)
 ```
 
-Maki exports through the official OpenTelemetry Rust SDK. A call site does one
+Nigiri exports through the official OpenTelemetry Rust SDK. A call site does one
 relaxed atomic load, and when telemetry is off that is the whole cost. When it
 is on, a metric is added to its counter right away and an event goes into a
 bounded queue. If the queue is full the event is dropped. Exports run in the
@@ -80,7 +80,7 @@ background on the SDK's own threads, so a slow collector cannot stall a turn.
 
 A failed export is retried up to three times with backoff, and the collector's
 `Retry-After` is honored. `timeout_ms` bounds a whole export with its retries.
-An export that still fails ends up as a line in the log file. On exit, maki
+An export that still fails ends up as a line in the log file. On exit, nigiri
 waits at most two seconds for the last export. A shutdown that runs out of
 time logs `otel shutdown timed out` and drops what was still being sent.
 
@@ -91,9 +91,9 @@ table in `init.lua`. The generated
 [Configuration](/docs/configuration/#telemetry) reference lists every key with
 its variable and default.
 
-Maki reads its own switches: `MAKI_ENABLE_TELEMETRY`, `OTEL_SDK_DISABLED`,
+Nigiri reads its own switches: `NIGIRI_ENABLE_TELEMETRY`, `OTEL_SDK_DISABLED`,
 `OTEL_METRICS_EXPORTER`, `OTEL_LOGS_EXPORTER`, the four content flags such as
-`OTEL_LOG_USER_PROMPTS`, and `MAKI_OTEL_CONTENT_MAX_LENGTH`. For these the
+`OTEL_LOG_USER_PROMPTS`, and `NIGIRI_OTEL_CONTENT_MAX_LENGTH`. For these the
 environment variable wins over `init.lua`. `OTEL_SDK_DISABLED=true` turns
 telemetry off no matter what anything else says, so you can disable it across
 a whole team without editing anyone's `init.lua`.
@@ -106,11 +106,11 @@ and [OTLP exporter](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)
 specs describe them, and the
 [`opentelemetry-otlp`](https://docs.rs/opentelemetry-otlp/0.33.1/opentelemetry_otlp/)
 and [`opentelemetry_sdk`](https://docs.rs/opentelemetry_sdk/0.33.1/opentelemetry_sdk/)
-docs say which ones the Rust SDK supports. Maki also reads
+docs say which ones the Rust SDK supports. Nigiri also reads
 `OTEL_LOGS_EXPORT_INTERVAL`, Claude Code's name for `OTEL_BLRP_SCHEDULE_DELAY`.
 
 The environment variable always wins over `init.lua`, so you can move a
-checked-in config off its collector without editing it. Maki skips each
+checked-in config off its collector without editing it. Nigiri skips each
 `init.lua` key whose variable is set and logs the keys it skipped. A generic
 variable also beats a per-signal key: `OTEL_EXPORTER_OTLP_ENDPOINT` replaces a
 `metrics_endpoint` written in Lua. An endpoint variable drops the `init.lua`
@@ -118,7 +118,7 @@ protocol as well, so the protocol comes from the environment or the SDK
 default and a gRPC setting in Lua never reaches an HTTP collector.
 
 ```lua
-maki.setup({
+nigiri.setup({
     telemetry = {
         enabled = true,
         metrics_exporter = "otlp",
@@ -159,11 +159,11 @@ SDK does not support `OTEL_EXPORTER_OTLP_CERTIFICATE`.
 `service_name` wins over a `service.name` key in `resource_attributes`. A
 service named by `OTEL_SERVICE_NAME`, or by a `service.name` in
 `OTEL_RESOURCE_ATTRIBUTES`, wins over both. If none of them names the service,
-it is `maki`.
+it is `nigiri`.
 
 ## Changes from earlier versions
 
-Maki used to ship its own OTLP exporter. Moving to the official SDK changed
+Nigiri used to ship its own OTLP exporter. Moving to the official SDK changed
 these defaults and settings:
 
 - `protocol` and `endpoint` are optional, with the SDK defaults above.
@@ -173,7 +173,7 @@ these defaults and settings:
   `OTEL_BLRP_EXPORT_TIMEOUT` have no effect.
 - `timeout_ms` bounds a whole export with its retries and defaults to 10
   seconds. It used to bound one request, with 30 seconds for the whole export.
-- Maki no longer reads `SSL_CERT_FILE`. Trust comes from the TLS setup of
+- Nigiri no longer reads `SSL_CERT_FILE`. Trust comes from the TLS setup of
   each SDK transport.
 - An endpoint without a scheme is no longer taken as `http://`.
 - Durations are no longer floored at 100ms.
@@ -181,19 +181,19 @@ these defaults and settings:
   off. Only the enum-like ones, such as protocol or compression, log a
   warning. An invalid endpoint still turns it off.
 - `OTEL_RESOURCE_ATTRIBUTES` is no longer percent-decoded, and a
-  `service.name` in it beats `OTEL_SERVICE_NAME`, as in the Rust SDK. Maki's
+  `service.name` in it beats `OTEL_SERVICE_NAME`, as in the Rust SDK. Nigiri's
   `service.version`, `os.type` and `host.arch` now win over the same keys in
   it.
-- `telemetry.sdk.name` is `opentelemetry` instead of `maki-otel`, and
-  `telemetry.sdk.version` is the SDK's version instead of maki's.
+- `telemetry.sdk.name` is `opentelemetry` instead of `nigiri-otel`, and
+  `telemetry.sdk.version` is the SDK's version instead of nigiri's.
 
 ## Resource
 
 Every export carries `service.name`, `service.version`,
 `telemetry.sdk.{name,language,version}`, `os.type` and `host.arch`, plus
 anything you add through `resource_attributes` or `OTEL_RESOURCE_ATTRIBUTES`.
-On a key collision, maki's own keys win over `OTEL_RESOURCE_ATTRIBUTES`, and
-`resource_attributes` wins over maki's own keys. Like every key,
+On a key collision, nigiri's own keys win over `OTEL_RESOURCE_ATTRIBUTES`, and
+`resource_attributes` wins over nigiri's own keys. Like every key,
 `resource_attributes` is skipped when its variable is set. The `telemetry.sdk`
 keys describe the OpenTelemetry SDK, so the name is `opentelemetry` and the
 version is the SDK's.
@@ -218,29 +218,29 @@ point marked `otel.metric.overflow=true`.
 
 | Metric | Unit | Attributes |
 | --- | --- | --- |
-| `maki.session.count` | | `start_type` = `fresh`, `resume`, `continue` |
-| `maki.token.usage` | tokens | `type` = `input`, `output`, `cacheRead`, `cacheCreation`, plus `model` and `provider` |
-| `maki.cost.usage` | USD | `model`, `provider` |
-| `maki.lines_of_code.count` | | `type` = `added`, `removed` |
-| `maki.tool.decision` | | `tool_name`, `decision` = `accept`/`reject`, `source` |
-| `maki.commit.count` | | |
-| `maki.pull_request.count` | | |
-| `maki.active_time.total` | s | `type` = `cli` |
+| `nigiri.session.count` | | `start_type` = `fresh`, `resume`, `continue` |
+| `nigiri.token.usage` | tokens | `type` = `input`, `output`, `cacheRead`, `cacheCreation`, plus `model` and `provider` |
+| `nigiri.cost.usage` | USD | `model`, `provider` |
+| `nigiri.lines_of_code.count` | | `type` = `added`, `removed` |
+| `nigiri.tool.decision` | | `tool_name`, `decision` = `accept`/`reject`, `source` |
+| `nigiri.commit.count` | | |
+| `nigiri.pull_request.count` | | |
+| `nigiri.active_time.total` | s | `type` = `cli` |
 
-`maki.cost.usage` is an estimate from the model's price table. A model with no
+`nigiri.cost.usage` is an estimate from the model's price table. A model with no
 published price contributes nothing.
 
-Claude Code counts decisions only for edit tools. Maki's permission model
-covers every tool, so `maki.tool.decision` carries a `tool_name` and a
+Claude Code counts decisions only for edit tools. Nigiri's permission model
+covers every tool, so `nigiri.tool.decision` carries a `tool_name` and a
 `source` saying where the decision came from: `rule`, `yolo`, `user_once`,
 `user_session`, `user_always`, or `user_abort` when the prompt never got an
 answer.
 
-`maki.active_time.total` measures how long the agent was working, from the
+`nigiri.active_time.total` measures how long the agent was working, from the
 moment a prompt is accepted until the run ends, whether it succeeded or not.
 There is no keyboard-idle tracking yet, so no `type=user`.
 
-Subagents are excluded from this metric and from `maki.user_prompt`. They run
+Subagents are excluded from this metric and from `nigiri.user_prompt`. They run
 inside their parent's time window and nobody typed their prompt, so counting
 them would inflate busy time past wall clock and count prompts that were never
 written.
@@ -252,13 +252,13 @@ attributes, and the body is empty.
 
 | Event | Attributes |
 | --- | --- |
-| `maki.user_prompt` | `prompt_length`, and `prompt` only with `log_user_prompts` |
-| `maki.api_request` | `model`, `provider`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_creation_tokens`, `cost_usd`, `duration_ms`, `stop_reason` |
-| `maki.api_error` | `model`, `provider`, `error`, `status_code`, `attempt`, `duration_ms` |
-| `maki.tool_result` | `tool_name`, `tool_source`, `success`, `duration_ms`, `error_type`, and `tool_input` only with `log_tool_details` |
-| `maki.tool_decision` | `tool_name`, `decision`, `source` |
+| `nigiri.user_prompt` | `prompt_length`, and `prompt` only with `log_user_prompts` |
+| `nigiri.api_request` | `model`, `provider`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_creation_tokens`, `cost_usd`, `duration_ms`, `stop_reason` |
+| `nigiri.api_error` | `model`, `provider`, `error`, `status_code`, `attempt`, `duration_ms` |
+| `nigiri.tool_result` | `tool_name`, `tool_source`, `success`, `duration_ms`, `error_type`, and `tool_input` only with `log_tool_details` |
+| `nigiri.tool_decision` | `tool_name`, `decision`, `source` |
 
-`duration_ms` on `maki.tool_result` is wall clock time: a tool that sat behind
+`duration_ms` on `nigiri.tool_result` is wall clock time: a tool that sat behind
 a permission prompt includes the wait for your answer.
 
 `error_type` is a coarse bucket (`timeout`, `not_found`, `permission_denied`,
@@ -267,18 +267,18 @@ stays useful as a group-by.
 
 `error` follows the same idea. A provider's error body often just echoes your
 request back, so an HTTP failure reports `API error (429)` plus the status
-code. Errors raised by maki itself, like a stream timeout, are reported
+code. Errors raised by nigiri itself, like a stream timeout, are reported
 verbatim.
 
-There is no `request_id`: maki's providers do not expose response headers yet.
+There is no `request_id`: nigiri's providers do not expose response headers yet.
 
 ## Verifying
 
-The cheapest check is the console exporter. Run maki with
+The cheapest check is the console exporter. Run nigiri with
 `metrics_exporter = "console"`, do something, quit, and look for
 `otel console export` in the log file.
 
-Against a real collector, `maki.session.count` should appear within one metrics
+Against a real collector, `nigiri.session.count` should appear within one metrics
 interval (60 seconds by default). Shorten it while testing with
 `metrics_interval_ms = 5000`.
 
@@ -288,7 +288,7 @@ Telemetry problems never show up in the UI. They all go to the log file, so
 start there.
 
 **Nothing arrives.** Check that `enabled` is set and that an exporter is not
-`none`. Maki logs `telemetry enabled` at startup when it is actually on.
+`none`. Nigiri logs `telemetry enabled` at startup when it is actually on.
 
 **`telemetry disabled` in the log.** A setting failed to parse or the SDK
 could not build an exporter. The message names the key or the setting, the
@@ -303,9 +303,9 @@ passed (`Export.Failed.DeadlineExceeded`), or the collector rejected the
 request outright (`Export.Failed.NonRetryable`), as it does for bad
 credentials or a wrong path. Over HTTP, the cause of a `network error`, such as
 a refused connection or an untrusted certificate, and the collector's response
-body are only logged at debug level, so run with `MAKI_LOG=debug` to see them.
+body are only logged at debug level, so run with `NIGIRI_LOG=debug` to see them.
 
-**gRPC fails immediately.** With an `http://` endpoint, maki speaks cleartext
+**gRPC fails immediately.** With an `http://` endpoint, nigiri speaks cleartext
 h2c with prior knowledge, which is what collectors expect on port 4317. A
 collector behind TLS needs `https://`. If yours supports neither, switch to
 `protocol = "http/protobuf"` and port 4318.

@@ -6,16 +6,19 @@ mod tui;
 mod usage;
 
 use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use color_eyre::Result;
 use color_eyre::eyre::Context;
 
-use maki_agent::tools::ToolRegistry;
-use maki_config::project::{self, TrustMode};
-use maki_config::{Config, install_context_ceiling, load_env_files, load_permissions};
-use maki_lua::{DiscoveredPackage, InitFiles, Interaction, PluginHost};
-use maki_storage::StateDir;
+use nigiri_agent::tools::ToolRegistry;
+use nigiri_config::project::{self, TrustMode};
+use nigiri_config::{Config, install_context_ceiling, load_env_files, load_permissions};
+use nigiri_lua::{DiscoveredPackage, InitFiles, Interaction, PluginHost};
+use nigiri_python::PythonHost;
+use nigiri_storage::StateDir;
 
 use crate::cli::{AuthAction, Cli, Command, McpAction, MigrateAction, SessionAction, TrustAction};
 use crate::project_trust;
@@ -29,7 +32,7 @@ fn sanitize_warnings(warnings: &[String]) -> Vec<String> {
     warnings
         .iter()
         .map(String::as_str)
-        .map(maki_lua::sanitize_message)
+        .map(nigiri_lua::sanitize_message)
         .collect()
 }
 
@@ -49,7 +52,7 @@ enum BuiltinFailure {
 }
 
 /// Discovered package names plus the ones `init.lua` declared with
-/// `maki.pack.add`. Resolved by `build_config` instead of handed to it, because
+/// `nigiri.pack.add`. Resolved by `build_config` instead of handed to it, because
 /// the declared set is only complete once the init files have run, and
 /// validation would otherwise reject a `plugins.<name>` for a package the user
 /// just declared.
@@ -75,10 +78,10 @@ async fn load_plugins(
     // Opens the provider registration window and drops what the previous load
     // registered: on a `/reload` this host is a new one, and an entry the old
     // one left behind answers on a channel nobody serves.
-    maki_providers::plugin::begin_load();
-    let legacy_warnings = maki_providers::plugin::keep_legacy_selections();
+    nigiri_providers::plugin::begin_load();
+    let legacy_warnings = nigiri_providers::plugin::keep_legacy_selections();
 
-    let discovery = maki_lua::discover_installed(no_plugins);
+    let discovery = nigiri_lua::discover_installed(no_plugins);
     // Includes the names discovery refused, so a package it could not read does
     // not become a config error pointing at the user's `plugins.<name>` table.
     let discovered_names = discovery.known_names();
@@ -101,10 +104,10 @@ async fn load_plugins(
         &mut warnings,
     )?;
 
-    // Before any plugin can call `maki.net`, so the first request already sees
+    // Before any plugin can call `nigiri.net`, so the first request already sees
     // the hosts the user exempted from the private-address block.
-    maki_lua::set_allowed_private_hosts(&config.net.allowed_private_hosts);
-    maki_lua::set_shell_preference(config.agent.shell.clone());
+    nigiri_lua::set_allowed_private_hosts(&config.net.allowed_private_hosts);
+    nigiri_lua::set_shell_preference(config.agent.shell.clone());
 
     if let Err(e) = host.load_builtins(&config.plugins) {
         let e = color_eyre::eyre::Report::from(e).wrap_err("load builtin plugins");
@@ -114,10 +117,10 @@ async fn load_plugins(
         }
     }
 
-    // Installing here rather than inside `maki.pack.add` keeps a clone off the
+    // Installing here rather than inside `nigiri.pack.add` keeps a clone off the
     // Lua thread, and is the phase Neovim's own `load` default defers to.
     let declared = declared_packages(host)?;
-    let installed = maki_lua::install_declared(&declared, interaction).await;
+    let installed = nigiri_lua::install_declared(&declared, interaction).await;
     warnings.extend(installed.failures);
     let available: Vec<DiscoveredPackage> = discovery
         .packages
@@ -126,6 +129,10 @@ async fn load_plugins(
         .collect();
     warnings.extend(host.load_declared_packages(&available, &declared, &config.plugins));
 
+    if !no_plugins {
+        load_python_plugins(&mut warnings);
+    }
+
     // Last, so it covers every load above. Taking empties it, so a later
     // `/reload` only reports what that load found.
     warnings.extend(host.take_key_warning());
@@ -133,18 +140,74 @@ async fn load_plugins(
     // Publishes this load's providers in one step. Until here every reader
     // still sees the generation that was serving, so a `/reload` never opens a
     // window in which a registered provider answers "unknown".
-    maki_providers::plugin::commit_load();
+    nigiri_providers::plugin::commit_load();
 
     Ok((config, sanitize_warnings(&warnings)))
 }
 
-fn declared_packages(host: &PluginHost) -> Result<Vec<maki_lua::Declared>> {
+fn declared_packages(host: &PluginHost) -> Result<Vec<nigiri_lua::Declared>> {
     host.declared_packages().context("read declared packages")
+}
+
+const PYTHON_PLUGIN_DIR: &str = "plugins";
+const PYTHON_PLUGIN_EXT: &str = "py";
+
+fn load_python_plugins(warnings: &mut Vec<String>) {
+    let Ok(config_dir) = nigiri_storage::paths::config_dir() else {
+        return;
+    };
+    load_python_plugins_from_dir(
+        &config_dir.join(PYTHON_PLUGIN_DIR),
+        Arc::clone(ToolRegistry::global_arc()),
+        warnings,
+    );
+}
+
+fn load_python_plugins_from_dir(
+    dir: &Path,
+    registry: Arc<ToolRegistry>,
+    warnings: &mut Vec<String>,
+) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let mut plugins: Vec<(String, PathBuf)> = entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let path = entry.path();
+            if !path.is_file()
+                || path.extension().and_then(|ext| ext.to_str()) != Some(PYTHON_PLUGIN_EXT)
+            {
+                return None;
+            }
+            let name = path.file_stem()?.to_str()?.to_owned();
+            Some((name, path))
+        })
+        .collect();
+    if plugins.is_empty() {
+        return;
+    }
+    plugins.sort();
+    let host = match PythonHost::new(registry) {
+        Ok(host) => host,
+        Err(error) => {
+            warnings.push(format!("cannot load python plugins: {error}"));
+            return;
+        }
+    };
+    for (name, path) in plugins {
+        if let Err(error) = host.load_file(&name, &path) {
+            warnings.push(format!(
+                "skipping python plugin {}: {error}",
+                path.display()
+            ));
+        }
+    }
 }
 
 /// Everything a non-session subcommand needs before it can do work: the model
 /// registry, project trust, `.env`, the plugin host, the effective config, and
-/// the TUI's logging and telemetry, so a plugin's `maki.log.*` has somewhere to
+/// the TUI's logging and telemetry, so a plugin's `nigiri.log.*` has somewhere to
 /// go. One function, so the next
 /// subcommand cannot forget a step the way all three of these did.
 ///
@@ -158,10 +221,10 @@ async fn cli_stack(
     // First, as in `cmd::tui::run`, so anything that resolves a model sees the
     // models the TUI would.
     let storage = StateDir::resolve().context("resolve data directory")?;
-    maki_providers::model_registry::load(&storage);
+    nigiri_providers::model_registry::load(&storage);
     let cwd = env::current_dir().unwrap_or_else(|_| ".".into());
     // The `trust.paths` policy deliberately stops at the session entry points
-    // (`cmd::tui`, `maki-acp`): a one-shot utility would record a grant the
+    // (`cmd::tui`, `nigiri-acp`): a one-shot utility would record a grant the
     // user never saw, for a session it never runs.
     let trust = project::resolve_noninteractive(&cwd, trust_mode);
     load_env_files(&trust.project_config);
@@ -209,7 +272,7 @@ async fn cli_stack(
 pub async fn dispatch(mut cli: Cli) -> Result<()> {
     env::current_dir().context(CWD_GONE_MSG)?;
     cli.check_run_path_flags()?;
-    // First, so anything moved out of `~/.maki` lands before this start writes
+    // First, so anything moved out of `~/.nigiri` lands before this start writes
     // a file of its own. `migrate xdg` is the same move asked for by hand.
     let legacy_notice = match cli.command {
         Some(Command::Migrate { .. }) => None,
@@ -280,7 +343,7 @@ pub async fn dispatch(mut cli: Cli) -> Result<()> {
         }) => {
             let storage = StateDir::resolve().context("resolve data directory")?;
             // Pricing resolves each session's model against the registry, so
-            // plugin providers and the catalog must load first, as in `maki
+            // plugin providers and the catalog must load first, as in `nigiri
             // models`.
             let _host = cli_stack(cli.no_plugins, cli.no_jit, trust_mode).await?;
             usage::run(
@@ -354,4 +417,31 @@ pub async fn dispatch(mut cli: Cli) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TEST_PLUGIN: &str = r#"
+import nigiri
+
+nigiri.api.register_tool({
+    "name": "python_loader_test",
+    "description": "Loaded from a Python plugin file",
+    "schema": {"type": "object", "properties": {}},
+    "handler": lambda input, ctx: "ok",
+})
+"#;
+
+    #[test]
+    fn loads_python_plugin_files_from_dir() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("loader_test.py"), TEST_PLUGIN).unwrap();
+        let registry = Arc::new(ToolRegistry::new());
+        let mut warnings = Vec::new();
+        load_python_plugins_from_dir(dir.path(), Arc::clone(&registry), &mut warnings);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert!(registry.has("python_loader_test"));
+    }
 }

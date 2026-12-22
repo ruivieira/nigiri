@@ -7,9 +7,9 @@ use color_eyre::Result;
 use color_eyre::eyre::bail;
 use thiserror::Error;
 
-use maki_agent::HostPrompt;
-use maki_agent::tools::{all_builtin_tool_names, is_builtin_tool};
-use maki_config::AgentConfig;
+use nigiri_agent::HostPrompt;
+use nigiri_agent::tools::{all_builtin_tool_names, is_builtin_tool};
+use nigiri_config::AgentConfig;
 
 use crate::print::OutputFormat;
 
@@ -41,8 +41,8 @@ impl fmt::Display for RunPath {
             Self::Tui => "the TUI",
             Self::Print => "--print",
             Self::Sdk => "SDK mode (--print --input-format stream-json)",
-            Self::Acp => "maki acp",
-            Self::SystemPromptPreview => "maki prompt system (without --tools)",
+            Self::Acp => "nigiri acp",
+            Self::SystemPromptPreview => "nigiri prompt system (without --tools)",
             Self::Other => "this subcommand",
         })
     }
@@ -87,7 +87,7 @@ pub enum UsagePeriod {
 }
 
 #[derive(Parser)]
-#[command(name = "maki", version, about = "AI coding agent for the terminal")]
+#[command(name = "nigiri", version, about = "AI coding agent for the terminal")]
 // Only one way to name the session to load, or the resolver would quietly pick
 // one. `--fork-session` requires it, since forking nothing used to start a
 // blank session.
@@ -133,7 +133,7 @@ pub struct Cli {
     #[arg(long, value_enum, default_value_t = InputFormat::Text)]
     pub input_format: InputFormat,
 
-    /// Skip loading custom commands from .maki/commands, .claude/commands, etc.
+    /// Skip loading custom commands from .nigiri/commands, .claude/commands, etc.
     #[arg(long)]
     pub no_commands: bool,
 
@@ -153,7 +153,7 @@ pub struct Cli {
     #[arg(long, alias = "dangerously-skip-permissions")]
     pub yolo: bool,
 
-    /// Load shared project `.maki` config for this run without asking and
+    /// Load shared project `.nigiri` config for this run without asking and
     /// without recording an answer. For containers and CI, where the state
     /// directory is thrown away anyway. Only use it on a project you trust.
     #[arg(long)]
@@ -462,7 +462,7 @@ pub enum Command {
         #[command(subcommand)]
         action: McpAction,
     },
-    /// Update maki to the latest version
+    /// Update nigiri to the latest version
     Update {
         /// Skip confirmation prompt
         #[arg(short = 'y', long)]
@@ -514,7 +514,7 @@ pub struct PromptArgs {
 
 #[derive(Subcommand)]
 pub enum TrustAction {
-    /// Trust a project to load automatic shared .maki configuration
+    /// Trust a project to load automatic shared .nigiri configuration
     Add {
         /// Project to trust. Defaults to the current directory
         path: Option<PathBuf>,
@@ -544,7 +544,7 @@ pub enum SessionAction {
     },
     /// Delete a session
     Delete {
-        /// Session ID (see `maki session list`)
+        /// Session ID (see `nigiri session list`)
         #[arg(value_name = "SESSION_ID")]
         session_id: String,
         /// Skip the confirmation prompt
@@ -553,7 +553,7 @@ pub enum SessionAction {
     },
     /// Write a session as a portable JSON transcript to stdout
     Export {
-        /// Session ID (see `maki session list`)
+        /// Session ID (see `nigiri session list`)
         #[arg(value_name = "SESSION_ID")]
         session_id: String,
     },
@@ -567,7 +567,7 @@ pub enum SessionAction {
 
 #[derive(Subcommand)]
 pub enum MigrateAction {
-    /// Move ~/.maki/ to the XDG directories (maki also does this on startup)
+    /// Move ~/.nigiri/ to the XDG directories (nigiri also does this on startup)
     Xdg,
     /// Print a prompt that ports your old provider scripts to Lua plugins
     Providers,
@@ -675,7 +675,7 @@ mod tests {
     fn help() {
         let mut command = Cli::command();
         command.build();
-        snapshot_help(&mut command, "maki");
+        snapshot_help(&mut command, "nigiri");
     }
 
     #[test_case("Read", "read")]
@@ -708,7 +708,7 @@ mod tests {
     #[test_case(&["--fork-session", "-r", SESSION_ID], true ; "a fork of a named session")]
     #[test_case(&["-c", "--session-id", SESSION_ID], true ; "a redirected continue")]
     fn session_flag_combinations(args: &[&str], accepted: bool) {
-        let argv = std::iter::once("maki").chain(args.iter().copied());
+        let argv = std::iter::once("nigiri").chain(args.iter().copied());
 
         assert_eq!(Cli::try_parse_from(argv).is_ok(), accepted);
     }
@@ -721,7 +721,7 @@ mod tests {
     #[test_case(&["-p", "--background-timeout", "30"], Some(30) ; "print_set")]
     #[test_case(&["--background-timeout", "0", "acp"], None ; "zero_turns_acp_off")]
     fn background_timeout_flag(args: &[&str], expected_secs: Option<u64>) {
-        let argv = std::iter::once("maki").chain(args.iter().copied());
+        let argv = std::iter::once("nigiri").chain(args.iter().copied());
 
         let cli = Cli::try_parse_from(argv).unwrap();
 
@@ -735,7 +735,7 @@ mod tests {
     fn background_timeout_past_the_cap_is_refused() {
         let too_long = (MAX_BACKGROUND_TIMEOUT_SECS + 1).to_string();
 
-        assert!(Cli::try_parse_from(["maki", "-p", "--background-timeout", &too_long]).is_err());
+        assert!(Cli::try_parse_from(["nigiri", "-p", "--background-timeout", &too_long]).is_err());
     }
 
     #[test_case("0" ; "zero")]
@@ -744,7 +744,7 @@ mod tests {
     #[test_case("inf" ; "infinite")]
     #[test_case("five" ; "not_a_number")]
     fn max_budget_usd_must_be_a_positive_amount(value: &str) {
-        assert!(Cli::try_parse_from(["maki", "-p", "--max-budget-usd", value]).is_err());
+        assert!(Cli::try_parse_from(["nigiri", "-p", "--max-budget-usd", value]).is_err());
     }
 
     #[test]
@@ -756,7 +756,7 @@ mod tests {
     }
 
     fn parse(args: &[&str]) -> Cli {
-        Cli::try_parse_from(std::iter::once("maki").chain(args.iter().copied())).unwrap()
+        Cli::try_parse_from(std::iter::once("nigiri").chain(args.iter().copied())).unwrap()
     }
 
     #[test_case(&["--append-system-prompt", APPEND], None ; "tui_append")]

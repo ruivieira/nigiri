@@ -1,64 +1,64 @@
-local ToolView = require("maki.tool_view")
+local ToolView = require("nigiri.tool_view")
 local helpers = require("memory_helpers")
-local ListPicker = require("maki.list_picker")
-local Toast = require("maki.toast")
+local ListPicker = require("nigiri.list_picker")
+local Toast = require("nigiri.toast")
 
 local WRITE_TOOLS = { "write", "edit", "multiedit", "edit_lines", "insert_lines" }
 local VIEW_PREF_FILE = "picker_view"
 
 -- A toast and not a flash, because this feedback has to stay readable while
 -- the picker is still covering the screen. Kept local on purpose: claiming the
--- global `maki.notify` slot here would put a "memory" toast in front of every
+-- global `nigiri.notify` slot here would put a "memory" toast in front of every
 -- other plugin's notices too.
 local function notify(msg)
   Toast.show(msg, { title = "memory" })
 end
 
 local function memories_path_suffix(): string?
-  local cwd = maki.uv.cwd()
+  local cwd = nigiri.uv.cwd()
   if not cwd then
     return nil
   end
-  local root = maki.fs.root(cwd, ".git") or cwd
+  local root = nigiri.fs.root(cwd, ".git") or cwd
   return "projects/" .. helpers.project_id(root) .. "/memories"
 end
 
 -- Notes live outside cwd, where file-write tools normally prompt; pre-allow
 -- them here so the agent can edit notes directly.
 local function register_write_rules()
-  local state = maki.env.state_dir()
+  local state = nigiri.env.state_dir()
   local suffix = memories_path_suffix()
   if not state or not suffix then
     return
   end
-  local dir = maki.fs.joinpath(state, suffix)
+  local dir = nigiri.fs.joinpath(state, suffix)
   for _, tool in ipairs(WRITE_TOOLS) do
     -- The edit sub-tools are opt-in, and a rule naming an unregistered tool
     -- is dropped with a warning. Ask first, or a default config logs that
     -- warning at every startup.
-    if maki.api.get_tool(tool) then
-      maki.api.register_permission_rule({ tool = tool, scope = dir .. "/**" })
+    if nigiri.api.get_tool(tool) then
+      nigiri.api.register_permission_rule({ tool = tool, scope = dir .. "/**" })
     end
   end
 end
 register_write_rules()
 
--- Reads and writes share one directory: the state dir. `~/.maki` is read only
--- by `maki migrate xdg`, so preferring it here would return a directory this
+-- Reads and writes share one directory: the state dir. `~/.nigiri` is read only
+-- by `nigiri migrate xdg`, so preferring it here would return a directory this
 -- version never writes to.
 local function resolve_dir(): string?
   local suffix = memories_path_suffix()
-  local state = maki.env.state_dir()
+  local state = nigiri.env.state_dir()
   if not state then
     return nil, "cannot resolve state dir"
   end
   if not suffix then
     return nil, "cannot resolve project dir"
   end
-  return maki.fs.joinpath(state, suffix)
+  return nigiri.fs.joinpath(state, suffix)
 end
 
-maki.api.register_prompt_hint({
+nigiri.api.register_prompt_hint({
   prompt = "system",
   slot = "after_instructions",
   content = function()
@@ -74,13 +74,13 @@ maki.api.register_prompt_hint({
   end,
 })
 
-maki.api.register_prompt_hint({
+nigiri.api.register_prompt_hint({
   slot = "tool_usage",
   content = "- Proactively save non-obvious project gotchas and architecture decisions to **memory**.",
 })
 
 local function render_content(content, path, ctx)
-  local buf = maki.ui.buf()
+  local buf = nigiri.ui.buf()
   local tol = ctx:tool_output_lines()
   local view = ToolView.new(buf, {
     max_lines = (tol and tol.write) or 5,
@@ -103,7 +103,7 @@ local function cmd_read(path, dir, ctx)
   if not file_path then
     return nil, err
   end
-  local content, read_err = maki.fs.read(file_path)
+  local content, read_err = nigiri.fs.read(file_path)
   if not content then
     return nil, "read error: " .. read_err
   end
@@ -135,18 +135,18 @@ local function cmd_write(path, content, tags, force, dir, ctx)
     return nil, tag_err
   end
   local full = helpers.encode_frontmatter(normalized) .. body
-  local _, mkdir_err = maki.fs.mkdir(dir, { parents = true })
+  local _, mkdir_err = nigiri.fs.mkdir(dir, { parents = true })
   if mkdir_err then
     return nil, "write error: " .. mkdir_err
   end
   -- A replace reports both sizes, because the drop is the only cue the model
   -- gets that the rewrite discarded content.
-  local existing = maki.fs.metadata(file_path)
+  local existing = nigiri.fs.metadata(file_path)
   local gate_err = helpers.check_replace_gate(existing, force)
   if gate_err then
     return nil, gate_err
   end
-  local ok, write_err = maki.fs.write(file_path, full)
+  local ok, write_err = nigiri.fs.write(file_path, full)
   if not ok then
     return nil, "write error: " .. tostring(write_err)
   end
@@ -181,10 +181,10 @@ local function cmd_delete(path, dir)
   if not file_path then
     return nil, err
   end
-  if not maki.fs.metadata(file_path) then
+  if not nigiri.fs.metadata(file_path) then
     return nil, "'" .. path .. "' does not exist"
   end
-  local ok, rm_err = maki.fs.rm(file_path)
+  local ok, rm_err = nigiri.fs.rm(file_path)
   if not ok then
     return nil, "delete error: " .. tostring(rm_err)
   end
@@ -200,7 +200,7 @@ local function with_dir(res, dir)
   return res
 end
 
-maki.api.register_tool({
+nigiri.api.register_tool({
   name = "memory",
   description = "Persistent, project-scoped scratchpad for learnings, patterns, decisions, and gotchas across sessions.\n\n"
     .. "- Notes are retrieved by tag; reuse the tags from your system prompt when they fit.\n"
@@ -329,16 +329,16 @@ local VIEWS = {
 }
 
 -- Remembered across runs, so /memory opens the way you left it. A preference
--- and not project data, so it lives with maki's other state and not in the
+-- and not project data, so it lives with nigiri's other state and not in the
 -- memories directory.
 local function view_pref_path()
-  local state = maki.env.state_dir()
-  return state and maki.fs.joinpath(state, "memory", VIEW_PREF_FILE)
+  local state = nigiri.env.state_dir()
+  return state and nigiri.fs.joinpath(state, "memory", VIEW_PREF_FILE)
 end
 
 local function load_view()
   local path = view_pref_path()
-  local saved = path and maki.fs.read(path)
+  local saved = path and nigiri.fs.read(path)
   for i, v in ipairs(VIEWS) do
     if v.id == saved then
       return i
@@ -352,22 +352,22 @@ local function save_view(view)
   if not path then
     return
   end
-  local _, err = maki.fs.mkdir(maki.fs.dirname(path), { parents = true })
+  local _, err = nigiri.fs.mkdir(nigiri.fs.dirname(path), { parents = true })
   if not err then
-    _, err = maki.fs.write(path, VIEWS[view].id)
+    _, err = nigiri.fs.write(path, VIEWS[view].id)
   end
   if err then
-    maki.log.warn("memory: cannot save the picker view to " .. path .. ": " .. tostring(err))
+    nigiri.log.warn("memory: cannot save the picker view to " .. path .. ": " .. tostring(err))
   end
 end
 
-maki.api.register_command({
+nigiri.api.register_command({
   name = "/memory",
   description = "View, edit, and delete memory files",
   handler = function()
     local dir = resolve_dir()
     if not dir then
-      maki.ui.flash("Cannot resolve memory directory")
+      nigiri.ui.flash("Cannot resolve memory directory")
       return
     end
 
@@ -384,7 +384,7 @@ maki.api.register_command({
 
     local items = build()
     if #items == 0 then
-      maki.ui.flash("No memories yet")
+      nigiri.ui.flash("No memories yet")
       return
     end
     local last_cursor = 1
@@ -417,12 +417,12 @@ maki.api.register_command({
 
       last_cursor = event.index
       if event.type == "choice" then
-        local path = maki.fs.joinpath(dir, event.item.label)
-        if maki.ui.open_editor(path) == 0 then
+        local path = nigiri.fs.joinpath(dir, event.item.label)
+        if nigiri.ui.open_editor(path) == 0 then
           items = build()
         end
       elseif event.type == "delete" then
-        local ok, err = maki.fs.rm(maki.fs.joinpath(dir, event.item.label))
+        local ok, err = nigiri.fs.rm(nigiri.fs.joinpath(dir, event.item.label))
         if ok then
           notify("Deleted " .. event.item.label)
           items = build()

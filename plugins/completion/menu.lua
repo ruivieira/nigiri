@@ -1,13 +1,13 @@
 -- The completion popup: what it shows, the keys it takes while it is up,
 -- and the edit that accepts a row.
 
-local ListPicker = require("maki.list_picker")
+local ListPicker = require("nigiri.list_picker")
 local Sources = require("sources")
 local Trigger = require("trigger")
 
 local M = {}
 
-local opts = maki.api.register_options({
+local opts = nigiri.api.register_options({
   max_items = { default = 10, min = 1, desc = "Rows the completion popup shows at once." },
 })
 
@@ -70,7 +70,7 @@ local latest = 0
 -- this, because the refresh for the last keystroke may still be ranking.
 local latest_input = nil
 -- The session's working tree, and the session it was read for. One read per
--- popup rather than one per keystroke: `maki.session.read` is a round trip,
+-- popup rather than one per keystroke: `nigiri.session.read` is a round trip,
 -- and the tree cannot move under a popup that is up, because a `/cd` starts
 -- with the `/` that closes one. Keyed by session so the answer read in one
 -- tab is never handed to another, and dropped by every close.
@@ -84,7 +84,7 @@ end
 -- Stops listening for the walk. Safe when nothing is listening.
 local function unwatch()
   if index_sub then
-    maki.api.del_autocmd(index_sub)
+    nigiri.api.del_autocmd(index_sub)
     index_sub = nil
   end
 end
@@ -94,7 +94,7 @@ end
 local function guarded(step)
   local ok, err = pcall(step)
   if not ok then
-    maki.log.warn(TEARDOWN_FAILED .. tostring(err))
+    nigiri.log.warn(TEARDOWN_FAILED .. tostring(err))
   end
 end
 
@@ -122,7 +122,7 @@ function M.close()
   end)
   guarded(function()
     for _, binding in ipairs(M.BINDINGS) do
-      maki.keymap.del("i", binding.lhs, { buffer = closing.buf })
+      nigiri.keymap.del("i", binding.lhs, { buffer = closing.buf })
     end
   end)
 end
@@ -142,7 +142,7 @@ end
 --
 -- The range, the version and the session all came with the snapshot the row
 -- was ranked for, and writing that range back is the same edit the user
--- pressed Enter on. Nothing is re-read: `maki.ui.input_edit` weighs that
+-- pressed Enter on. Nothing is re-read: `nigiri.ui.input_edit` weighs that
 -- snapshot itself, which is where staleness belongs. It moves the edit past
 -- text typed elsewhere and refuses it once the mention itself was touched.
 --
@@ -171,7 +171,7 @@ function M.accept()
     return M.close()
   end
   M.close()
-  local edited, err = maki.ui.input_edit({
+  local edited, err = nigiri.ui.input_edit({
     start = view.start,
     stop = choice.st.cursor,
     text = choice.insert .. " ",
@@ -179,7 +179,7 @@ function M.accept()
     session_id = choice.st.session_id,
   })
   if not edited then
-    maki.ui.flash(EDIT_REFUSED .. tostring(err))
+    nigiri.ui.flash(EDIT_REFUSED .. tostring(err))
   end
 end
 
@@ -227,7 +227,7 @@ M.BINDINGS = {
 -- it says nothing about that one's rows, so {mine} has to still be the popup.
 local function bind_keys(mine)
   for _, binding in ipairs(M.BINDINGS) do
-    maki.keymap.set("i", binding.lhs, function()
+    nigiri.keymap.set("i", binding.lhs, function()
       if popup == mine then
         binding.run()
       end
@@ -269,7 +269,7 @@ local function render(size)
   local shown = rows()
   local width = 0
   for _, item in ipairs(shown) do
-    width = math.max(width, maki.ui.display_width(item.label .. (item.detail or "")) + PAD + BORDER)
+    width = math.max(width, nigiri.ui.display_width(item.label .. (item.detail or "")) + PAD + BORDER)
   end
   popup.buf:set_lines(lines())
   popup.win:set_config({ width = math.min(width, size.cols), height = #shown + BORDER })
@@ -282,8 +282,8 @@ local function ensure_popup()
   if popup then
     return
   end
-  local buf = maki.ui.buf()
-  local win = maki.ui.open_win(buf, {
+  local buf = nigiri.ui.buf()
+  local win = nigiri.ui.open_win(buf, {
     width = PAD + BORDER,
     height = BORDER + 1,
     anchor = "input_caret",
@@ -307,7 +307,7 @@ end
 -- A close in between wins, or an `<Esc>` pressed mid-scan would be undone.
 local function rerank()
   local token = generation
-  maki.async.run(function()
+  nigiri.async.run(function()
     if generation == token then
       M.refresh(latest_input)
     end
@@ -316,7 +316,7 @@ end
 
 -- Asks the index again once the walk behind a `scanning…` row lands.
 --
--- `maki.fs.fuzzy_files` answers out of whatever the walk has reached so far,
+-- `nigiri.fs.fuzzy_files` answers out of whatever the walk has reached so far,
 -- so on a large tree the rows stay `scanning…` until something asks again.
 -- Nobody types while waiting to see what is there, so the popup listens.
 --
@@ -341,7 +341,7 @@ local function watch_the_walk(token)
     return false
   end
   local sub
-  maki.defer_fn(function()
+  nigiri.defer_fn(function()
     -- A newer wait took over, or this one already ended. Either way there is
     -- nothing left for this deadline to guard.
     if index_sub ~= sub then
@@ -355,9 +355,9 @@ local function watch_the_walk(token)
     -- stops saying otherwise and hands Enter the same answer an empty list
     -- gives it.
     popup.view.walking = false
-    render(maki.ui.terminal_size())
+    render(nigiri.ui.terminal_size())
   end, SCAN_WAIT_MS)
-  sub = maki.api.create_autocmd("FileIndexReady", {
+  sub = nigiri.api.create_autocmd("FileIndexReady", {
     callback = function(ev)
       -- A close, a newer popup or a session switch can land between the walk
       -- ending and this, and each of them owns the popup more than the walk
@@ -384,7 +384,7 @@ local function tree_of(session_id)
   if cwd and cwd.session_id == session_id then
     return cwd.root
   end
-  local session = maki.session.read()
+  local session = nigiri.session.read()
   if not session or not session.cwd then
     return nil
   end
@@ -395,7 +395,7 @@ end
 -- Hands a refresh off to run on its own. Autocmd dispatch waits on its
 -- handlers, so every other plugin's events would queue behind this one.
 function M.refresh_later(st)
-  maki.async.run(function()
+  nigiri.async.run(function()
     M.refresh(st)
   end)
 end
@@ -416,7 +416,7 @@ local function paint(view)
       popup.sel = i
     end
   end
-  render(maki.ui.terminal_size())
+  render(nigiri.ui.terminal_size())
 end
 
 -- Stamps {rows} with the snapshot they answer. See {popup}.
@@ -488,7 +488,7 @@ local function ask_sources(view, asked, query, root, stale)
       paint(view)
     end)
   end
-  maki.defer_fn(function()
+  nigiri.defer_fn(function()
     if stale() or not next(view.waiting) then
       return
     end
@@ -505,7 +505,7 @@ end
 --
 -- {st} is the chat input as the host last reported it: the `InputChanged`
 -- payload carries the text, the caret, the version and the session, which is
--- every field `maki.ui.input` would answer with and one round trip less. The
+-- every field `nigiri.ui.input` would answer with and one round trip less. The
 -- rows are what the user reads before pressing Enter, so the sooner they
 -- answer the keystroke that asked for them the better.
 function M.refresh(st)
@@ -568,7 +568,7 @@ function M.refresh(st)
   -- with its own file picker, and only `limit` paths come back. A nil answer
   -- is a newer keystroke cancelling this call, which is how most refreshes
   -- end while the user types.
-  local found = maki.fs.fuzzy_files({ query = query, limit = opts.max_items, path = root, highlights = true })
+  local found = nigiri.fs.fuzzy_files({ query = query, limit = opts.max_items, path = root, highlights = true })
   if stale() then
     return
   end

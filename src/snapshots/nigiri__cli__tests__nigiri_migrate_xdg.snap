@@ -1,0 +1,11 @@
+---
+source: src/cli.rs
+expression: command.render_long_help()
+---
+Move ~/.nigiri/ to the XDG directories (nigiri also does this on startup)
+
+Usage: nigiri migrate xdg
+
+Options:
+  -h, --help
+          Print help
