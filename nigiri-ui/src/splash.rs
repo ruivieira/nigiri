@@ -8,8 +8,9 @@ use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::time::Instant;
+use unicode_width::UnicodeWidthStr;
 
-const LOGO: &str = "nigiri";
+const LOGO: &str = "🍣";
 const TAGLINE: &str = "the efficient coder";
 const UPDATE_HINT: &str = " run nigiri update to get v";
 const HELP_SEGMENTS: &[(&str, bool)] = &[
@@ -405,7 +406,7 @@ impl Splash {
         let theme = theme::current();
         let bg = theme.background;
 
-        let logo_x = centred_x(area, LOGO.len() as u16);
+        let logo_x = centred_x(area, UnicodeWidthStr::width(LOGO) as u16);
         let alpha =
             LOGO_ALPHA * ease_out_cubic(((t - LOGO_DELAY) / LOGO_RAMP).clamp(0.0, 1.0)) * fade;
         let lifted = match accent {
@@ -414,12 +415,8 @@ impl Splash {
         };
         let style = faded_style(lifted, bg, alpha).add_modifier(Modifier::BOLD);
 
-        for (col, ch) in LOGO.chars().enumerate() {
-            let x = logo_x + col as u16;
-            if let Some(cell) = buf.cell_mut((x, top_y)) {
-                cell.set_char(ch).set_style(style);
-            }
-        }
+        let max_width = area.right().saturating_sub(logo_x) as usize;
+        buf.set_stringn(logo_x, top_y, LOGO, max_width, style);
     }
 
     fn render_help(&self, area: Rect, buf: &mut Buffer, fade: f32, help_y: u16, accent: Color) {
