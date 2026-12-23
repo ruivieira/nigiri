@@ -7,7 +7,7 @@ use color_eyre::eyre::Context;
 use nigiri_acp::ProjectStack;
 use nigiri_agent::tools::ToolRegistry;
 use nigiri_config::project::{self, ProjectDecision, TrustAnswer, TrustMode, policy_grant};
-use nigiri_config::{Config, install_context_ceiling, load_env_files};
+use nigiri_config::{Config, install_context_ceiling, install_memory_config, load_env_files};
 use nigiri_lua::{InitFiles, Interaction, PluginHost};
 use nigiri_storage::StateDir;
 
@@ -46,6 +46,7 @@ async fn load_stack(
             cli.apply_tool_flags(&mut config.agent)?;
             config.validate()?;
             install_context_ceiling(config.context_window);
+            install_memory_config(config.memory.clone());
             Ok(config)
         },
     )

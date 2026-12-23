@@ -27,7 +27,7 @@ pub fn new_plan_path(dir: &StateDir) -> Result<PathBuf, StorageError> {
     Err(StorageError::SlugCollision)
 }
 
-fn generate_slug() -> String {
+pub(crate) fn generate_slug() -> String {
     let mut buf = [0u8; 12];
     getrandom::fill(&mut buf).expect("rng failed");
     let adj1_idx = u32::from_le_bytes([buf[0], buf[1], buf[2], buf[3]]) as usize % ADJECTIVES.len();

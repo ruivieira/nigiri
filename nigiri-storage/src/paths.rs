@@ -175,6 +175,16 @@ pub fn project_dir(state: &StateDir, cwd: &Path) -> PathBuf {
     state.path().join(PROJECTS_DIR).join(project_id(root))
 }
 
+/// The project id `cwd` belongs to, following the same git-root rule as
+/// [`project_dir`]. Storage keys project-scoped memory by this id.
+pub fn project_id_for(cwd: &Path) -> String {
+    let root = cwd
+        .ancestors()
+        .find(|dir| dir.join(GIT_MARKER).exists())
+        .unwrap_or(cwd);
+    project_id(root)
+}
+
 fn project_id(root: &Path) -> String {
     let name = root
         .file_name()

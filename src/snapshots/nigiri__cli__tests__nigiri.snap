@@ -19,6 +19,7 @@ Commands:
   prompt    Show the rendered system prompt or tool definitions
   migrate   Data migration utilities
   trust     Manage projects that may load automatic shared project configuration
+  memory    Inspect and edit durable memory facts
   help      Print this message or the help of the given subcommand(s)
 
 Arguments:

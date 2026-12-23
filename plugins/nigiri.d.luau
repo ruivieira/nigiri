@@ -122,6 +122,15 @@ declare nigiri: {
     warn: @checked (msg: string) -> (),
     error: @checked (msg: string) -> (),
   },
+  memory: {
+    config: @checked () -> (any),
+    recall: @checked (opts: any) -> (string?, string?),
+    search: @checked (query: string, opts: any) -> (any, string?),
+    list: @checked (opts: any) -> (any, string?),
+    add: @checked (opts: any) -> (any, string?),
+    update: @checked (opts: any) -> (any, string?),
+    delete: @checked (id: string, opts: any) -> (boolean?, string?),
+  },
   model: {
     get: @checked () -> (any, string?),
     available: @checked () -> (any, string?),

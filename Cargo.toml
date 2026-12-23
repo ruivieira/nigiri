@@ -239,6 +239,7 @@ serde-value = "0.7"
 serde_path_to_error = "0.1"
 indexmap = { version = "2", features = ["serde"] }
 shell-words = "1"
+rusqlite = { version = "0.41", features = ["bundled"] }
 agent-client-protocol-schema = "1"
 inventory = "0.3"
 

@@ -137,6 +137,7 @@ The rules:
 | [`nigiri.json.SchemaValidator`](#nigiri-json-SchemaValidator) | A compiled JSON Schema validator. |
 | [`nigiri.keymap`](#nigiri-keymap) | Key mappings, modeled after `vim.keymap`. |
 | [`nigiri.log`](#nigiri-log) | Structured logging for plugins. |
+| [`nigiri.memory`](#nigiri-memory) | Durable memory facts stored in SQLite, scoped to the user or the active project. |
 | [`nigiri.model`](#nigiri-model) | The model behind the focused session. |
 | [`nigiri.net`](#nigiri-net) | HTTP, plain TCP, and Unix sockets for plugins. |
 | [`nigiri.net.Conn`](#nigiri-net-Conn) | A TCP or Unix socket connection, from `nigiri.net.connect`, `nigiri.net.connect_unix` or `Listener:accept`. |
@@ -4661,6 +4662,198 @@ Emit an ERROR-level log message. Use for failures that need attention.
 
 ```lua
 nigiri.log.error("failed to connect to API")
+```
+
+
+## nigiri.memory {#nigiri-memory}
+
+Durable memory facts stored in SQLite, scoped to the user or the active
+project. Every write path shares the configured character budgets.
+
+`recall` renders the block injected into the system prompt. `search`,
+`list`, `add`, `update` and `delete` back the `memory` tool, the
+`/memory` picker, the background review pass, and the CLI.
+
+---
+
+### `nigiri.memory.config()` {#nigiri-memory-config}
+
+```lua
+nigiri.memory.config()
+```
+
+Reads the module-level `memory` configuration.
+
+**Returns:** (`table`) `{enabled, project_enabled, user_enabled, project_char_limit,
+  user_char_limit, path, review = {enabled, interval, max_chars, model}}`.
+
+**Example:**
+
+```lua
+local cfg = nigiri.memory.config()
+if cfg.review.enabled then print(cfg.review.interval) end
+```
+
+---
+
+### `nigiri.memory.recall()` {#nigiri-memory-recall}
+
+```lua
+nigiri.memory.recall({opts?})
+```
+
+Renders the bounded memory block injected into the system prompt. The
+result is a pure function of the store state, budgets, and enabled scopes.
+
+Requires the `fs_read` [plugin permission](#plugin-permissions).
+
+**Parameters:**
+
+- `{opts?}` (`table?`) Optional `cwd` (string) to pick the project; defaults to
+  the process working directory.
+
+**Returns:** (`string|nil`, `string|nil`) The rendered block, or nil when memory is
+  disabled or empty. An error is returned as the second value.
+
+**Example:**
+
+```lua
+local block = nigiri.memory.recall()
+```
+
+---
+
+### `nigiri.memory.search()` {#nigiri-memory-search}
+
+```lua
+nigiri.memory.search({query}, {opts?})
+```
+
+Searches facts with FTS5 bm25 ranking, falling back to substring matching.
+
+Requires the `fs_read` [plugin permission](#plugin-permissions).
+
+**Parameters:**
+
+- `{query}` (`string`) Search terms.
+- `{opts?}` (`table?`) Optional fields:
+  - `scope` (`string?`) `"user"` or `"project"`.
+  - `tags` (`string[]?`) only facts carrying any of these tags.
+  - `limit` (`integer?`) maximum results, default 10.
+  - `cwd` (`string?`) project directory, defaults to the process cwd.
+
+**Returns:** (`table|nil`, `string|nil`) Array of fact tables, or nil and an error.
+
+**Example:**
+
+```lua
+local facts = nigiri.memory.search("release branch", { tags = { "release" } })
+```
+
+---
+
+### `nigiri.memory.list()` {#nigiri-memory-list}
+
+```lua
+nigiri.memory.list({opts?})
+```
+
+Lists facts for the active project and user scope.
+
+Requires the `fs_read` [plugin permission](#plugin-permissions).
+
+**Parameters:**
+
+- `{opts?}` (`table?`) Optional `scope` (string?) and `cwd` (string?).
+
+**Returns:** (`table|nil`, `string|nil`) Array of fact tables, or nil and an error.
+
+**Example:**
+
+```lua
+local facts = nigiri.memory.list({ scope = "project" })
+```
+
+---
+
+### `nigiri.memory.add()` {#nigiri-memory-add}
+
+```lua
+nigiri.memory.add({opts})
+```
+
+Adds a durable fact, enforcing the configured character budget.
+
+Requires the `fs_read` and `fs_write` [plugin permissions](#plugin-permissions).
+
+**Parameters:**
+
+- `{opts}` (`table`) Required fields: `title` (string), `content` (string).
+  Optional: `tags` (string[]?), `scope` (string?, default `"project"`),
+  `source` (string?, default `"agent"`), `cwd` (string?).
+
+**Returns:** (`table|nil`, `string|nil`) The stored fact, or nil and an error (over
+  budget errors echo the current facts and a consolidate instruction).
+
+**Example:**
+
+```lua
+local fact, err = nigiri.memory.add({
+  title = "Release branches",
+  content = "bump LOG_FORMAT_VERSION",
+  tags = { "release" },
+})
+```
+
+---
+
+### `nigiri.memory.update()` {#nigiri-memory-update}
+
+```lua
+nigiri.memory.update({opts})
+```
+
+Updates a fact by id, bumping its version and enforcing the budget.
+
+Requires the `fs_read` and `fs_write` [plugin permissions](#plugin-permissions).
+
+**Parameters:**
+
+- `{opts}` (`table`) Required `id` (string). Optional `title`, `content`,
+  `tags`, `cwd`.
+
+**Returns:** (`table|nil`, `string|nil`) The updated fact, or nil and an error.
+
+**Example:**
+
+```lua
+local fact = nigiri.memory.update({ id = "quiet-harbor", content = "new text" })
+```
+
+---
+
+### `nigiri.memory.delete()` {#nigiri-memory-delete}
+
+```lua
+nigiri.memory.delete({id}, {opts?})
+```
+
+Deletes a fact by id.
+
+Requires the `fs_read` and `fs_write` [plugin permissions](#plugin-permissions).
+
+**Parameters:**
+
+- `{id}` (`string`) Fact id.
+- `{opts?}` (`table?`) Optional `cwd` (string?).
+
+**Returns:** (`boolean|nil`, `string|nil`) True when a fact was deleted, false when
+  the id was already gone, or nil and an error.
+
+**Example:**
+
+```lua
+local deleted, err = nigiri.memory.delete("quiet-harbor")
 ```
 
 

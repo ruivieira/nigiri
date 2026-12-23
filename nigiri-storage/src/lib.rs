@@ -9,6 +9,7 @@ pub mod input_history;
 pub mod intern;
 pub mod lock;
 pub mod log;
+pub mod memory;
 pub mod model;
 pub mod paths;
 pub mod plans;

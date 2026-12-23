@@ -1321,8 +1321,9 @@ async fn session(
             local_map.insert(
                 name,
                 nigiri_agent::tools::local_tool(audience, move |input, _ctx| {
-                    let result = call_local_tool(&weak, &handler, &input);
-                    Box::pin(async move { result })
+                    let weak = weak.clone();
+                    let handler = handler.clone();
+                    Box::pin(async move { call_local_tool(&weak, &handler, &input).await })
                 }),
             );
         }
@@ -2551,14 +2552,19 @@ lua_class! {
 }
 
 /// Weak Lua ref avoids a reference cycle when the session is stored in userdata.
-fn call_local_tool(
+/// Uses `call_async` so handlers may call yielding APIs (`nigiri.memory.*`,
+/// `nigiri.fs.*`); a plain `call` dies across the C-call boundary.
+async fn call_local_tool(
     weak: &mlua::WeakLua,
     f: &Function,
     input: &JsonValue,
 ) -> Result<String, String> {
     let lua = weak.try_upgrade().ok_or("Lua runtime shut down")?;
     let arg = json_to_lua(&lua, input).map_err(|e| e.to_string())?;
-    let values = f.call::<mlua::MultiValue>(arg).map_err(|e| e.to_string())?;
+    let values = f
+        .call_async::<mlua::MultiValue>(arg)
+        .await
+        .map_err(|e| e.to_string())?;
     lua_tool_result(values)
 }
 
@@ -3299,31 +3305,46 @@ mod tests {
         assert!(interrupt.starts_with(INTERRUPT_OPEN) && interrupt.contains(NUDGE));
     }
 
-    fn call(src: &str, input: JsonValue) -> Result<String, String> {
+    async fn call(src: &str, input: JsonValue) -> Result<String, String> {
         let lua = Lua::new();
         let f: Function = lua.load(src).eval().unwrap();
-        call_local_tool(&lua.weak(), &f, &input)
+        call_local_tool(&lua.weak(), &f, &input).await
     }
 
-    #[test]
-    fn local_tool_handler_result_conventions() {
+    #[tokio::test]
+    async fn local_tool_handler_result_conventions() {
         let input = json!({"x": "1"});
         assert_eq!(
-            call("function(v) return 'ok:' .. v.x end", input.clone()),
+            call("function(v) return 'ok:' .. v.x end", input.clone()).await,
             Ok("ok:1".into())
         );
         assert_eq!(
-            call("function() return nil, 'bad' end", input.clone()),
+            call("function() return nil, 'bad' end", input.clone()).await,
             Err("bad".into())
         );
         assert_eq!(
-            call("function() end", input.clone()),
+            call("function() end", input.clone()).await,
             Err(crate::api::util::convert::NIL_TOOL_RESULT_ERR.into())
         );
-        let raised = call("function() error('boom') end", input.clone()).unwrap_err();
+        let raised = call("function() error('boom') end", input.clone())
+            .await
+            .unwrap_err();
         assert!(raised.contains("boom"), "got: {raised}");
-        let wrong = call("function() return 42 end", input).unwrap_err();
+        let wrong = call("function() return 42 end", input).await.unwrap_err();
         assert!(wrong.contains("expected string"), "got: {wrong}");
+    }
+
+    #[tokio::test]
+    async fn local_tool_handler_can_yield() {
+        let lua = Lua::new();
+        let async_tbl = crate::api::r#async::create_async_table(&lua, Arc::from(PLUGIN)).unwrap();
+        lua.globals().set("async_tbl", async_tbl).unwrap();
+        let f: Function = lua
+            .load("return function() async_tbl.sleep(0); return 'ok' end")
+            .eval()
+            .unwrap();
+        let out = call_local_tool(&lua.weak(), &f, &json!({})).await;
+        assert_eq!(out, Ok("ok".into()));
     }
 
     #[tokio::test]
