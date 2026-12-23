@@ -4,12 +4,15 @@ PYO3_PYTHON ?= $(shell command -v /usr/local/bin/python3 || command -v python3)
 
 export PYO3_PYTHON
 
-.PHONY: all build install clean
+.PHONY: all build run install clean
 
 all: build
 
 build:
 	cargo build --release --locked --package nigiri
+
+run:
+	cargo run --locked --package nigiri
 
 install: build
 	install -d $(DESTDIR)$(INSTALL_DIR)
