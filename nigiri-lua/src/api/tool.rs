@@ -50,6 +50,7 @@ use crate::runtime::{
     HintContent, Lineage, LiveCtx, PromptHintCallbacks, PromptHintRegistration, PromptTarget,
     Request,
 };
+use crate::stats::{PluginSkills, StartupStats};
 
 const TOOL_NAME_MAX: usize = 64;
 const TOOL_HANDLER_RETURN_ERR: &str =
@@ -1468,6 +1469,33 @@ fn get_tool(lua: &Lua, name: String) -> LuaResult<LuaValue> {
     Ok(LuaValue::Table(t))
 }
 
+/// Report what a plugin discovered while loading, for the idle screen's
+/// summary line. Called once at the top level of a plugin that finds
+/// resources the host cannot count itself.
+///
+/// Omitted fields keep their current value.
+///
+/// @param stats table Counts: `skills` (integer) number of skills found.
+/// @example
+/// local skills = discover_skills()
+/// nigiri.api.set_stats({ skills = count_keys(skills) })
+#[lua_fn]
+fn set_stats(lua: &Lua, #[ctx] plugin: Arc<str>, stats: Table) -> LuaResult<()> {
+    let Some(skills) = stats.opt::<usize>("skills")? else {
+        return Ok(());
+    };
+    let Some(total) = lua
+        .app_data_mut::<PluginSkills>()
+        .map(|mut store| store.set(plugin, skills))
+    else {
+        return Ok(());
+    };
+    if let Some(shared) = lua.app_data_ref::<Arc<StartupStats>>() {
+        shared.set_skills(total);
+    }
+    Ok(())
+}
+
 lua_table! {
     /// Plugin registration. This is where you tell nigiri about your tools,
     /// slash commands, and prompt contributions.
@@ -1482,7 +1510,7 @@ lua_table! {
     extend "nigiri.api" => pub(crate) fn add_tool_fns(pending: PendingTools, pending_rules: PendingRules, reach: PluginReach, plugin: Arc<str>, opts: PluginOpts), DOCS [
         register_tool(pending, reach), register_permission_rule(pending_rules, reach), register_command(plugin, reach),
         register_prompt_hint(plugin), register_options(plugin, opts), set_prompt(plugin),
-        get_tools, get_tool,
+        get_tools, get_tool, set_stats(plugin),
         manual run_command,
     ]
 }

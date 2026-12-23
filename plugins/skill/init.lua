@@ -1,4 +1,5 @@
 local SKILL_FILE = "SKILL.md"
+local MAX_SKILL_DEPTH = 16
 local NOT_FOUND = "skill not found: "
 local REFERENCE_FILE = "lua-api.md"
 local REFERENCE_UNAVAILABLE = "(unavailable; full reference inlined below)"
@@ -24,18 +25,20 @@ local GLOBAL_SKILL_DIRS = {
 }
 
 local function scan_skill_dir(dir, skills)
-  local entries = nigiri.fs.dir(dir)
+  local entries = nigiri.fs.dir(dir, { depth = MAX_SKILL_DEPTH })
   if not entries then
     return
   end
   for _, entry in ipairs(entries) do
-    if entry[2] == "directory" then
-      local skill_path = nigiri.fs.joinpath(dir, entry[1], SKILL_FILE)
+    local rel, kind = entry[1], entry[2]
+    local parent = nigiri.fs.dirname(rel)
+    if kind == "file" and parent and parent ~= "" and nigiri.fs.basename(rel) == SKILL_FILE then
+      local skill_path = nigiri.fs.joinpath(dir, rel)
       local content = nigiri.fs.read(skill_path)
       if content then
         local fm, body = parse_frontmatter(content)
         if body and #body > 0 then
-          local name, description = skill_fields(fm, entry[1])
+          local name, description = skill_fields(fm, nigiri.fs.basename(parent))
           skills[name] = {
             name = name,
             description = description,
@@ -159,6 +162,14 @@ local function skill_view(output, ctx)
 end
 
 local boot_skills = discover_skills()
+local function skill_count(skills)
+  local n = 0
+  for _ in pairs(skills) do
+    n = n + 1
+  end
+  return n
+end
+nigiri.api.set_stats({ skills = skill_count(boot_skills) })
 local description = "Load a skill that provides instructions and workflows for specific tasks."
   .. build_skill_list(boot_skills)
 

@@ -26,7 +26,7 @@ use crate::components::keybindings::key;
 use crate::markdown::{hr_line, plain_lines, text_to_lines, truncate_output};
 use crate::render_worker::RenderWorker;
 use crate::selection::{DocPos, RowPos, Selection};
-use crate::splash::{ColorTransition, Splash};
+use crate::splash::{ColorTransition, Splash, SplashStats};
 use crate::terminal_image;
 use crate::theme;
 use crate::update;
@@ -1042,6 +1042,7 @@ impl MessagesPanel {
         has_selection: bool,
         images_visible: bool,
         lua_commands: &[LuaCommandInfo],
+        stats: SplashStats,
     ) {
         self.viewport_height = area.height;
         let width = area.width.saturating_sub(1);
@@ -1062,7 +1063,7 @@ impl MessagesPanel {
         if self.show_idle_splash() {
             let accent = self.accent.resolve();
             self.idle_splash
-                .render(area, frame.buffer_mut(), accent, lua_commands);
+                .render(area, frame.buffer_mut(), accent, lua_commands, stats);
             return;
         }
 

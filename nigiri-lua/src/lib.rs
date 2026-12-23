@@ -17,6 +17,7 @@ mod pack;
 pub(crate) mod plugin_permissions;
 mod runtime;
 pub mod session_snapshot;
+mod stats;
 
 pub use api::action::ActionInfo;
 pub use api::agent::{MCP_HINT, UNDECLARED_REACH, UNPAID_REACH_ERR};
@@ -66,6 +67,7 @@ pub use runtime::{
     PLAN_ROW_HANDLER_DEADLINE, RestoreItem, RestoreReason, SLICE_WARN, WARM_TOOL_CAP,
 };
 pub use session_snapshot::{SessionQueueSnapshot, SessionSnapshot};
+pub use stats::StartupCounts;
 
 pub mod test_support {
     use std::sync::Arc;

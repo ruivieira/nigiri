@@ -1,7 +1,7 @@
 use std::hint::black_box;
 
 use criterion::{Criterion, criterion_group, criterion_main};
-use nigiri_ui::splash::Splash;
+use nigiri_ui::splash::{Splash, SplashStats};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Color;
@@ -16,7 +16,13 @@ fn bench_splash_render(c: &mut Criterion) {
     c.bench_function("splash_render_120x40", |b| {
         b.iter(|| {
             buf.reset();
-            splash.render(black_box(area), &mut buf, ACCENT, &[]);
+            splash.render(
+                black_box(area),
+                &mut buf,
+                ACCENT,
+                &[],
+                SplashStats::default(),
+            );
         })
     });
 
@@ -26,7 +32,13 @@ fn bench_splash_render(c: &mut Criterion) {
     c.bench_function("splash_render_200x60", |b| {
         b.iter(|| {
             large_buf.reset();
-            splash.render(black_box(large_area), &mut large_buf, ACCENT, &[]);
+            splash.render(
+                black_box(large_area),
+                &mut large_buf,
+                ACCENT,
+                &[],
+                SplashStats::default(),
+            );
         })
     });
 }

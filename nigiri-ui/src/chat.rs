@@ -15,6 +15,7 @@ use crate::components::{
     ToolStatus,
 };
 use crate::markdown::truncate_output;
+use crate::splash::SplashStats;
 
 use crate::selection::{DocPos, RowPos, Selection};
 use jiff::Timestamp;
@@ -442,9 +443,16 @@ impl Chat {
         has_selection: bool,
         images_visible: bool,
         lua_commands: &[LuaCommandInfo],
+        stats: SplashStats,
     ) {
-        self.messages_panel
-            .view(frame, area, has_selection, images_visible, lua_commands);
+        self.messages_panel.view(
+            frame,
+            area,
+            has_selection,
+            images_visible,
+            lua_commands,
+            stats,
+        );
     }
 
     pub fn scroll_pos(&self) -> ScrollPos {
@@ -1466,7 +1474,16 @@ mod tests {
         let mut terminal =
             ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 24)).unwrap();
         terminal
-            .draw(|frame| chat.view(frame, frame.area(), false, true, &[]))
+            .draw(|frame| {
+                chat.view(
+                    frame,
+                    frame.area(),
+                    false,
+                    true,
+                    &[],
+                    SplashStats::default(),
+                )
+            })
             .unwrap();
         let screen: String = terminal
             .backend()

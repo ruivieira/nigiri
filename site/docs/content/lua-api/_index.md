@@ -850,6 +850,31 @@ end
 
 ---
 
+### `nigiri.api.set_stats()` {#nigiri-api-set_stats}
+
+```lua
+nigiri.api.set_stats({stats})
+```
+
+Report what a plugin discovered while loading, for the idle screen's
+summary line. Called once at the top level of a plugin that finds
+resources the host cannot count itself.
+
+Omitted fields keep their current value.
+
+**Parameters:**
+
+- `{stats}` (`table`) Counts: `skills` (integer) number of skills found.
+
+**Example:**
+
+```lua
+local skills = discover_skills()
+nigiri.api.set_stats({ skills = count_keys(skills) })
+```
+
+---
+
 ### `nigiri.api.run_command()` {#nigiri-api-run_command}
 
 ```lua
