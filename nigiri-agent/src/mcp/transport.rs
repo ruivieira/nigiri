@@ -721,7 +721,9 @@ mod tests {
     use std::sync::mpsc::channel;
     use std::thread;
 
-    use nigiri_storage::auth::{McpAuthData, OAuthTokens, load_mcp_auth, now_millis, save_mcp_auth};
+    use nigiri_storage::auth::{
+        McpAuthData, OAuthTokens, load_mcp_auth, now_millis, save_mcp_auth,
+    };
     use rmcp::transport::auth::AuthorizationMetadata;
     use serde_json::json;
     use test_case::test_case;

@@ -41,7 +41,10 @@ fn a_session_count_reaches_the_collector() {
 
     nigiri_otel::emit::session_started(nigiri_otel::emit::START_FRESH, None);
     nigiri_otel::shutdown(SHUTDOWN_TIMEOUT);
-    assert!(!nigiri_otel::enabled(), "shutdown should flip the fast path");
+    assert!(
+        !nigiri_otel::enabled(),
+        "shutdown should flip the fast path"
+    );
 
     let request = server.join().expect("server thread");
     assert_eq!(request.target, METRICS_PATH);

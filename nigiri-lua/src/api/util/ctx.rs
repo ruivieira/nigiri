@@ -3,6 +3,10 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use mlua::{
+    AnyUserData, Function, LuaSerdeExt, MultiValue, Table, UserData, UserDataMethods,
+    Value as LuaValue,
+};
 use nigiri_agent::agent::tool_dispatch::silent_mutation_check;
 use nigiri_agent::cancel::CancelToken;
 use nigiri_agent::tools::{
@@ -11,10 +15,6 @@ use nigiri_agent::tools::{
 use nigiri_agent::{AgentEvent, AgentSeed, TaskLabel, ToolPart};
 use nigiri_config::{AgentConfig, ToolOutputLines};
 use nigiri_storage::id::{NigiriId, SessionRef};
-use mlua::{
-    AnyUserData, Function, LuaSerdeExt, MultiValue, Table, UserData, UserDataMethods,
-    Value as LuaValue,
-};
 use tokio::sync::oneshot;
 use tokio::task::spawn_blocking;
 
@@ -676,10 +676,10 @@ mod tests {
     use std::path::PathBuf;
     use tokio::sync::mpsc::unbounded_channel;
 
+    use mlua::Lua;
     use nigiri_agent::tools::test_support::stub_ctx_with;
     use nigiri_agent::tools::{LocalTool, ToolAudience};
     use nigiri_agent::{AgentMode, InstructionBlock};
-    use mlua::Lua;
     use test_case::test_case;
 
     use super::*;

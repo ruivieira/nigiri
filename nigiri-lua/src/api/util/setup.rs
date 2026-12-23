@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 
-use nigiri_config::RawConfig;
 use mlua::{Function, Lua, LuaSerdeExt, Result as LuaResult};
+use nigiri_config::RawConfig;
 
 use crate::api::{pack::packadd__doc, split::split__doc};
 use crate::docs::{DocKind, FnDoc, ModuleDoc, ParamDoc};

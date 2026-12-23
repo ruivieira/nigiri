@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::iter::repeat;
 use std::sync::Arc;
 
+use mlua::{IntoLua, Lua, LuaSerdeExt, Result as LuaResult, Table, Value};
 use nigiri_agent::agent::{Given, SessionExport, live_header, live_history, live_snapshot};
 use nigiri_agent::session::{StoredSession, store_new};
 use nigiri_agent::{SessionMailbox, Transcript};
@@ -19,7 +20,6 @@ use nigiri_storage::StateDir;
 use nigiri_storage::id::NigiriId;
 use nigiri_storage::paths::session_data_dir;
 use nigiri_storage::sessions::ArchiveWindow;
-use mlua::{IntoLua, Lua, LuaSerdeExt, Result as LuaResult, Table, Value};
 use serde_json::{Map, Value as JsonValue, json};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::task::{spawn_blocking, yield_now};
@@ -1879,10 +1879,14 @@ mod tests {
 
     fn with_plugin_globals(lua: Lua) -> Lua {
         let nigiri = lua.create_table().unwrap();
-        nigiri.set("json", create_json_table(&lua).unwrap()).unwrap();
-        nigiri.set("image", create_image_table(&lua).unwrap())
+        nigiri
+            .set("json", create_json_table(&lua).unwrap())
             .unwrap();
-        nigiri.set("base64", create_base64_table(&lua).unwrap())
+        nigiri
+            .set("image", create_image_table(&lua).unwrap())
+            .unwrap();
+        nigiri
+            .set("base64", create_base64_table(&lua).unwrap())
             .unwrap();
         nigiri.set("NIL", Value::NULL).unwrap();
         add_top_methods(&nigiri, &lua, PLUGIN.into()).unwrap();

@@ -15,7 +15,9 @@ use common::{
     Chat as LiveChat, WAIT, call_ctx, done_result, exec, next_task_done, request_move, wait_movable,
 };
 use nigiri_agent::tools::{ToolContext, ToolRegistry};
-use nigiri_agent::{AgentEvent, AgentSeed, CancelToken, CancelTrigger, EventSender, SessionMailbox};
+use nigiri_agent::{
+    AgentEvent, AgentSeed, CancelToken, CancelTrigger, EventSender, SessionMailbox,
+};
 use nigiri_config::{PluginsConfig, ToolOutputLines};
 use nigiri_lua::{MoveOutcome, PluginHost, RestoreItem, RestoreReason, UiAction};
 use nigiri_storage::id::NigiriId;

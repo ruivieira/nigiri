@@ -11,6 +11,10 @@
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use mlua::{
+    Error as LuaError, Function, Lua, LuaSerdeExt, MultiValue, RegistryKey, Result as LuaResult,
+    Table, Value,
+};
 use nigiri_agent::agent::{
     AgentSlot, CompactAnswer, CompactJob, CompactResult, Given, Served, SummaryInputs, SummaryMode,
     resolve_given,
@@ -18,10 +22,6 @@ use nigiri_agent::agent::{
 use nigiri_agent::cancel::CancelToken;
 use nigiri_agent::tools::registry::BoxFuture;
 use nigiri_providers::{Message, estimate_message_tokens};
-use mlua::{
-    Error as LuaError, Function, Lua, LuaSerdeExt, MultiValue, RegistryKey, Result as LuaResult,
-    Table, Value,
-};
 use serde_json::Value as JsonValue;
 use tokio::sync::OnceCell;
 use tokio::task::spawn_blocking;

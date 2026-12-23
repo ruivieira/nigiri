@@ -11,10 +11,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::UNIX_EPOCH;
 
+use mlua::{Buffer, Lua, Result as LuaResult, Table, Value};
 use nigiri_agent::tools::grep::{GrepParams, GrepResults, grep_count, grep_search};
 use nigiri_agent::{FileQuery, FileReader, Ranked};
 use nigiri_lua_macro::{lua_fn, lua_table};
-use mlua::{Buffer, Lua, Result as LuaResult, Table, Value};
 use tokio::task::spawn_blocking;
 use tracing::warn;
 
@@ -1105,7 +1105,8 @@ async fn glob(lua: Lua, pattern: Value, opts: Option<Table>) -> LuaResult<Pair<T
         let root = nigiri_agent::tools::resolve_search_path(path.as_deref())?;
         let pattern_refs: Vec<&str> = patterns.iter().map(|s| s.as_str()).collect();
 
-        let walker = nigiri_agent::tools::walk_builder_opts(&root, &pattern_refs, gitignore)?.build();
+        let walker =
+            nigiri_agent::tools::walk_builder_opts(&root, &pattern_refs, gitignore)?.build();
 
         let iter = walker
             .flatten()

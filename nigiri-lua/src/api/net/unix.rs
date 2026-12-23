@@ -13,8 +13,8 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard, Weak};
 use std::task::Poll;
 use std::time::Duration;
 
-use nigiri_lua_macro::{lua_class, lua_fn, lua_table};
 use mlua::{Lua, Result as LuaResult, Table, UserDataRef};
+use nigiri_lua_macro::{lua_class, lua_fn, lua_table};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{Mutex as AsyncMutex, Notify};
 use tokio::time::timeout;

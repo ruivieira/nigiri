@@ -247,7 +247,9 @@ impl Permission {
     /// function belong under".
     pub const fn describes(self) -> &'static str {
         match self {
-            Permission::FsRead => "reading files, and locating the directories nigiri keeps them in",
+            Permission::FsRead => {
+                "reading files, and locating the directories nigiri keeps them in"
+            }
             Permission::FsWrite => "creating, changing, and removing files",
             Permission::Net => "outbound network requests",
             Permission::Run => "starting processes",

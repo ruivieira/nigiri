@@ -288,7 +288,9 @@ mod tests {
     use crate::components::{TEST_CONTEXT_WINDOW, test_model, test_pricing};
     use nigiri_providers::model::FastSupport;
     use nigiri_providers::{FastPricing, ModelPricing, ThinkingSupport};
-    use nigiri_storage::sessions::{Effort, SessionClaim, SessionError, SessionLog, StoredThinking};
+    use nigiri_storage::sessions::{
+        Effort, SessionClaim, SessionError, SessionLog, StoredThinking,
+    };
     use test_case::test_case;
 
     const RECORDED_COST: f64 = 0.42;

@@ -8,7 +8,9 @@ use crossterm::event::{KeyCode, KeyEvent};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use nigiri_config::ClockFormat;
-use nigiri_providers::{Model, ModelUsageRow, ProviderUsage, TokenUsage, format_tokens, model_cost};
+use nigiri_providers::{
+    Model, ModelUsageRow, ProviderUsage, TokenUsage, format_tokens, model_cost,
+};
 use nigiri_storage::sessions::StoredTokenUsage;
 use ratatui::Frame;
 use ratatui::layout::Rect;

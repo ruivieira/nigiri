@@ -12,6 +12,7 @@ use std::mem;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use mlua::Lua;
 use nigiri_agent::cancel::{CancelHandle, CancelToken, CancelTrigger};
 use nigiri_agent::{
     Activity, AgentEvent, AgentInput, AgentSeed, BackgroundNotice, Cutter, Delivery, EndReason,
@@ -19,7 +20,6 @@ use nigiri_agent::{
     result_notice,
 };
 use nigiri_storage::id::NigiriId;
-use mlua::Lua;
 use serde::Serialize;
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::oneshot;

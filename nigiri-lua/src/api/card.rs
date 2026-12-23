@@ -12,12 +12,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use futures::FutureExt;
+use mlua::{Function, Lua, Result as LuaResult, Table, Value as LuaValue};
 use nigiri_agent::{
     AgentEvent, BufferSnapshot, SharedBuf, SnapshotLine, SnapshotSpan, SpanStyle, ToolStartEvent,
     reveal_style,
 };
 use nigiri_providers::format_elapsed;
-use mlua::{Function, Lua, Result as LuaResult, Table, Value as LuaValue};
 use tokio::sync::Notify;
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::time::{Duration, Instant, sleep_until};

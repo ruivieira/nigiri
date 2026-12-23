@@ -2,8 +2,8 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use nigiri_lua_macro::{lua_fn, lua_table};
 use mlua::{Lua, Table, Value as LuaValue};
+use nigiri_lua_macro::{lua_fn, lua_table};
 
 use crate::api::util::convert::TableExt;
 use crate::api::util::pair::{Pair, pair};

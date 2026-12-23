@@ -97,7 +97,10 @@ pub enum SessionError {
     )]
     NewerLogFormat { found: u32 },
     #[error("session ID mismatch: log owns {log_id}, got {given_id}")]
-    IdMismatch { log_id: NigiriId, given_id: NigiriId },
+    IdMismatch {
+        log_id: NigiriId,
+        given_id: NigiriId,
+    },
     #[error("session log {path} has header id {raw_id:?} that is not a valid id: {source}")]
     CorruptHeaderId {
         path: String,
@@ -111,7 +114,10 @@ pub enum SessionError {
     #[error("session {id} is open in another nigiri process")]
     Busy { id: NigiriId },
     #[error("session {given_id} cannot be written while holding the claim on {claim_id}")]
-    ClaimMismatch { claim_id: NigiriId, given_id: NigiriId },
+    ClaimMismatch {
+        claim_id: NigiriId,
+        given_id: NigiriId,
+    },
 }
 
 impl SessionError {
@@ -2278,7 +2284,12 @@ where
     /// can be shared. Queued prompts stay behind, or both would run them. The
     /// plan is copied into a file of its own, or planning in one would write
     /// over the other's.
-    pub fn fork(mut self, id: NigiriId, cwd: &str, storage: &StateDir) -> Result<Self, StorageError> {
+    pub fn fork(
+        mut self,
+        id: NigiriId,
+        cwd: &str,
+        storage: &StateDir,
+    ) -> Result<Self, StorageError> {
         self.meta.queued_messages.clear();
         if let Some(plan_path) = &mut self.meta.plan_path {
             let own_path = plans::new_plan_path(storage)?;

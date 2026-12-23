@@ -6,11 +6,11 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
 use arc_swap::ArcSwap;
+use mlua::{Function, Lua, MultiValue, Result as LuaResult, Table, Value};
 use nigiri_agent::tools::HookStage;
 use nigiri_agent::tools::hook::Authority;
 use nigiri_agent::tools::registry::BoxFuture;
 use nigiri_lua_macro::{lua_fn, lua_table};
-use mlua::{Function, Lua, MultiValue, Result as LuaResult, Table, Value};
 
 use crate::api::tool::permission_keys;
 use crate::api::util::dispatch::{DepthGuard, Reentry, call_swallowing};

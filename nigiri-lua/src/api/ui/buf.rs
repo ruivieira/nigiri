@@ -1,10 +1,10 @@
 use std::sync::{Arc, Weak};
 
+use mlua::{Function, Lua, Result as LuaResult, Table, Value as LuaValue};
 use nigiri_agent::types::{DefaultColor, InlineStyle, SpanColor};
 use nigiri_agent::{SharedBuf, SnapshotLine, SnapshotSpan, SpanStyle};
 use nigiri_highlight::SegmentColor;
 use nigiri_lua_macro::{lua_class, lua_fn};
-use mlua::{Function, Lua, Result as LuaResult, Table, Value as LuaValue};
 
 use super::{blit, segment_color_to_lua};
 use crate::api::util::convert::TableExt;

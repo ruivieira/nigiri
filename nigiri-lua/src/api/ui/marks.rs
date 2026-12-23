@@ -7,8 +7,8 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use arc_swap::ArcSwap;
-use nigiri_agent::{SnapshotSpan, SpanStyle};
 use mlua::{Result as LuaResult, Table, Value};
+use nigiri_agent::{SnapshotSpan, SpanStyle};
 use regex::{Captures, Regex};
 
 use super::buf::{parse_line, parse_style};

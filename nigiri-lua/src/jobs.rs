@@ -9,10 +9,10 @@ use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::Instant;
 
 use arc_swap::ArcSwap;
+use mlua::{Function, Lua, RegistryKey, Result as LuaResult};
 use nigiri_config::ShellPreference;
 use nigiri_providers::{shell_command, strip_provider_keys};
 use nigiri_storage::id::NigiriId;
-use mlua::{Function, Lua, RegistryKey, Result as LuaResult};
 use shell_words::join as shell_join;
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 use tokio::process::Command as AsyncCommand;

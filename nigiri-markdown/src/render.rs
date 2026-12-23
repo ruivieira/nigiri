@@ -218,7 +218,9 @@ impl RenderState<'_> {
     /// re-render at a new width into a lookup.
     fn code_segments(&mut self, lang: &str, code: &str) -> Vec<Vec<StyledSegment>> {
         if !self.incremental {
-            return nigiri_highlight::highlight_block(lang, code).as_ref().clone();
+            return nigiri_highlight::highlight_block(lang, code)
+                .as_ref()
+                .clone();
         }
         if self.code_idx >= self.highlighters.len() {
             self.highlighters.push(CodeHighlighter::new(lang));

@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use nigiri_lua_macro::{lua_fn, lua_table};
 use mlua::{Function, Lua, Result as LuaResult, Table};
+use nigiri_lua_macro::{lua_fn, lua_table};
 use strum::VariantNames;
 use tokio::sync::mpsc::UnboundedSender;
 

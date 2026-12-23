@@ -3,9 +3,9 @@ use std::fmt::Display;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use mlua::{Function, Lua, Result as LuaResult, Table, Value};
 use nigiri_lua_macro::{lua_fn, lua_table};
 use nigiri_providers::Message;
-use mlua::{Function, Lua, Result as LuaResult, Table, Value};
 
 use crate::agent_autocmd::{MESSAGE_KEY, host_event_fields};
 use crate::api::session::message_table;

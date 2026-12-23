@@ -2,9 +2,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures::future::join_all;
+use mlua::{Function, Lua, MultiValue, Result as LuaResult, Table, Value};
 use nigiri_agent::cancel::CancelToken;
 use nigiri_lua_macro::{lua_class, lua_fn, lua_table};
-use mlua::{Function, Lua, MultiValue, Result as LuaResult, Table, Value};
 use tokio::sync::mpsc::channel;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::task::yield_now;
@@ -520,8 +520,8 @@ mod tests {
     use std::sync::Mutex;
 
     use futures::FutureExt;
-    use nigiri_agent::cancel::CancelTrigger;
     use mlua::Lua;
+    use nigiri_agent::cancel::CancelTrigger;
     use test_case::test_case;
     use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
     use tokio::task::{LocalSet, spawn_local};
@@ -529,7 +529,8 @@ mod tests {
     use super::*;
     use crate::runtime::{CANCELLED_MSG, TaskCell, TaskHandle, TaskScope, wake_or_fail};
 
-    const ERR_TOO_FEW_ARGS: &str = "nigiri.async.await requires at least 2 arguments: argc, fun, ...";
+    const ERR_TOO_FEW_ARGS: &str =
+        "nigiri.async.await requires at least 2 arguments: argc, fun, ...";
     const ERR_ARGC_GE_1: &str = "argc must be >= 1";
     const ERR_ARGC_INTEGER: &str = "argc must be an integer";
     const ERR_SECOND_ARG_FN: &str = "second argument must be a function";

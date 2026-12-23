@@ -84,7 +84,8 @@ impl LiveEntry {
 
 /// Weak, so a session that ends takes its transcript with it. The dead entries
 /// it leaves behind get swept on the next publish.
-static LIVE_HISTORIES: LazyLock<Mutex<HashMap<NigiriId, LiveEntry>>> = LazyLock::new(Mutex::default);
+static LIVE_HISTORIES: LazyLock<Mutex<HashMap<NigiriId, LiveEntry>>> =
+    LazyLock::new(Mutex::default);
 
 fn live_entries() -> MutexGuard<'static, HashMap<NigiriId, LiveEntry>> {
     LIVE_HISTORIES

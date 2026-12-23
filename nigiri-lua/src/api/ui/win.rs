@@ -3,9 +3,9 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::Duration;
 
+use mlua::{AnyUserData, Lua, Result as LuaResult, Table};
 use nigiri_agent::UiWaker;
 use nigiri_lua_macro::{lua_class, lua_fn};
-use mlua::{AnyUserData, Lua, Result as LuaResult, Table};
 use tokio::sync::Mutex as AsyncMutex;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use tokio::time::timeout;

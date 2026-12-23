@@ -16,6 +16,8 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use mlua::chunk::{Chunk, ChunkMode, Compiler};
+use mlua::{Function, Lua, MaybeSend, MultiValue, RegistryKey, Table, Value as LuaValue, ffi};
 use nigiri_agent::agent::CompactAnswer;
 use nigiri_agent::cancel::{CancelMap, CancelSlot, CancelToken};
 use nigiri_agent::permissions::{LayerAnswer, LayerVerdict, PluginRuleStore};
@@ -30,8 +32,6 @@ use nigiri_agent::{
     AgentSeed, BufferSnapshot, CallScope, Cutter, SessionEndReason, SessionMailbox, SharedBuf,
     SnapshotLine, SnapshotSpan, SpanStyle, TaskHome, UiWaker, receipt_tag,
 };
-use mlua::chunk::{Chunk, ChunkMode, Compiler};
-use mlua::{Function, Lua, MaybeSend, MultiValue, RegistryKey, Table, Value as LuaValue, ffi};
 use serde_json::Value;
 use strum::{EnumString, IntoStaticStr};
 use tokio::runtime::Handle;

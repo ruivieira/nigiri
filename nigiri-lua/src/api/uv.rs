@@ -1,7 +1,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use nigiri_lua_macro::{lua_fn, lua_table};
 use mlua::{Lua, Result as LuaResult};
+use nigiri_lua_macro::{lua_fn, lua_table};
 
 use crate::plugin_permissions::PluginPermissions;
 

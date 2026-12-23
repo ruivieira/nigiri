@@ -360,7 +360,7 @@ mod tests {
         assert_eq!(fnv1a_64(input), expected);
     }
 
-    #[test_case("/home/user/nigiri", "nigiri-87a295246017c748" ; "named_dir")]
+    #[test_case("/home/user/nigiri", "nigiri-1260fd71231b442a" ; "named_dir")]
     #[test_case("/", "root-af63a24c860189fe" ; "filesystem_root")]
     fn project_id_matches_memory_plugin(root: &str, expected: &str) {
         assert_eq!(project_id(Path::new(root)), expected);

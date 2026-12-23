@@ -3,8 +3,8 @@
 
 use std::cmp::Ordering;
 
-use nigiri_lua_macro::{lua_fn, lua_table};
 use mlua::{Lua, MetaMethod, Result as LuaResult, Table, Value};
+use nigiri_lua_macro::{lua_fn, lua_table};
 use semver::{BuildMetadata, Prerelease, Version};
 
 use crate::api::util::convert::{NilAsNone, TableExt};

@@ -4,10 +4,10 @@
 
 use std::fmt::Display;
 
+use mlua::{Error as LuaError, Lua, LuaSerdeExt, Result as LuaResult, Table, Value};
 use nigiri_lua_macro::{lua_fn, lua_table};
 use nigiri_providers::provider::adjust_model;
 use nigiri_providers::{Model, ModelTier, Timeouts, model_registry};
-use mlua::{Error as LuaError, Lua, LuaSerdeExt, Result as LuaResult, Table, Value};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::api::util::command::{ModelRequest, UiAction, ui_json_roundtrip};

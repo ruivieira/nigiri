@@ -1,5 +1,5 @@
-use nigiri_lua_macro::lua_fn;
 use mlua::{Function, Lua, LuaString, Result as LuaResult, Table, Value};
+use nigiri_lua_macro::lua_fn;
 
 use crate::api::util::convert::TableExt;
 

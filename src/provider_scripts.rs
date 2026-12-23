@@ -191,7 +191,9 @@ pub fn prompt(providers_dir: &Path, scripts: &[Script], reference: &Reference) -
         .replace(LOGS_DIR_SLOT, &logs_dir)
         .replace(
             OLD_NIGIRI_SLOT,
-            &old_nigiri.map_or_else(String::new, |path| OLD_NIGIRI_STEP.replace(PATH_SLOT, &path)),
+            &old_nigiri.map_or_else(String::new, |path| {
+                OLD_NIGIRI_STEP.replace(PATH_SLOT, &path)
+            }),
         )
         .replace(EXPECTED_MODELS_SLOT, &expected_models)
         .replace(SCRIPTS_SLOT, &list)

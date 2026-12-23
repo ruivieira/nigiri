@@ -10,11 +10,11 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use image::imageops::FilterType;
 use image::{DynamicImage, ImageFormat, ImageReader};
-use nigiri_lua_macro::{lua_class, lua_fn, lua_table};
-use nigiri_providers::{ImageMediaType, ImageSource};
 use mlua::{
     AnyUserData, Lua, LuaString, Result as LuaResult, Table, UserDataRef, Value as LuaValue,
 };
+use nigiri_lua_macro::{lua_class, lua_fn, lua_table};
+use nigiri_providers::{ImageMediaType, ImageSource};
 use tokio::task::spawn_blocking;
 
 use super::util::convert::bytes_arg;

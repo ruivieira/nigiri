@@ -6,6 +6,10 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
+use mlua::{
+    Function, Lua, LuaSerdeExt, LuaString, MultiValue, RegistryKey, Result as LuaResult, Table,
+    Value as LuaValue,
+};
 use nigiri_agent::agent::tool_dispatch::routed_view;
 use nigiri_agent::permissions::is_universal_scope;
 use nigiri_agent::prompt::{PromptId, Slot, SlotKind, ValidNames};
@@ -23,10 +27,6 @@ use nigiri_agent::{
 };
 use nigiri_config::{Effect, PermissionRule, ToolKey, ToolOutputLines};
 use nigiri_lua_macro::{lua_fn, lua_table};
-use mlua::{
-    Function, Lua, LuaSerdeExt, LuaString, MultiValue, RegistryKey, Result as LuaResult, Table,
-    Value as LuaValue,
-};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::oneshot;

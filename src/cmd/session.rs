@@ -465,7 +465,7 @@ mod tests {
     }
 
     #[test_case("~/c/nigiri", 10, "~/c/nigiri" ; "fits_untouched")]
-    #[test_case("~/c/nigiri", 5, "…nigiri" ; "ascii_tail")]
+    #[test_case("~/c/nigiri", 7, "…nigiri" ; "ascii_tail")]
     #[test_case("~/文档/proj", 6, "…/proj" ; "cjk_path")]
     fn truncate_start_keeps_tail(input: &str, max: usize, expected: &str) {
         assert_eq!(truncate_start(input, max), expected);

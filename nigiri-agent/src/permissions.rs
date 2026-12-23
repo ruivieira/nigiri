@@ -871,12 +871,20 @@ impl PermissionManager {
                     reason: String,
                     guidance: Option<String>,
                     plugin: Option<Arc<str>>| {
-            nigiri_otel::emit::tool_decision(&tool_string, nigiri_otel::emit::DECISION_REJECT, source);
+            nigiri_otel::emit::tool_decision(
+                &tool_string,
+                nigiri_otel::emit::DECISION_REJECT,
+                source,
+            );
             PermissionError::denied(&tool_string, &scope_display(), reason, guidance, plugin)
         };
         let abort = |reason: &str| deny(DECISION_SOURCE_USER_ABORT, reason.to_owned(), None, None);
         let allowed = |source: &'static str| {
-            nigiri_otel::emit::tool_decision(&tool_string, nigiri_otel::emit::DECISION_ACCEPT, source);
+            nigiri_otel::emit::tool_decision(
+                &tool_string,
+                nigiri_otel::emit::DECISION_ACCEPT,
+                source,
+            );
             Ok(None)
         };
         let by_rule = || {
@@ -1173,8 +1181,8 @@ pub fn scope_matches(pattern: &str, value: &str) -> bool {
 /// is under `parent`. Returns `None` if the parent itself cannot be resolved.
 pub fn physical_boundary_check(parent: &Path, child: &Path) -> Option<bool> {
     let parent_canon = nigiri_storage::paths::incremental_canonicalize(parent)?;
-    let child_canon =
-        nigiri_storage::paths::incremental_canonicalize(child).unwrap_or_else(|| child.to_path_buf());
+    let child_canon = nigiri_storage::paths::incremental_canonicalize(child)
+        .unwrap_or_else(|| child.to_path_buf());
     Some(child_canon.starts_with(&parent_canon))
 }
 
