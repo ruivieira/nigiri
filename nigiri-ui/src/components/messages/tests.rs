@@ -23,6 +23,7 @@ use std::ops::Range;
 use std::time::Duration;
 use test_case::test_case;
 use tokio::sync::mpsc::unbounded_channel;
+use unicode_width::UnicodeWidthStr;
 
 const UNDECODABLE_IMAGE: &str = "invalid image";
 const VIEW_WIDTH: u16 = 80;
@@ -853,9 +854,9 @@ fn search_text_includes_role_label() {
     panel.push(DisplayMessage::new(DisplayRole::Thinking, "hmm".into()));
     rebuild(&mut panel);
     let texts = panel.segment_search_texts();
-    assert_eq!(texts[0], "you> hello");
-    assert_eq!(texts[2], format!("nigiri> {md}"));
-    assert_eq!(texts[4], "thinking> hmm");
+    assert_eq!(texts[0], format!("{}hello", user_style().label));
+    assert_eq!(texts[2], format!("{}{md}", assistant_style().label));
+    assert_eq!(texts[4], format!("{}hmm", thinking_style().label));
 }
 
 #[test]
@@ -1173,7 +1174,7 @@ fn panel_with_msgs(texts: &[&str], width: u16, height: u16) -> MessagesPanel {
 fn extract_partial_column_selection() {
     let panel = panel_with_msgs(&["Hello world"], 80, 24);
     let area = Rect::new(0, 0, 80, 24);
-    let world_start = (assistant_style().label.len() + "Hello ".len()) as u16;
+    let world_start = (UnicodeWidthStr::width(assistant_style().label) + "Hello ".len()) as u16;
     let sel = make_sel(&panel, area, (0, world_start), (0, world_start + 4));
     let text = panel.extract_selection_text(&sel, area);
     assert_eq!(text, "world");
@@ -1216,7 +1217,8 @@ fn extract_mixed_fully_enclosed_and_partial() {
     let panel = panel_with_msgs(&["full segment", "partial here"], 80, 24);
     let area = Rect::new(0, 0, 80, 24);
     let seg1_start = seg_start_row(&panel, 2);
-    let partial_end = (assistant_style().label.len() + "partial".len() - 1) as u16;
+    let partial_end =
+        (UnicodeWidthStr::width(assistant_style().label) + "partial".len() - 1) as u16;
     let sel = make_sel(&panel, area, (0, 0), (seg1_start, partial_end));
     let text = panel.extract_selection_text(&sel, area);
     assert!(text.contains("full segment"));

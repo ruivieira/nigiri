@@ -1851,7 +1851,7 @@ fn message_label(msg: &DisplayMessage, style: &RoleStyle) -> &'static str {
     }
 }
 
-/// Starts with the label the reader sees, so a query for "you>" or
+/// Starts with the label the reader sees, so a query for "🥢>" or
 /// "thinking>" lands on it too. Collapsed thinking draws its header from the
 /// same label, so it needs no case of its own.
 fn message_search_text(msg: &DisplayMessage) -> String {
