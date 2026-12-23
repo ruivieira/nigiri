@@ -10,7 +10,7 @@ local INTERRUPT_DESCRIPTION = "Cut the current step short"
 local QUEUED = "Message queued for %s."
 local INTERRUPTED = "Interrupted %s with the message."
 
-maki.api.register_tool({
+nigiri.api.register_tool({
   name = "task_message",
   description = DESCRIPTION,
   audiences = { "main" },
@@ -34,7 +34,7 @@ maki.api.register_tool({
   end,
   handler = function(input, ctx)
     local interrupt = input.interrupt == true
-    local sent, err = maki.task.send(ctx, input.id, input.message, { interrupt = interrupt })
+    local sent, err = nigiri.task.send(ctx, input.id, input.message, { interrupt = interrupt })
     if not sent then
       return { llm_output = err, is_error = true }
     end

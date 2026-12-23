@@ -11,7 +11,7 @@ A build, a test run or a subagent can keep the agent waiting for minutes. Press 
 
 ```
 ⠹ bash> Run the tests                                         ctrl+b background
-    Compiling maki-agent v0.9.0
+    Compiling nigiri-agent v0.9.0
     Running unittests src/lib.rs
 
             press Ctrl+B
@@ -31,8 +31,8 @@ A call that can move shows a dim `ctrl+b background` hint in its header. Click t
 Inside tmux or Herdr, `Ctrl+B` is the prefix, so press it twice, or bind the `background` action to another key:
 
 ```lua
-maki.keymap.set("n", "<C-g>", function()
-    maki.ui.action("background")
+nigiri.keymap.set("n", "<C-g>", function()
+    nigiri.ui.action("background")
 end)
 ```
 
@@ -57,7 +57,7 @@ Only you can move a subagent's call. Inside a subagent, `background = true`, `ct
 
 ## After a move
 
-The tool writes the receipt, and Maki adds a sentence with the task id. It tells the model not to poll or sleep for the result, since it arrives as a message in a later turn, and to call `task_stop` if the task is no longer needed:
+The tool writes the receipt, and Nigiri adds a sentence with the task id. It tells the model not to poll or sleep for the result, since it arrives as a message in a later turn, and to call `task_stop` if the task is no longer needed:
 
 ```
 Running in the background. Last 3 lines:
@@ -67,7 +67,7 @@ Full output: <path>
 Moved to the background by the user (task <id>). Its result arrives as a message in a later turn, so ending your turn does not lose it. Do not poll or sleep for it: ...
 ```
 
-The call's row shrinks to one line, except a batch row, which keeps every child's status live. Click it to open the task tab, where the output streams. When the task ends, the row says how: `done`, `failed`, `cancelled`, or `lost` for a task that died with Maki.
+The call's row shrinks to one line, except a batch row, which keeps every child's status live. Click it to open the task tab, where the output streams. When the task ends, the row says how: `done`, `failed`, `cancelled`, or `lost` for a task that died with Nigiri.
 
 ```
 ↗ bash> Run the tests (background · 1m12s · click to open)
@@ -131,7 +131,7 @@ The model can ask for a background run up front with `bash(background = true)` o
 To keep every subagent in the foreground:
 
 ```lua
-maki.setup({
+nigiri.setup({
     plugins = {
         task = { allow_background = false },
     },
@@ -154,7 +154,7 @@ If the move fails, for example with background tasks off, the call runs in the f
 Bash kills a command at its timeout. With `background_on_timeout`, it moves the command to the background instead, including at a `timeout` the model chose:
 
 ```lua
-maki.setup({
+nigiri.setup({
     plugins = {
         bash = { background_on_timeout = true },
     },
@@ -179,7 +179,7 @@ A bash command inside a moved `batch` opens its log at its first output after th
 
 ## Make a plugin tool movable
 
-A tool handler opts in with `ctx:on_background(fn)`. When the call moves, Maki runs `fn` and sends what it returns to the model as the receipt, a string or a result table. Returning `nil, reason` declines the move, and the reason shows in the flash. The handler keeps running, and what it returns later is the final result.
+A tool handler opts in with `ctx:on_background(fn)`. When the call moves, Nigiri runs `fn` and sends what it returns to the model as the receipt, a string or a result table. Returning `nil, reason` declines the move, and the reason shows in the flash. The handler keeps running, and what it returns later is the final result.
 
 ```lua
 handler = function(input, ctx)
@@ -198,7 +198,7 @@ end
 | `ctx:backgrounded()` | `true` once the call has moved, for example to switch to a bounded buffer. |
 | `ctx:background()` | Move the call from the handler, as `bash(background = true)` does. Answers `true` or `nil, reason`. |
 | `ctx:set_parts(parts)` | List the pieces of the call in `/tasks`. See [Pieces of a call](#pieces-of-a-call). |
-| `ctx:report_part({ tool, name?, task?, output, is_error?, format? })` | After the move, send one piece's result to the model now, worded as if `tool` had moved alone, with `name` as its summary. For a piece that ran as a subagent, set `task` to the id the `on_task` callback of [`maki.agent.call_tool`](/docs/lua-api/#maki-agent-call_tool) got. The result then names that id in place of the call's, so the model can tell which subagent ended. `format = "markdown"` makes the transcript render `output` as markdown, plain text otherwise. The final result is still due, so leave reported pieces out of it. Answers `true`, or `nil, reason` before the move or after the call ended. |
+| `ctx:report_part({ tool, name?, task?, output, is_error?, format? })` | After the move, send one piece's result to the model now, worded as if `tool` had moved alone, with `name` as its summary. For a piece that ran as a subagent, set `task` to the id the `on_task` callback of [`nigiri.agent.call_tool`](/docs/lua-api/#nigiri-agent-call_tool) got. The result then names that id in place of the call's, so the model can tell which subagent ended. `format = "markdown"` makes the transcript render `output` as markdown, plain text otherwise. The final result is still due, so leave reported pieces out of it. Answers `true`, or `nil, reason` before the move or after the call ended. |
 | `ctx:set_deadline(secs, { expire = "background" })` | Move the call at its deadline instead of ending it. |
 
 A move the plugin starts itself, through `ctx:background()` or a deadline, needs the `agent` [plugin permission](/docs/lua-api/#plugin-permissions) and fails inside a subagent.
@@ -230,7 +230,7 @@ The rows show up once the call moves. Stopping a piece stops the whole call. Onl
 | Quit | Stopped. With tasks running, quitting takes a second press. |
 | Rewind | Tasks whose receipt leaves the history are stopped, after a confirmation. |
 | Fork | Tasks stay with the original chat. The fork reports them as [lost](#lost-tasks). |
-| Maki exits | Tasks die with their output. A resumed session reports them as lost. |
+| Nigiri exits | Tasks die with their output. A resumed session reports them as lost. |
 
 ### Limits
 
@@ -243,7 +243,7 @@ When you resume, fork or reload, the model learns of each task that died before 
 ```
 Background bash <id> (<summary>) lost:
 
-Maki exited or reloaded, or this session was forked, before it reported back.
+Nigiri exited or reloaded, or this session was forked, before it reported back.
 ```
 
 The message does not start a turn and reaches the model with your next prompt. A fork only reports receipts that are still in its history.

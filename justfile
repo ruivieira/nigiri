@@ -20,7 +20,7 @@ test *ARGS:
 lint *ARGS:
     cargo clippy --all --all-targets {{ARGS}} -- -D warnings
 
-# Narrow it down, e.g. `just bench -p maki-ui --bench input`.
+# Narrow it down, e.g. `just bench -p nigiri-ui --bench input`.
 bench *ARGS:
     cargo bench {{ARGS}}
 
@@ -48,13 +48,13 @@ lua_files := "$(find . \\( -name '*.lua' -o -name '*.luau' \\) ! -name '*.d.luau
 check-lua:
     cd plugins && lute check {{lua_files}}
 
-# lute's default rules plus maki's own in `plugins/lint`. Prefix a deliberately unused variable with `_`.
+# lute's default rules plus nigiri's own in `plugins/lint`. Prefix a deliberately unused variable with `_`.
 # `--sequential`: the default parallel mode (one `vm.create` worker per core) races in lute's
 # cross-VM runtime and crashes ~10% of runs (SIGSEGV, or "Cannot resume a non-thread reference").
 lint-lua:
     cd plugins && lute lint --sequential {{lua_files}}
 
-# Luau's built-in lints, which `lute check` doesn't run. luau-analyze can't load `maki.d.luau`,
+# Luau's built-in lints, which `lute check` doesn't run. luau-analyze can't load `nigiri.d.luau`,
 # so its type errors are left to `lute check`, and it exits 0 on findings.
 analyze-lua:
     cd plugins && ! luau-analyze --formatter=plain {{lua_files}} | grep -vE ': \([EW][0-9]+\) TypeError:'
@@ -64,17 +64,17 @@ pylint:
     ty check scripts/
 
 gen-docs:
-    cargo run -p maki-docgen
+    cargo run -p nigiri-docgen
 
 gen-docs-check:
-    cargo run -p maki-docgen -- --check
+    cargo run -p nigiri-docgen -- --check
 
 machete:
     cargo machete
 
-# Rebuild the committed Wasm grammar fixtures in `maki-lua/tests/fixtures/wasm`. Needs node and network.
+# Rebuild the committed Wasm grammar fixtures in `nigiri-lua/tests/fixtures/wasm`. Needs node and network.
 wasm-fixtures:
-    maki-lua/tests/fixtures/grammar/build.sh
+    nigiri-lua/tests/fixtures/grammar/build.sh
 
 # Rebuild the built-in languages plugin's grammars. Needs node and network.
 languages-wasm:

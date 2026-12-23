@@ -1,6 +1,6 @@
 -- Requesty, as a declaration plus the one hook the openai codec cannot spell.
 
-local parse = require("maki.provider_parse")
+local parse = require("nigiri.provider_parse")
 
 -- Requesty's own curated routing policies, with short stable ids like
 -- `claude-sonnet-4-5`, listed before the raw `<vendor>/<model>` catalog.
@@ -17,12 +17,12 @@ local function read(m, name, reader)
   end
   local parsed = reader(m[name])
   if parsed == nil then
-    maki.log.warn(
+    nigiri.log.warn(
       string.format(
         "requesty: unreadable field, ignoring it: model=%s field=%s value=%s",
         m.id,
         name,
-        (maki.json.encode(m[name]))
+        (nigiri.json.encode(m[name]))
       )
     )
   end
@@ -102,7 +102,7 @@ local function settled(result)
   return { err = result.err }
 end
 
-maki.provider.register({
+nigiri.provider.register({
   slug = "requesty",
   display_name = "Requesty",
   codec = "openai",
@@ -129,7 +129,7 @@ maki.provider.register({
     -- Requesty passes the effort field on to every upstream, and the ones
     -- without reasoning reject it.
     thinking = { dialect = "prefer-high", requires_support = true },
-    headers = { ["HTTP-Referer"] = "https://maki.sh", ["X-Title"] = "maki" },
+    headers = { ["HTTP-Referer"] = "https://nigiri.sh", ["X-Title"] = "nigiri" },
     -- Requesty only inserts Anthropic cache breakpoints when asked to. Without
     -- this flag Claude pays full input price every turn.
     extra_body = { requesty = { auto_cache = true } },
@@ -139,7 +139,7 @@ maki.provider.register({
   -- provider answers. Either stands in for the other when it fails, and with
   -- both down the managed failure is the one that surfaces.
   list_models = function(ctx)
-    local results = maki.async.gather({
+    local results = nigiri.async.gather({
       function()
         return fetch_listing(ctx, MANAGED_PATH)
       end,
@@ -152,11 +152,11 @@ maki.provider.register({
       return merge(managed.models, catalog.models)
     end
     if managed.models then
-      maki.log.warn("requesty: full catalog unavailable, listing managed models only: " .. tostring(catalog.err))
+      nigiri.log.warn("requesty: full catalog unavailable, listing managed models only: " .. tostring(catalog.err))
       return managed.models
     end
     if catalog.models then
-      maki.log.warn("requesty: managed models unavailable, listing full catalog only: " .. tostring(managed.err))
+      nigiri.log.warn("requesty: managed models unavailable, listing full catalog only: " .. tostring(managed.err))
       return catalog.models
     end
     return nil, managed.err

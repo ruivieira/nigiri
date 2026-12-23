@@ -1,13 +1,13 @@
 # CONTRIBUTING
 
-Thanks for taking an interest in contributing to maki.
+Thanks for taking an interest in contributing to nigiri.
 
 Just remember I'd like to keep the project minimal to not become bloat - think if some functionality you need can be done as a Lua plugin, and if not, think about the Lua APIs you need in order to implement the plugin. Do these APIs exist in neovim? If so, shoot up a PR. If the APIs don't exist, open an issue about it, let's discuss.
 
 ## Scope
 
 - Core speaks protocols, not vendors. Vendor-specific behavior goes in a plugin; if the plugin API can't express it, open an issue for the generic API it needs.
-- No new bundled provider plugins or built-in search backends. Publish a plugin with the `maki` and `plugin` topics and it gets listed on [/plugins/](https://maki.sh/plugins/), or use an MCP server.
+- No new bundled provider plugins or built-in search backends. Publish a plugin with the `nigiri` and `plugin` topics and it gets listed on [/plugins/](https://nigiri.sh/plugins/), or use an MCP server.
 - A new Lua API needs a concrete use case; link the plugin that uses it if there is one.
 - A new tool, command or config key needs a case that a plugin or the default can't serve.
 - New protocols and core features start as an issue.
@@ -20,7 +20,7 @@ Building needs a C/C++ toolchain and cmake, because wasmtime installs its C head
 
 Useful commands are in the `justfile` file, most useful probably is `just ci` that runs locally basically everything we run in the CI automatically to block PRs.
 
-Rebuilds are slow mostly because of the linker, so dev builds skip debug info for the dependencies and for the C we build from source (`profile.dev.build-override` is where `cc` picks up `-g`). Our own crates keep theirs, so debugging maki feels the same as always, and if you ever want to step into a dependency, add `[profile.dev.package.<name>] debug = true`, or comment out `[profile.dev.package."*"]` in `Cargo.toml` to get all of them back.
+Rebuilds are slow mostly because of the linker, so dev builds skip debug info for the dependencies and for the C we build from source (`profile.dev.build-override` is where `cc` picks up `-g`). Our own crates keep theirs, so debugging nigiri feels the same as always, and if you ever want to step into a dependency, add `[profile.dev.package.<name>] debug = true`, or comment out `[profile.dev.package."*"]` in `Cargo.toml` to get all of them back.
 
 My most useful prompts:
 

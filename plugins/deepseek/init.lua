@@ -45,7 +45,7 @@ local function balance_limit(info)
   }
 end
 
-maki.provider.register({
+nigiri.provider.register({
   slug = "deepseek",
   display_name = "DeepSeek",
   codec = "openai",

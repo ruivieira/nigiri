@@ -3,9 +3,9 @@
 -- while the picker is open so rows never jump around under the cursor
 -- while background agents keep working.
 
-local TextInput = require("maki.text_input")
-local ListPicker = require("maki.list_picker")
-local ListNav = require("maki.list_nav")
+local TextInput = require("nigiri.text_input")
+local ListPicker = require("nigiri.list_picker")
+local ListNav = require("nigiri.list_nav")
 
 local FILTER_PREFIX = "❯ "
 local RENAME_PREFIX = "Rename: "
@@ -211,12 +211,12 @@ end
 -- board is still current.
 local function refresh()
   local this_board = board
-  local live, live_err = maki.session.live()
+  local live, live_err = nigiri.session.live()
   if board ~= this_board then
     return
   end
   if live_err then
-    maki.ui.flash(live_err)
+    nigiri.ui.flash(live_err)
     render()
     return
   end
@@ -292,9 +292,9 @@ local function open_selected()
     return
   end
   if not s.focused then
-    local _, err = maki.session.focus(s.id)
+    local _, err = nigiri.session.focus(s.id)
     if err then
-      maki.ui.flash(err)
+      nigiri.ui.flash(err)
       return
     end
   end
@@ -302,9 +302,9 @@ local function open_selected()
 end
 
 local function open_blank()
-  local _, err = maki.session.new({ focus = true })
+  local _, err = nigiri.session.new({ focus = true })
   if err then
-    maki.ui.flash(err)
+    nigiri.ui.flash(err)
     return
   end
   close()
@@ -318,14 +318,14 @@ end
 local function delete_current(s)
   reopen_filter = board.input:value()
   close()
-  local _, err = maki.session.new({ focus = true })
+  local _, err = nigiri.session.new({ focus = true })
   if err then
-    maki.ui.flash(err)
+    nigiri.ui.flash(err)
     return
   end
-  local _, del_err = maki.session.delete(s.id)
+  local _, del_err = nigiri.session.delete(s.id)
   if del_err then
-    maki.ui.flash(del_err)
+    nigiri.ui.flash(del_err)
   end
 end
 
@@ -344,9 +344,9 @@ local function delete_selected()
     delete_current(s)
     return
   end
-  local _, err = maki.session.delete(s.id)
+  local _, err = nigiri.session.delete(s.id)
   if err then
-    maki.ui.flash(err)
+    nigiri.ui.flash(err)
     return
   end
   board.deleted[s.id] = true
@@ -383,9 +383,9 @@ local function commit_rename()
   if title == "" then
     return
   end
-  local _, err = maki.session.set_title({ id = id, title = title })
+  local _, err = nigiri.session.set_title({ id = id, title = title })
   if err then
-    maki.ui.flash(err)
+    nigiri.ui.flash(err)
   else
     local si = find_stored(id)
     if si then
@@ -448,8 +448,8 @@ local function open_picker(filter)
   if board then
     return
   end
-  local buf = maki.ui.buf()
-  local win = maki.ui.open_win(buf, {
+  local buf = nigiri.ui.buf()
+  local win = nigiri.ui.open_win(buf, {
     title = " Sessions ",
     width = "70%",
     height = "70%",
@@ -482,13 +482,13 @@ local function open_picker(filter)
   -- in once it lands.
   refresh()
   local this_board = board
-  maki.async.run(function()
-    local stored, err = maki.session.list()
+  nigiri.async.run(function()
+    local stored, err = nigiri.session.list()
     if board ~= this_board then
       return
     end
     if err then
-      maki.ui.flash(err)
+      nigiri.ui.flash(err)
       stored = {}
     end
     -- A delete may have landed while the scan was in flight; never let the
@@ -549,16 +549,16 @@ end
 -- synchronously while refresh needs an async roundtrip, so the dirty flag
 -- defers it to the next tick of the recv loop.
 local last_status = {}
-maki.api.create_autocmd("SessionStatusChanged", {
+nigiri.api.create_autocmd("SessionStatusChanged", {
   callback = function(ev)
     local d = ev.data or {}
     local prev = last_status[d.session_id]
     last_status[d.session_id] = d.status
     if not d.focused then
       if d.status == "needs_input" then
-        maki.ui.flash("◆ " .. d.title .. " needs input · /sessions")
+        nigiri.ui.flash("◆ " .. d.title .. " needs input · /sessions")
       elseif d.status == "idle" and prev == "working" then
-        maki.ui.flash("✓ " .. d.title .. " finished · /sessions")
+        nigiri.ui.flash("✓ " .. d.title .. " finished · /sessions")
       end
     end
     if board then
@@ -567,30 +567,30 @@ maki.api.create_autocmd("SessionStatusChanged", {
   end,
 })
 
-maki.api.register_command({
+nigiri.api.register_command({
   name = "/sessions",
   description = "Browse and switch sessions",
   handler = open,
 })
 
-maki.keymap.set({ "n", "i" }, "<C-p>", open, { desc = "Browse sessions" })
+nigiri.keymap.set({ "n", "i" }, "<C-p>", open, { desc = "Browse sessions" })
 
-maki.api.register_command({
+nigiri.api.register_command({
   name = "/rename",
   description = "Rename the current session",
   nargs = "+",
   handler = function(opts)
     local title = opts.args:match("^%s*(.-)%s*$")
     if title == "" then
-      maki.ui.flash(RENAME_USAGE)
+      nigiri.ui.flash(RENAME_USAGE)
       return
     end
-    local id, err = maki.session.current()
+    local id, err = nigiri.session.current()
     if err then
-      maki.ui.flash(err)
+      nigiri.ui.flash(err)
       return
     end
-    local _, set_err = maki.session.set_title({ id = id, title = title })
-    maki.ui.flash(set_err or ('Renamed to "' .. title .. '"'))
+    local _, set_err = nigiri.session.set_title({ id = id, title = title })
+    nigiri.ui.flash(set_err or ('Renamed to "' .. title .. '"'))
   end,
 })
