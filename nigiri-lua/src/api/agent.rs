@@ -3337,8 +3337,7 @@ mod tests {
     #[tokio::test]
     async fn local_tool_handler_can_yield() {
         let lua = Lua::new();
-        let async_tbl =
-            crate::api::r#async::create_async_table(&lua, Arc::from(PLUGIN)).unwrap();
+        let async_tbl = crate::api::r#async::create_async_table(&lua, Arc::from(PLUGIN)).unwrap();
         lua.globals().set("async_tbl", async_tbl).unwrap();
         let f: Function = lua
             .load("return function() async_tbl.sleep(0); return 'ok' end")

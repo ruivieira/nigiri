@@ -19,10 +19,7 @@ case("collapse_flattens_whitespace", function()
 end)
 
 case("format_fact_includes_id_scope_title_content_tags", function()
-  eq(
-    h.format_fact(fact),
-    "[quiet-harbor] (project) Release branches: bump LOG_FORMAT_VERSION [release, git]"
-  )
+  eq(h.format_fact(fact), "[quiet-harbor] (project) Release branches: bump LOG_FORMAT_VERSION [release, git]")
   eq(
     h.format_fact({ id = "a-b-c", scope = "user", title = "Prefs", content = "Python", tags = {} }),
     "[a-b-c] (user) Prefs: Python"
@@ -30,10 +27,7 @@ case("format_fact_includes_id_scope_title_content_tags", function()
 end)
 
 case("format_saved_reports_version_and_tags", function()
-  eq(
-    h.format_saved(fact),
-    "saved [quiet-harbor] (project) Release branches [release, git] (v2)"
-  )
+  eq(h.format_saved(fact), "saved [quiet-harbor] (project) Release branches [release, git] (v2)")
   eq(
     h.format_saved({ id = "a-b-c", scope = "user", title = "Prefs", tags = {}, version = 1 }, "updated"),
     "updated [a-b-c] (user) Prefs (v1)"
