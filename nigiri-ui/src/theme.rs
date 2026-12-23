@@ -13,7 +13,7 @@ use syntect::highlighting::{
     Color as SynColor, FontStyle, ScopeSelectors, StyleModifier, ThemeItem, ThemeSettings,
 };
 
-const DEFAULT_THEME: &str = "ayu_dark";
+const DEFAULT_THEME: &str = "blood";
 /// Matches grep's context lines, and puts red near `tool_annotation` in ayu_dark.
 const RESULT_DIM: f32 = 0.3;
 const BUNDLED_DEFAULT_THEME_LOADS: &str = "the bundled default theme must parse";
@@ -147,6 +147,7 @@ pub static BUNDLED_THEMES: &[ThemeEntry] = bundled_themes![
     "ayu_dark",
     "ayu_light",
     "ayu_mirage",
+    "blood",
     "carbonfox",
     "catppuccin_frappe",
     "catppuccin_latte",
@@ -1417,7 +1418,7 @@ diff_new_line_nr = { fg = "red" }
         assert_eq!(style_by_name(name), Style::default());
     }
 
-    const DEFAULT_BG: Color = Color::Rgb(0x0d, 0x10, 0x17);
+    const DEFAULT_BG: Color = Color::Rgb(0x0a, 0x0a, 0x0a);
     const DRACULA_BG: Color = Color::Rgb(0x28, 0x2a, 0x36);
     const TOKYONIGHT_BG: Color = Color::Rgb(0x1a, 0x1b, 0x26);
 

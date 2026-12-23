@@ -453,8 +453,8 @@ mod tests {
         );
     }
 
-    #[test_case("🍣>", &["🥢> hello", "🍣> world", "thinking> hmm"], 1 ; "nigiri_label")]
-    #[test_case("🥢>", &["🥢> request", "🍣> response", "bash> output"], 0 ; "you_label")]
+    #[test_case("🍣", &["🥢 hello", "🍣 world", "thinking> hmm"], 1 ; "nigiri_label")]
+    #[test_case("🥢", &["🥢 request", "🍣 response", "bash> output"], 0 ; "you_label")]
     fn search_role_label_matches(query: &str, texts: &[&str], expected_idx: usize) {
         let modal = modal_with_query(query, texts);
         assert_eq!(modal.matches.len(), 1);

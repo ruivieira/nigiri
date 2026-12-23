@@ -102,7 +102,7 @@ fn write_theme_section(out: &mut String) {
         out,
         "Name of the color theme to load at startup, overriding the theme you \
          last picked interactively. If unset, Nigiri keeps your last selection \
-         (the built-in default on first run). An unknown name is ignored with \
+         (the built-in default on first run is `blood`). An unknown name is ignored with \
          a warning.\n"
     )
     .unwrap();
