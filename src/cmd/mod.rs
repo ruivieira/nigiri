@@ -17,7 +17,7 @@ use color_eyre::eyre::Context;
 use nigiri_agent::tools::ToolRegistry;
 use nigiri_config::project::{self, TrustMode};
 use nigiri_config::{
-    Config, install_context_ceiling, install_memory_config, load_env_files, load_permissions,
+    Config, install_memory_config, install_model_settings, load_env_files, load_permissions,
 };
 use nigiri_lua::{DiscoveredPackage, InitFiles, Interaction, PluginHost};
 use nigiri_python::PythonHost;
@@ -281,7 +281,10 @@ async fn cli_stack(
                 .context("invalid config")?;
             config.permissions = load_permissions(&trust.project_config);
             config.validate()?;
-            install_context_ceiling(config.context_window);
+            install_model_settings(
+                config.context_window,
+                config.provider.model_defaults.clone(),
+            );
             install_memory_config(config.memory.clone());
             Ok(config)
         },

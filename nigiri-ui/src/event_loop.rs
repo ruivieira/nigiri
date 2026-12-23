@@ -32,7 +32,7 @@ use nigiri_agent::{
     McpConfigErrors, McpHandle, SessionMailbox, Transcript, UiWaker, mcp,
 };
 use nigiri_config::project::TrustState;
-use nigiri_config::{ModelPolicy, PermissionRule, ProjectConfig, UiConfig};
+use nigiri_config::{ModelPolicy, PermissionRule, ProjectConfig, SessionDefaults, UiConfig};
 use nigiri_lua::agent_autocmd::HostEvent;
 use nigiri_lua::session_snapshot::{
     MODE_BUILD, MODE_PLAN, STATUS_IDLE, STATUS_NEEDS_INPUT, STATUS_WORKING, SessionQueueSnapshot,
@@ -142,6 +142,8 @@ pub struct EventLoopParams {
     pub storage: StateDir,
     pub config: AgentConfig,
     pub ui_config: UiConfig,
+    /// What the config asks a new session to run with.
+    pub session_defaults: SessionDefaults,
     pub input_history_size: usize,
     /// Caps stderr.log, where the TUI sends fd 2.
     pub max_log_bytes: u64,
@@ -500,6 +502,7 @@ struct SpawnCtx {
     storage: StateDir,
     config: AgentConfig,
     ui_config: UiConfig,
+    session_defaults: SessionDefaults,
     input_history_size: usize,
     /// Prototype only: every runtime forks its own manager so session rules
     /// stay per-session. `App::new` then restates the fork from the session's
@@ -574,6 +577,7 @@ impl SpawnCtx {
             self.input_rules_reader.clone(),
             Arc::clone(&self.storage_writer),
             self.ui_config.clone(),
+            self.session_defaults,
             self.input_history_size,
             permissions,
             Arc::clone(&self.custom_commands),
@@ -991,6 +995,7 @@ impl<'t> EventLoop<'t> {
             storage,
             config,
             ui_config,
+            session_defaults,
             input_history_size,
             max_log_bytes: _,
             permissions,
@@ -1060,6 +1065,7 @@ impl<'t> EventLoop<'t> {
             storage,
             config,
             ui_config,
+            session_defaults,
             input_history_size,
             permissions,
             timeouts,

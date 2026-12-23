@@ -71,8 +71,8 @@ use nigiri_agent::{
     SharedBuf, SharedMessages, ToolPart,
 };
 use nigiri_config::PermissionRule;
-use nigiri_config::UiConfig;
 use nigiri_config::project::{self, GatedFile, TrustState};
+use nigiri_config::{SessionDefaults, UiConfig};
 use nigiri_lua::agent_autocmd::HostEvent;
 use nigiri_lua::{
     BuiltinAction, ChatItem, EventHandle, HintReader, HintSnapshot, InputDecorate, InputEdit,
@@ -632,6 +632,9 @@ pub struct App {
     last_sent: Option<Sent>,
     pub(crate) shell: shell::ShellState,
     pub(crate) ui_config: UiConfig,
+    /// What the config asks a new session to run with, which a tab keeps so a
+    /// loaded session resolves its level the same way.
+    pub(crate) session_defaults: SessionDefaults,
     pub(crate) permissions: Arc<PermissionManager>,
     /// Rules `/permissions` removed from a permissions file. Every tab kept a
     /// session copy of each, so the event loop has to clear them from all tabs
@@ -687,6 +690,7 @@ impl App {
         input_rules_reader: InputRulesReader,
         storage_writer: Arc<StorageWriter>,
         ui_config: UiConfig,
+        session_defaults: SessionDefaults,
         input_history_size: usize,
         permissions: Arc<PermissionManager>,
         custom_commands: Arc<[nigiri_agent::command::CustomCommand]>,
@@ -694,7 +698,7 @@ impl App {
         lua_event_handle: EventHandle,
     ) -> Self {
         scrollbar::set_enabled(ui_config.scrollbar);
-        let state = SessionState::from_session(session, model, &storage);
+        let state = SessionState::from_session(session, model, &storage, session_defaults);
         let typewriter = ui_config.typewriter_ms_per_char;
         let flash = ui_config.flash_duration();
         let mut input_box = InputBox::new(
@@ -778,6 +782,7 @@ impl App {
             last_sent: None,
             shell: shell::ShellState::default(),
             ui_config,
+            session_defaults,
             permissions,
             saved_rule_removals: Vec::new(),
             lua_event_handle,
@@ -999,6 +1004,10 @@ impl App {
             .map_err(str::to_owned)?
             .clamped(&self.state.model);
         self.state.pending_thinking = None;
+        self.state.thinking_explicit = true;
+        // Seeding runs outside the app on tabs it does not own, and reads the
+        // meta, so the pick has to be there and not only in the state.
+        self.state.session_mut().meta.thinking_explicit = true;
         let stored = StoredThinking::from(self.state.thinking);
         self.storage_writer
             .persist(move |dir| persist_thinking(dir, stored));
