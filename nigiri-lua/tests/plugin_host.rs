@@ -86,7 +86,7 @@ const PLAIN_TOOL: &str = "plain_helper";
 const FILE_WRITE_TOOLS_DRIFT: &str = "fs_write tool declarations drifted from FILE_WRITE_TOOLS, update the const or the \
      register_tool declaration";
 const KAGI_KEY_ENV: &str = "KAGI_API_KEY";
-const MEMORY_RULES_DROPPED: &str = "memory pre-approved tools nobody had registered yet, so it must load after the plugins owning them";
+const MEMORY_COMMAND_ERR: &str = "expected one of [list, search, add, update, delete]";
 const MODULE_NOT_FOUND: &str = "module not found";
 const INDEX_PLUGIN: &str = "index";
 const INDEXER_MODULE: &str = "indexer";
@@ -1484,7 +1484,7 @@ fn memory_command_guidance_rejects_shell_style_input() {
         panic!("shell-style memory command must be rejected");
     };
     assert!(
-        err.to_string().contains(r#"Use "write" alone."#),
+        err.to_string().contains(MEMORY_COMMAND_ERR),
         "missing command hint: {err}"
     );
 }
@@ -4667,30 +4667,6 @@ fn fs_write_tools_match_file_write_tools() {
     assert_eq!(declared, expected, "{FILE_WRITE_TOOLS_DRIFT}");
 }
 
-/// `memory` pre-approves the file-write tools for the notes directory it owns,
-/// and a rule can only name a registered tool. That turns `BUNDLED_PLUGINS`
-/// order into load order: put `memory` above the plugins owning those tools
-/// and its rules vanish with only a log line to show for it.
-#[test]
-fn builtins_load_in_an_order_that_keeps_every_plugin_rule() {
-    let (_reg, host) = whole_bundle();
-
-    let rules = host.plugin_rules().snapshot();
-    let allowed: Vec<&str> = rules
-        .iter()
-        .filter(|rule| rule.effect == Effect::Allow)
-        .filter_map(|rule| match &rule.tool {
-            ToolKey::Native(name) => Some(name.as_ref()),
-            _ => None,
-        })
-        .collect();
-    let dropped: Vec<&&str> = FILE_WRITE_TOOLS
-        .iter()
-        .filter(|tool| !allowed.contains(tool))
-        .collect();
-    assert!(dropped.is_empty(), "{MEMORY_RULES_DROPPED}: {dropped:?}");
-}
-
 #[test]
 fn undeclared_opts_fail_the_load() {
     let reg = fresh_registry();
@@ -6229,10 +6205,10 @@ fn write_tool_append_reports_appended_bytes_and_file_size() {
 )]
 #[test_case::test_case(
     "memory",
-    serde_json::json!({"command": "write", "path": "n.txt", "content": "gamma"}),
-    "wrote n.txt (1 lines)",
+    serde_json::json!({"command": "add", "title": "T", "content": "gamma"}),
+    "saved [quiet-harbor] (project) T (v1)",
     &["gamma"]
-    ; "memory_write_restores_saved_content"
+    ; "memory_add_restores_saved_content"
 )]
 fn restore_rebuilds_body_from_input_content(
     tool: &str,

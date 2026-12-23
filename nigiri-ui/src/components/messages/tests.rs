@@ -3553,11 +3553,23 @@ const LONG_PROSE: &str = "alpha beta gamma delta epsilon zeta eta theta iota kap
 
 fn screen_rows(panel: &mut MessagesPanel) -> Vec<String> {
     let terminal = render(panel, GUTTER_TEST_WIDTH, GUTTER_TEST_HEIGHT);
-    buffer_text(&terminal)
-        .lines()
-        .filter(|row| !row.trim().is_empty())
-        .map(str::to_owned)
-        .collect()
+    let buf = terminal.backend().buffer();
+    let mut rows = Vec::new();
+    for y in 0..buf.area.height {
+        let mut row = String::new();
+        let mut x = 0;
+        while x < buf.area.width {
+            let Some(cell) = buf.cell((x, y)) else {
+                break;
+            };
+            row.push_str(cell.symbol());
+            x += UnicodeWidthStr::width(cell.symbol()).max(1) as u16;
+        }
+        if !row.trim().is_empty() {
+            rows.push(row);
+        }
+    }
+    rows
 }
 
 #[test_case(DisplayRole::User ; "user")]

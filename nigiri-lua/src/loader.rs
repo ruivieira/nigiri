@@ -3167,6 +3167,8 @@ mod bundled_manifests {
     const TOOL_REGISTER: &str = "nigiri.api.register_tool";
     const API_KEY_ENV_FIELD: &str = "api_key_env";
     const AGENT_SESSION: &str = "nigiri.agent.session";
+    const AGENT_TOOLS_OPTION: &str = "tools =";
+    const AGENT_MCP_OPTION: &str = "mcp = true";
     const SESSION_NOTIFY: &str = "nigiri.session.notify";
     const WAKE_OPTION: &str = "wake =";
     const UI_ACTION_CALL: &str = "nigiri.ui.action(";
@@ -3344,6 +3346,25 @@ mod bundled_manifests {
             })
     }
 
+    /// A session only hands over tools when it is passed `tools` or `mcp`.
+    /// `local_tools` run as the plugin and cost no extra permission.
+    fn hands_over_session_tools(source: &str) -> bool {
+        source.contains(AGENT_MCP_OPTION)
+            || source.match_indices(AGENT_TOOLS_OPTION).any(|(at, _)| {
+                source[..at]
+                    .chars()
+                    .next_back()
+                    .is_none_or(|c| !c.is_alphanumeric() && c != '_')
+            })
+    }
+
+    #[test_case("nigiri.agent.session({ local_tools = {} })", false ; "local_tools_only")]
+    #[test_case("nigiri.agent.session({ tools = t })", true ; "tools")]
+    #[test_case("nigiri.agent.session({ mcp = true })", true ; "mcp")]
+    fn session_tools_are_spotted(source: &str, spotted: bool) {
+        assert_eq!(hands_over_session_tools(source), spotted);
+    }
+
     fn layered_slots(source: &str) -> impl Iterator<Item = &str> {
         source.match_indices(SET_SLOT_CALL).filter_map(|(at, _)| {
             let name = source[at + SET_SLOT_CALL.len()..]
@@ -3510,11 +3531,16 @@ mod bundled_manifests {
                 // That leaves out what no tool reaches, as the session's own
                 // check does.
                 if calls(source, AGENT_SESSION) {
-                    for &permission in Permission::ALL {
-                        if !matches!(permission, Permission::Agent | Permission::Input) {
-                            needed
-                                .entry(permission)
-                                .or_insert_with(|| AGENT_SESSION.to_owned());
+                    needed
+                        .entry(Permission::Agent)
+                        .or_insert_with(|| AGENT_SESSION.to_owned());
+                    if hands_over_session_tools(source) {
+                        for &permission in Permission::ALL {
+                            if !matches!(permission, Permission::Agent | Permission::Input) {
+                                needed
+                                    .entry(permission)
+                                    .or_insert_with(|| AGENT_SESSION.to_owned());
+                            }
                         }
                     }
                 }

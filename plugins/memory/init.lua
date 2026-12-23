@@ -215,7 +215,7 @@ nigiri.api.register_tool({
     return table.concat(parts, " ")
   end,
   restore = function(input, output, _is_error, ctx)
-    return render_body(output or input.title or "memory", ctx)
+    return render_body(input.content or output or input.title or "memory", ctx)
   end,
   handler = function(input, ctx)
     local res = run(input, ctx, nil)
