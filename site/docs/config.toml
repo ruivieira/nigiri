@@ -1,4 +1,4 @@
 base_url = "/docs"
-title = "Maki Docs"
+title = "Nigiri Docs"
 compile_sass = true
 build_search_index = false

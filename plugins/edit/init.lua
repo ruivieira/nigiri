@@ -1,6 +1,6 @@
-local shorten_path = require("maki.shorten_path")
-local ToolView = require("maki.tool_view")
-local fuzzy_replace = require("maki.fuzzy_replace")
+local shorten_path = require("nigiri.shorten_path")
+local ToolView = require("nigiri.tool_view")
+local fuzzy_replace = require("nigiri.fuzzy_replace")
 local replace_lines = require("edit_helpers").replace_lines
 local insert_after = require("edit_helpers").insert_after
 local preserve_line_endings = require("edit_helpers").preserve_line_endings
@@ -49,13 +49,13 @@ Prefer this over edit when making multiple changes to the same file.
 ]]
 
 local function edit_header(input)
-  local buf = maki.ui.buf()
+  local buf = nigiri.ui.buf()
   buf:line({ { shorten_path(input.path or ""), "path" } })
   return buf
 end
 
 local function split_lines(text)
-  local lines = maki.split(text, "\n")
+  local lines = nigiri.split(text, "\n")
   if lines[#lines] == "" then
     lines[#lines] = nil
   end
@@ -87,7 +87,7 @@ local function resolve_block_nrs(blocks, path)
   local content
   for _, b in ipairs(blocks) do
     if not b.nr and (b.new or "") ~= "" then
-      content = content or maki.fs.read(maki.fs.abspath(path))
+      content = content or nigiri.fs.read(nigiri.fs.abspath(path))
       if not content then
         return
       end
@@ -142,11 +142,11 @@ end
 -- Re-renders the block's lines with syntax colors on the diff backgrounds,
 -- keeping the gutter and prefix the plain render put there.
 local function apply_highlights(view, fmt, jobs, ext)
-  maki.async.run(function()
+  nigiri.async.run(function()
     for _, job in ipairs(jobs) do
-      local side = maki.ui.theme_style(job.side.style)
+      local side = nigiri.ui.theme_style(job.side.style)
       local bg = side and side.bg
-      local highlighted = bg and maki.ui.highlight(job.text, ext)
+      local highlighted = bg and nigiri.ui.highlight(job.text, ext)
       for i, hl_line in ipairs(highlighted or {}) do
         local idx = job.first + i - 1
         if not view.all_lines[idx] then
@@ -173,7 +173,7 @@ end
 -- on removed lines, blank gutter + `+` on added lines, and no truncation
 -- ever, a diff is exactly the change and hiding part of it lies.
 local function diff_view(blocks, path)
-  local buf = maki.ui.buf()
+  local buf = nigiri.ui.buf()
   local view = ToolView.new(buf, { max_lines = math.huge, keep = "head" })
   resolve_block_nrs(blocks, path)
   local w = gutter_width(blocks)
@@ -208,9 +208,9 @@ local function diff_restore(blocks_from)
 end
 
 local function apply_edit(path, transform)
-  path = maki.fs.abspath(path)
+  path = nigiri.fs.abspath(path)
 
-  local before, read_err = maki.fs.read(path)
+  local before, read_err = nigiri.fs.read(path)
   if read_err then
     return nil, "read error: " .. tostring(read_err)
   end
@@ -220,7 +220,7 @@ local function apply_edit(path, transform)
     return nil, transform_err
   end
 
-  local _, write_err = maki.fs.write(path, after)
+  local _, write_err = nigiri.fs.write(path, after)
   if write_err then
     return nil, "write error: " .. tostring(write_err)
   end
@@ -245,7 +245,7 @@ local function diff_result(edit_result, summary, blocks)
   }
 end
 
-local opts = maki.api.register_options({
+local opts = nigiri.api.register_options({
   multiedit = { default = true, desc = "Provide the `multiedit` tool." },
   edit_lines = { default = true, desc = "Provide the `edit_lines` tool." },
   insert_lines = { default = false, desc = "Provide the opt-in `insert_lines` tool." },
@@ -253,14 +253,14 @@ local opts = maki.api.register_options({
 
 local function register_tool_if(enabled, tool)
   if enabled then
-    maki.api.register_tool(tool)
+    nigiri.api.register_tool(tool)
   end
 end
 
 local SEVERAL_EDITS_HINT = opts.multiedit and "Use multiedit for several edits."
   or "edit takes one old_string/new_string pair. Call it once per edit."
 
-maki.api.register_tool({
+nigiri.api.register_tool({
   name = "edit",
   kind = "edit",
   mutable_path = "path",

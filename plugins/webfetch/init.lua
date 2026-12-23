@@ -29,11 +29,11 @@ local ACCEPT_HEADERS = {
   markdown = "text/markdown,text/html;q=0.9,application/xhtml+xml;q=0.9,application/xml;q=0.8,*/*;q=0.5",
 }
 
-local truncate = require("maki.truncate")
-local ToolView = require("maki.tool_view")
-local output_limits = require("maki.output_limits")
+local truncate = require("nigiri.truncate")
+local ToolView = require("nigiri.tool_view")
+local output_limits = require("nigiri.output_limits")
 
-local opts = maki.api.register_options(output_limits.extend({
+local opts = nigiri.api.register_options(output_limits.extend({
   max_response_bytes = {
     default = 5 * 1024 * 1024,
     min = 1024,
@@ -154,18 +154,18 @@ local function save_page(ctx, text: string, max_lines: number?, max_bytes: numbe
   if not session then
     return nil, NO_SESSION_ERR
   end
-  local dir, dir_err = maki.session.data_dir({ session = session })
+  local dir, dir_err = nigiri.session.data_dir({ session = session })
   if not dir then
     return nil, dir_err
   end
-  local made, mkdir_err = maki.fs.mkdir(dir, { parents = true })
+  local made, mkdir_err = nigiri.fs.mkdir(dir, { parents = true })
   if not made then
     return nil, mkdir_err
   end
-  local path = maki.fs.joinpath(dir, page_name(ctx))
+  local path = nigiri.fs.joinpath(dir, page_name(ctx))
   local lines, headings = lay_out(text)
   local page = table.concat(lines, "\n")
-  local written, write_err = maki.fs.write(path, page)
+  local written, write_err = nigiri.fs.write(path, page)
   if not written then
     return nil, write_err
   end
@@ -175,7 +175,7 @@ local function save_page(ctx, text: string, max_lines: number?, max_bytes: numbe
   return SAVED_PREVIEW:format(path, #page, #lines, truncate(page, PREVIEW_LINES, PREVIEW_BYTES))
 end
 
-maki.api.register_tool({
+nigiri.api.register_tool({
   name = "webfetch",
   kind = "fetch",
   description = [[Fetch a URL and return its contents.
@@ -222,7 +222,7 @@ maki.api.register_tool({
 
     local max_lines, max_bytes = output_limits.resolve(opts, ctx)
 
-    local resp, err = maki.net.request(url, {
+    local resp, err = nigiri.net.request(url, {
       timeout = input.timeout or 30,
       max_bytes = opts.max_response_bytes,
       headers = {
@@ -252,15 +252,15 @@ maki.api.register_tool({
     end
 
     -- Decode before truncating, so the cut counts final bytes and not legacy ones that triple.
-    local body = maki.text.to_utf8(raw)
+    local body = nigiri.text.to_utf8(raw)
     local is_html = ct:find("text/html") ~= nil
 
     if fmt == "markdown" and is_html then
       local converted =
-        maki.text.html_to_markdown(body, { skip_tags = MARKDOWN_SKIP_TAGS, root_tags = CONTENT_ROOT_TAGS })
+        nigiri.text.html_to_markdown(body, { skip_tags = MARKDOWN_SKIP_TAGS, root_tags = CONTENT_ROOT_TAGS })
       body = converted or body
     elseif fmt == "text" and is_html then
-      local stripped = maki.text.html_to_text(body, { skip_tags = SKIP_TAGS, root_tags = CONTENT_ROOT_TAGS })
+      local stripped = nigiri.text.html_to_text(body, { skip_tags = SKIP_TAGS, root_tags = CONTENT_ROOT_TAGS })
       body = stripped or body
     end
 
@@ -270,7 +270,7 @@ maki.api.register_tool({
       local save_err
       llm_output, save_err = save_page(ctx, body, max_lines, inline_bytes)
       if not llm_output then
-        maki.log.warn("webfetch: page not saved, cutting it instead: " .. tostring(save_err))
+        nigiri.log.warn("webfetch: page not saved, cutting it instead: " .. tostring(save_err))
       end
     end
     llm_output = llm_output or truncate(body, max_lines, max_bytes)

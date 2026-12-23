@@ -1,6 +1,6 @@
-//! The executables maki used to run from the config `providers/` directory.
+//! The executables nigiri used to run from the config `providers/` directory.
 //! Nothing runs them anymore. This module finds the ones no Lua plugin has
-//! replaced yet, so startup can say so and `maki migrate providers` can hand
+//! replaced yet, so startup can say so and `nigiri migrate providers` can hand
 //! the user a prompt that ports them.
 
 use std::fmt::Write;
@@ -10,32 +10,32 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use maki_providers::plugin;
-use maki_providers::spec::ProviderRegistry;
-use maki_storage::paths::{self, tilde};
-use maki_storage::{StateDir, model, version};
+use nigiri_providers::plugin;
+use nigiri_providers::spec::ProviderRegistry;
+use nigiri_storage::paths::{self, tilde};
+use nigiri_storage::{StateDir, model, version};
 
 use crate::update;
 
 const PROVIDERS_DIR: &str = "providers";
 const INIT_FILE: &str = "init.lua";
-pub const MIGRATE_COMMAND: &str = "maki migrate providers";
+pub const MIGRATE_COMMAND: &str = "nigiri migrate providers";
 const PROMPT_TEMPLATE: &str = include_str!("prompts/provider_scripts.md");
 const SCRIPTS_SLOT: &str = "{scripts}";
 const PROVIDERS_DIR_SLOT: &str = "{providers_dir}";
 const CONFIG_DIR_SLOT: &str = "{config_dir}";
 const LOGS_DIR_SLOT: &str = "{logs_dir}";
-const OLD_MAKI_SLOT: &str = "{old_maki}";
+const OLD_NIGIRI_SLOT: &str = "{old_nigiri}";
 const EXPECTED_MODELS_SLOT: &str = "{expected_models}";
 const PATH_SLOT: &str = "{path}";
-const OLD_MAKI_STEP: &str = "- My previous maki, which still runs these scripts, is at `{path}`.\n  Before you write any file, run `{path} models` and keep the lines for these slugs: the plugins must list the same models.\n";
-const OLD_MAKI_MODELS: &str = "the same models `{path} models` listed for it";
+const OLD_NIGIRI_STEP: &str = "- My previous nigiri, which still runs these scripts, is at `{path}`.\n  Before you write any file, run `{path} models` and keep the lines for these slugs: the plugins must list the same models.\n";
+const OLD_NIGIRI_MODELS: &str = "the same models `{path} models` listed for it";
 const SCRIPT_MODELS: &str =
     "the models the script's `models` printed, or its base's catalog when it has no `models`";
 const USED_MODELS: &str =
     ", including every model I used with it (listed next to the script above)";
 const VERSION_FLAG: &str = "--version";
-const VERSION_PREFIX: &str = "maki ";
+const VERSION_PREFIX: &str = "nigiri ";
 /// Every release before this one still ships the script loader.
 const FIRST_RELEASE_WITHOUT_SCRIPTS: &str = "0.5.8";
 #[cfg(unix)]
@@ -48,17 +48,17 @@ pub struct Script {
     pub path: PathBuf,
 }
 
-/// What the agent checks a port against, since the running maki can no longer
+/// What the agent checks a port against, since the running nigiri can no longer
 /// show what a script used to serve.
 pub struct Reference {
-    pub old_maki: Option<PathBuf>,
+    pub old_nigiri: Option<PathBuf>,
     pub saved_models: Vec<String>,
 }
 
 impl Reference {
     pub fn find() -> Self {
         Self {
-            old_maki: old_maki(),
+            old_nigiri: old_nigiri(),
             saved_models: saved_models(),
         }
     }
@@ -71,9 +71,9 @@ impl Reference {
     }
 }
 
-/// The binary `maki update` replaced, when it is old enough to still run the
+/// The binary `nigiri update` replaced, when it is old enough to still run the
 /// scripts, and so can run the porting agent and show what the scripts served.
-fn old_maki() -> Option<PathBuf> {
+fn old_nigiri() -> Option<PathBuf> {
     let path = update::backup_path().ok()?;
     let output = Command::new(&path)
         .arg(VERSION_FLAG)
@@ -110,7 +110,7 @@ pub fn providers_dir() -> Option<PathBuf> {
     paths::find_config_path(PROVIDERS_DIR)
 }
 
-/// Every file the script loader would have run, sorted by slug. A slug maki
+/// Every file the script loader would have run, sorted by slug. A slug nigiri
 /// ships or a non-executable file never loaded, so neither is listed.
 pub fn scripts_in(dir: &Path) -> Vec<Script> {
     let Ok(entries) = fs::read_dir(dir) else {
@@ -141,7 +141,7 @@ pub fn unported(dir: &Path) -> Vec<Script> {
 pub fn startup_warning() -> Option<String> {
     let dir = providers_dir()?;
     let scripts = unported(&dir);
-    (!scripts.is_empty()).then(|| maki_lua::sanitize_message(&warning(&dir, &scripts)))
+    (!scripts.is_empty()).then(|| nigiri_lua::sanitize_message(&warning(&dir, &scripts)))
 }
 
 /// Why `slug` is unknown, when an unported script is what used to serve it.
@@ -152,7 +152,7 @@ pub fn unknown_provider_hint(slug: &str) -> Option<String> {
         .any(|script| script.slug == slug)
         .then(|| {
             format!(
-                "`{slug}` is a provider script in {}, which maki no longer runs. Run `{MIGRATE_COMMAND}` for a prompt that ports it to a Lua plugin",
+                "`{slug}` is a provider script in {}, which nigiri no longer runs. Run `{MIGRATE_COMMAND}` for a prompt that ports it to a Lua plugin",
                 tilde(&dir)
             )
         })
@@ -164,13 +164,13 @@ pub fn prompt(providers_dir: &Path, scripts: &[Script], reference: &Reference) -
         .map(|script| script_line(script, reference))
         .collect::<Vec<_>>()
         .join("\n");
-    let old_maki = reference
-        .old_maki
+    let old_nigiri = reference
+        .old_nigiri
         .as_ref()
         .map(|path| path.display().to_string());
-    let mut expected_models = old_maki.as_ref().map_or_else(
+    let mut expected_models = old_nigiri.as_ref().map_or_else(
         || SCRIPT_MODELS.to_owned(),
-        |path| OLD_MAKI_MODELS.replace(PATH_SLOT, path),
+        |path| OLD_NIGIRI_MODELS.replace(PATH_SLOT, path),
     );
     if scripts
         .iter()
@@ -179,7 +179,7 @@ pub fn prompt(providers_dir: &Path, scripts: &[Script], reference: &Reference) -
         expected_models.push_str(USED_MODELS);
     }
     let logs_dir = paths::logs_dir().map_or_else(
-        |_| "maki's log directory".to_owned(),
+        |_| "nigiri's log directory".to_owned(),
         |dir| dir.display().to_string(),
     );
     PROMPT_TEMPLATE
@@ -190,8 +190,10 @@ pub fn prompt(providers_dir: &Path, scripts: &[Script], reference: &Reference) -
         )
         .replace(LOGS_DIR_SLOT, &logs_dir)
         .replace(
-            OLD_MAKI_SLOT,
-            &old_maki.map_or_else(String::new, |path| OLD_MAKI_STEP.replace(PATH_SLOT, &path)),
+            OLD_NIGIRI_SLOT,
+            &old_nigiri.map_or_else(String::new, |path| {
+                OLD_NIGIRI_STEP.replace(PATH_SLOT, &path)
+            }),
         )
         .replace(EXPECTED_MODELS_SLOT, &expected_models)
         .replace(SCRIPTS_SLOT, &list)
@@ -220,7 +222,7 @@ fn warning(dir: &Path, scripts: &[Script]) -> String {
         _ => ("are", "them to Lua plugins"),
     };
     format!(
-        "maki no longer runs provider scripts, so {slugs} in {} {verb} not loaded. Run `{MIGRATE_COMMAND}` for a prompt that ports {object}",
+        "nigiri no longer runs provider scripts, so {slugs} in {} {verb} not loaded. Run `{MIGRATE_COMMAND}` for a prompt that ports {object}",
         tilde(dir)
     )
 }
@@ -269,7 +271,7 @@ mod tests {
     const SCRIPT_BODY: &str = "#!/bin/sh\n";
     const PORTABLE: &str = "acme";
     const SECOND: &str = "zeta-proxy";
-    const OLD_MAKI: &str = "/state/maki/maki_backup";
+    const OLD_NIGIRI: &str = "/state/nigiri/nigiri_backup";
 
     fn script(slug: &str) -> Script {
         Script {
@@ -348,12 +350,12 @@ mod tests {
         }
     }
 
-    #[test_case(None ; "without_old_maki")]
-    #[test_case(Some(OLD_MAKI) ; "with_old_maki")]
-    fn prompt_fills_every_slot(old_maki: Option<&str>) {
+    #[test_case(None ; "without_old_nigiri")]
+    #[test_case(Some(OLD_NIGIRI) ; "with_old_nigiri")]
+    fn prompt_fills_every_slot(old_nigiri: Option<&str>) {
         let scripts = [script(PORTABLE), script(SECOND)];
         let reference = Reference {
-            old_maki: old_maki.map(PathBuf::from),
+            old_nigiri: old_nigiri.map(PathBuf::from),
             saved_models: Vec::new(),
         };
         let text = prompt(Path::new("/cfg/providers"), &scripts, &reference);
@@ -363,7 +365,7 @@ mod tests {
             PROVIDERS_DIR_SLOT,
             CONFIG_DIR_SLOT,
             LOGS_DIR_SLOT,
-            OLD_MAKI_SLOT,
+            OLD_NIGIRI_SLOT,
             EXPECTED_MODELS_SLOT,
             PATH_SLOT,
         ] {
@@ -373,9 +375,9 @@ mod tests {
             let line = format!("- `{}`: {}\n", script.slug, script.path.display());
             assert!(text.contains(&line), "{line:?} missing");
         }
-        let old_models = format!("`{OLD_MAKI} models`");
-        assert_eq!(text.contains(&old_models), old_maki.is_some());
-        assert_eq!(text.contains(SCRIPT_MODELS), old_maki.is_none());
+        let old_models = format!("`{OLD_NIGIRI} models`");
+        assert_eq!(text.contains(&old_models), old_nigiri.is_some());
+        assert_eq!(text.contains(SCRIPT_MODELS), old_nigiri.is_none());
         assert!(!text.contains(USED_MODELS));
     }
 
@@ -383,7 +385,7 @@ mod tests {
     fn prompt_lists_saved_models_under_their_own_script() {
         let scripts = [script(PORTABLE), script(SECOND)];
         let reference = Reference {
-            old_maki: None,
+            old_nigiri: None,
             saved_models: ["acme/big", "acme-two/other", "anthropic/opus", "acme/small"]
                 .map(String::from)
                 .to_vec(),
@@ -399,11 +401,11 @@ mod tests {
         assert!(text.contains(USED_MODELS));
     }
 
-    #[test_case("maki 0.5.7\n", true ; "last_release_with_scripts")]
-    #[test_case("maki 0.2.0", true ; "old_release")]
-    #[test_case("maki 0.5.8", false ; "first_release_without_scripts")]
-    #[test_case("maki 1.0.0", false ; "newer_release")]
-    #[test_case("maki garbage", false ; "unparsable_version")]
+    #[test_case("nigiri 0.5.7\n", true ; "last_release_with_scripts")]
+    #[test_case("nigiri 0.2.0", true ; "old_release")]
+    #[test_case("nigiri 0.5.8", false ; "first_release_without_scripts")]
+    #[test_case("nigiri 1.0.0", false ; "newer_release")]
+    #[test_case("nigiri garbage", false ; "unparsable_version")]
     #[test_case("", false ; "no_output")]
     fn runs_scripts_only_before_the_removal(output: &str, expected: bool) {
         assert_eq!(runs_scripts(output), expected);

@@ -2,8 +2,8 @@
 -- picker.lua registers the command and the keymap when this file is loaded, so
 -- the two cannot be enabled apart and left pointing at each other's absence.
 
-local ToolView = require("maki.tool_view")
-local output_limits = require("maki.output_limits")
+local ToolView = require("nigiri.tool_view")
+local output_limits = require("nigiri.output_limits")
 require("jobs")
 require("picker")
 require("stop")
@@ -102,7 +102,7 @@ local function failure_body(output, ctx, frame)
   while #lines > 0 and not lines[#lines]:find("%S") do
     lines[#lines] = nil
   end
-  local buf = maki.ui.buf()
+  local buf = nigiri.ui.buf()
   local view = ToolView.new(buf, {
     max_lines = output_lines(ctx),
     keep = "tail",
@@ -126,14 +126,14 @@ end
 -- data dir, and a resume reads only from there, whichever process it runs in.
 -- The model picks the id of a resume, so an id must not reach outside the dir.
 local function saved_paths(sid, id: string)
-  local dir = sid and maki.session.data_dir({ session = sid })
+  local dir = sid and nigiri.session.data_dir({ session = sid })
   if not dir then
     return nil
   end
   local name = id:gsub(UNSAFE_ID_CHARS, "_")
   return {
-    transcript = maki.fs.joinpath(dir, SAVED_TRANSCRIPT:format(name)),
-    task = maki.fs.joinpath(dir, SAVED_TASK:format(name)),
+    transcript = nigiri.fs.joinpath(dir, SAVED_TRANSCRIPT:format(name)),
+    task = nigiri.fs.joinpath(dir, SAVED_TASK:format(name)),
   }
 end
 
@@ -154,20 +154,20 @@ end
 
 -- No mkdir: it would bring back the dir of a chat deleted while its task runs.
 local function write_record(saved, record)
-  local text, err = maki.json.encode(record)
+  local text, err = nigiri.json.encode(record)
   if text then
-    _, err = maki.fs.atomic_write(saved.task, text)
+    _, err = nigiri.fs.atomic_write(saved.task, text)
   end
   if err then
-    maki.log.warn("task: could not save " .. saved.task .. ": " .. err)
+    nigiri.log.warn("task: could not save " .. saved.task .. ": " .. err)
   end
   return not err
 end
 
 local function remove(path)
-  local _, err = maki.fs.rm(path, { force = true })
+  local _, err = nigiri.fs.rm(path, { force = true })
   if err then
-    maki.log.warn("task: could not remove " .. path .. ": " .. err)
+    nigiri.log.warn("task: could not remove " .. path .. ": " .. err)
   end
 end
 
@@ -186,15 +186,15 @@ local function drop_expired(saved)
     return
   end
   expiry_due = false
-  maki.async.spawn(function()
-    local all_chats = maki.fs.dirname(maki.fs.dirname(maki.fs.dirname(saved.task)))
-    local paths, err = maki.fs.glob(EVERY_SAVED, { path = all_chats, gitignore = false })
+  nigiri.async.spawn(function()
+    local all_chats = nigiri.fs.dirname(nigiri.fs.dirname(nigiri.fs.dirname(saved.task)))
+    local paths, err = nigiri.fs.glob(EVERY_SAVED, { path = all_chats, gitignore = false })
     if err then
-      maki.log.warn("task: could not look for old checkpoints: " .. err)
+      nigiri.log.warn("task: could not look for old checkpoints: " .. err)
       return
     end
     for _, path in ipairs(paths) do
-      local meta = maki.fs.metadata(path)
+      local meta = nigiri.fs.metadata(path)
       if meta and meta.mtime and meta.mtime < os.time() - Runner.keep_days * SECONDS_PER_DAY then
         remove(path)
       end
@@ -203,9 +203,9 @@ local function drop_expired(saved)
 end
 
 local function load_saved(saved)
-  local text = maki.fs.read(saved.task)
-  local record = text and maki.json.decode(text)
-  local checkpoint = record and maki.agent.load_checkpoint(saved.transcript)
+  local text = nigiri.fs.read(saved.task)
+  local record = text and nigiri.json.decode(text)
+  local checkpoint = record and nigiri.agent.load_checkpoint(saved.transcript)
   if not checkpoint then
     return nil
   end
@@ -243,7 +243,7 @@ local function run_task(input, ctx, token)
 
   -- Scratch, so the host never picks this empty card as the row's body when it
   -- looks for one on its own.
-  local card = maki.ui.buf({ scratch = true })
+  local card = nigiri.ui.buf({ scratch = true })
 
   -- Opened before the slot wait, so a moved task waiting for a slot can
   -- already take messages: they ride with its first prompt.
@@ -254,7 +254,7 @@ local function run_task(input, ctx, token)
       prepared.capture.value = previous.record.value
     end
   end
-  local sess, sess_err = maki.agent.session(ctx, prepared.options)
+  local sess, sess_err = nigiri.agent.session(ctx, prepared.options)
   if sess_err then
     return { llm_output = prepared.error_context .. sess_err, is_error = true }
   end
@@ -271,7 +271,7 @@ local function run_task(input, ctx, token)
     forget_saved(saved)
     local _, save_err = sess:save_to(saved.transcript)
     if save_err then
-      maki.log.warn("task: could not save " .. saved.transcript .. ": " .. save_err)
+      nigiri.log.warn("task: could not save " .. saved.transcript .. ": " .. save_err)
     end
     -- Last, so a full disk or a kill still leaves one copy to resume.
     if write_record(saved, record) and not save_err and previous then
@@ -331,7 +331,7 @@ local function run_task(input, ctx, token)
     local resumable = ok
       and out.is_error
       and not ToolView.is_stopped(out.llm_output)
-      and maki.fs.metadata(saved.transcript)
+      and nigiri.fs.metadata(saved.transcript)
     record.value = prepared.capture and prepared.capture.value
     if not resumable then
       forget_saved(saved)
@@ -381,7 +381,7 @@ local function restore(_input, output, is_error, ctx)
     -- host would print the whole reply again below it. With no body, the
     -- host prints it just once. A split, because an unanchored match for the
     -- last line is quadratic in its length and can stall the shared VM.
-    local lines = maki.split(output, "\n")
+    local lines = nigiri.split(output, "\n")
     for i = #lines, 1, -1 do
       if lines[i]:find("%S") then
         if ToolView.is_resume_hint(lines[i]) then
@@ -395,7 +395,7 @@ local function restore(_input, output, is_error, ctx)
   return result_body(output, ctx)
 end
 
-maki.api.register_tool({
+nigiri.api.register_tool({
   name = "task",
   description = description,
   kind = "execute",

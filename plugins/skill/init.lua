@@ -2,8 +2,8 @@ local SKILL_FILE = "SKILL.md"
 local NOT_FOUND = "skill not found: "
 local REFERENCE_FILE = "lua-api.md"
 local REFERENCE_UNAVAILABLE = "(unavailable; full reference inlined below)"
-local shorten_path = require("maki.shorten_path")
-local ToolView = require("maki.tool_view")
+local shorten_path = require("nigiri.shorten_path")
+local ToolView = require("nigiri.tool_view")
 local helpers = require("skill_helpers")
 local parse_frontmatter = helpers.parse_frontmatter
 local skill_fields = helpers.skill_fields
@@ -12,7 +12,7 @@ local format_output = helpers.format_output
 local parse_output = helpers.parse_output
 
 local PROJECT_SKILL_DIRS = {
-  ".maki/skills",
+  ".nigiri/skills",
   ".claude/skills",
   ".opencode/skills",
   ".agents/skills",
@@ -24,14 +24,14 @@ local GLOBAL_SKILL_DIRS = {
 }
 
 local function scan_skill_dir(dir, skills)
-  local entries = maki.fs.dir(dir)
+  local entries = nigiri.fs.dir(dir)
   if not entries then
     return
   end
   for _, entry in ipairs(entries) do
     if entry[2] == "directory" then
-      local skill_path = maki.fs.joinpath(dir, entry[1], SKILL_FILE)
-      local content = maki.fs.read(skill_path)
+      local skill_path = nigiri.fs.joinpath(dir, entry[1], SKILL_FILE)
+      local content = nigiri.fs.read(skill_path)
       if content then
         local fm, body = parse_frontmatter(content)
         if body and #body > 0 then
@@ -49,50 +49,50 @@ local function scan_skill_dir(dir, skills)
 end
 
 local function find_project_ancestors()
-  local cwd = maki.uv.cwd()
+  local cwd = nigiri.uv.cwd()
   if not cwd then
     return {}
   end
   local dirs = { cwd }
-  if maki.fs.metadata(maki.fs.joinpath(cwd, ".git")) then
+  if nigiri.fs.metadata(nigiri.fs.joinpath(cwd, ".git")) then
     return dirs
   end
-  for _, parent in ipairs(maki.fs.parents(cwd)) do
+  for _, parent in ipairs(nigiri.fs.parents(cwd)) do
     dirs[#dirs + 1] = parent
-    if maki.fs.metadata(maki.fs.joinpath(parent, ".git")) then
+    if nigiri.fs.metadata(nigiri.fs.joinpath(parent, ".git")) then
       break
     end
   end
   return dirs
 end
 
-local opts = maki.api.register_options({
-  plugin_dev = { default = true, desc = "Offer the builtin maki-plugin-dev skill for writing maki plugins." },
+local opts = nigiri.api.register_options({
+  plugin_dev = { default = true, desc = "Offer the builtin nigiri-plugin-dev skill for writing nigiri plugins." },
 })
 
 local ok, builtin, reference = pcall(function()
   return require("plugin_dev"), require("plugin_dev_reference")
 end)
 if not ok then
-  maki.log.warn("builtin plugin_dev skill unavailable: " .. tostring(builtin))
+  nigiri.log.warn("builtin plugin_dev skill unavailable: " .. tostring(builtin))
   builtin = nil
 end
 
 local function resolve_builtin_content()
-  local state = maki.env.state_dir()
+  local state = nigiri.env.state_dir()
   if state then
-    local dir = maki.fs.joinpath(state, "docs")
-    local path = maki.fs.joinpath(dir, REFERENCE_FILE)
-    local _, err = maki.fs.mkdir(dir, { parents = true })
+    local dir = nigiri.fs.joinpath(state, "docs")
+    local path = nigiri.fs.joinpath(dir, REFERENCE_FILE)
+    local _, err = nigiri.fs.mkdir(dir, { parents = true })
     if not err then
-      _, err = maki.fs.write(path, reference.content)
+      _, err = nigiri.fs.write(path, reference.content)
     end
     if not err then
       return (builtin.content:gsub(builtin.reference_placeholder, function()
         return path
       end))
     end
-    maki.log.warn("failed to write lua api reference to " .. path .. ": " .. tostring(err))
+    nigiri.log.warn("failed to write lua api reference to " .. path .. ": " .. tostring(err))
   end
   local content = builtin.content:gsub(builtin.reference_placeholder, REFERENCE_UNAVAILABLE)
   return content .. "\n---\n\n" .. reference.content
@@ -111,21 +111,21 @@ local function discover_skills()
     }
   end
 
-  local config = maki.env.config_dir()
+  local config = nigiri.env.config_dir()
   if config then
-    scan_skill_dir(maki.fs.joinpath(config, "skills"), skills)
+    scan_skill_dir(nigiri.fs.joinpath(config, "skills"), skills)
   end
 
-  local home = maki.uv.os_homedir()
+  local home = nigiri.uv.os_homedir()
   if home then
     for _, rel in ipairs(GLOBAL_SKILL_DIRS) do
-      scan_skill_dir(maki.fs.joinpath(home, rel), skills)
+      scan_skill_dir(nigiri.fs.joinpath(home, rel), skills)
     end
   end
 
   for _, ancestor in ipairs(find_project_ancestors()) do
     for _, rel in ipairs(PROJECT_SKILL_DIRS) do
-      scan_skill_dir(maki.fs.joinpath(ancestor, rel), skills)
+      scan_skill_dir(nigiri.fs.joinpath(ancestor, rel), skills)
     end
   end
 
@@ -145,7 +145,7 @@ local function skill_view(output, ctx)
     return nil
   end
 
-  local buf = maki.ui.buf()
+  local buf = nigiri.ui.buf()
   local view = ToolView.new(buf, view_opts(ctx))
   buf:on("click", function()
     view:toggle()
@@ -153,7 +153,7 @@ local function skill_view(output, ctx)
   view:set_highlight(content, location:match("%.([^%.]+)$") or "md")
   view:finish()
 
-  local header = maki.ui.buf()
+  local header = nigiri.ui.buf()
   header:line({ { shorten_path(location), "path" } })
   return { body = buf, header = header }
 end
@@ -162,7 +162,7 @@ local boot_skills = discover_skills()
 local description = "Load a skill that provides instructions and workflows for specific tasks."
   .. build_skill_list(boot_skills)
 
-maki.api.register_tool({
+nigiri.api.register_tool({
   name = "skill",
   kind = "read",
   description = description,

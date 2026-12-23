@@ -7,7 +7,7 @@ group = "Concepts"
 
 # Token Economy
 
-Maki's whole design falls out of one fact about agent loops: the conversation is re-sent to the model on every turn.
+Nigiri's whole design falls out of one fact about agent loops: the conversation is re-sent to the model on every turn.
 
 ```
 turn 1   [system + prompt]                      ─► model ─► tool call
@@ -17,7 +17,7 @@ turn 3   [system + prompt + result 1 + 2]       ─► model ─► ...
 
 A tool result does not cost its tokens once. It costs them again on every turn until the session ends or history is compacted. `cat` a 2000-line file on turn 2 of a 40-turn session and you pay for it 38 more times. Prompt caching softens the price, not the principle: cache reads still cost, and a bloated context also makes models measurably dumber.
 
-So Maki attacks the two multipliers: how much each step adds to context, and how many steps there are.
+So Nigiri attacks the two multipliers: how much each step adds to context, and how many steps there are.
 
 ## Smaller results
 
@@ -40,14 +40,14 @@ task("find auth") ───────►  glob, grep ×6, read ×9, ...
 one line stays              ~20k tokens never seen
 ```
 
-**Deferred MCP tools.** An MCP server with 100 tools would ship 100 definitions in every request. Maki loads a single `tool_search` tool instead; the model searches when it actually needs something and only the matches load. See [MCP](/docs/mcp/#tool-search).
+**Deferred MCP tools.** An MCP server with 100 tools would ship 100 definitions in every request. Nigiri loads a single `tool_search` tool instead; the model searches when it actually needs something and only the matches load. See [MCP](/docs/mcp/#tool-search).
 
 **Capped tool output.** Tool output the model sees is capped (`agent.max_output_bytes`, `agent.max_output_lines`), and long lines from read and grep are clipped. Every built-in tool description tells the model to read only what it needs.
 
 **A nudge back to the file tools.** The bash description tells the model to read and search files with the dedicated tools, and models still drift back to `cat` and `grep`. With `file_tool_note` on, bash adds one line to its reply that names the tool for the job:
 
 ```lua
-maki.setup({
+nigiri.setup({
     plugins = {
         bash = { file_tool_note = true },
     },

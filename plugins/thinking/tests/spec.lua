@@ -1,6 +1,6 @@
 local Picker = require("thinking_picker")
 local Window = require("thinking_window")
-local th = require("maki.test_helpers")
+local th = require("nigiri.test_helpers")
 
 local case = th.case
 local eq = th.eq
@@ -386,7 +386,7 @@ local CLOSE = { type = "close" }
 
 local function run(events, opts)
   opts = opts or {}
-  local saved = { model = maki.model, ui = maki.ui }
+  local saved = { model = nigiri.model, ui = nigiri.ui }
   local sets, flashes, closed = {}, {}, false
   local index = 0
 
@@ -405,7 +405,7 @@ local function run(events, opts)
     end,
   }
 
-  maki.model = {
+  nigiri.model = {
     get = function()
       return model_with(opts.thinking or MEDIUM, opts.options, opts.shown)
     end,
@@ -417,7 +417,7 @@ local function run(events, opts)
       return { thinking = args.thinking, thinking_shown = opts.shown or args.thinking }
     end,
   }
-  maki.ui = {
+  nigiri.ui = {
     buf = function()
       return {
         set_lines = function() end,
@@ -446,7 +446,7 @@ local function run(events, opts)
     entry = Window.set
   end
   local ok, err = pcall(entry, opts.step or opts.direct)
-  maki.model, maki.ui = saved.model, saved.ui
+  nigiri.model, nigiri.ui = saved.model, saved.ui
   return {
     sets = table.concat(sets, ","),
     flashes = table.concat(flashes, ","),

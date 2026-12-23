@@ -1,4 +1,4 @@
-maki.provider.register({
+nigiri.provider.register({
   slug = "synthetic",
   display_name = "Synthetic",
   codec = "openai",

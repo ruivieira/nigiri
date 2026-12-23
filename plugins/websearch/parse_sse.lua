@@ -33,7 +33,7 @@ local function parse_sse_response(body)
   for line in body:gmatch("[^\n]+") do
     local data = line:match("^data: (.+)")
     if data then
-      local parsed, parse_err = maki.json.decode(data, DECODE_OPTS)
+      local parsed, parse_err = nigiri.json.decode(data, DECODE_OPTS)
       if type(parsed) ~= "table" then
         return nil, "SSE JSON parse error: " .. (parse_err or NOT_AN_OBJECT_MSG)
       end

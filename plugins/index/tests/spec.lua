@@ -5,7 +5,7 @@
 -- existing file as a template) and adding a require line below — keep them
 -- alphabetized.
 
-local th = require("maki.test_helpers")
+local th = require("nigiri.test_helpers")
 local case = th.case
 local eq = th.eq
 local mktmpdir = function()
@@ -13,7 +13,7 @@ local mktmpdir = function()
 end
 local rmtree = th.rmtree
 
-local dir_listing = require("maki.dir_listing")
+local dir_listing = require("nigiri.dir_listing")
 
 local function mock_ctx()
   return {
@@ -31,14 +31,14 @@ end
 
 case("dir_listing_sort_and_filter", function()
   local tmpdir = mktmpdir()
-  maki.fs.write(maki.fs.joinpath(tmpdir, "c.txt"), "")
-  maki.fs.write(maki.fs.joinpath(tmpdir, "a.txt"), "")
-  maki.fs.write(maki.fs.joinpath(tmpdir, "AGENTS.md"), "instructions")
-  maki.fs.write(maki.fs.joinpath(tmpdir, "b.txt"), "")
-  maki.fs.write(maki.fs.joinpath(tmpdir, "m.txt"), "")
-  maki.fs.mkdir(maki.fs.joinpath(tmpdir, "zdir"))
-  maki.fs.mkdir(maki.fs.joinpath(tmpdir, "adir"))
-  maki.fs.mkdir(maki.fs.joinpath(tmpdir, "idir"))
+  nigiri.fs.write(nigiri.fs.joinpath(tmpdir, "c.txt"), "")
+  nigiri.fs.write(nigiri.fs.joinpath(tmpdir, "a.txt"), "")
+  nigiri.fs.write(nigiri.fs.joinpath(tmpdir, "AGENTS.md"), "instructions")
+  nigiri.fs.write(nigiri.fs.joinpath(tmpdir, "b.txt"), "")
+  nigiri.fs.write(nigiri.fs.joinpath(tmpdir, "m.txt"), "")
+  nigiri.fs.mkdir(nigiri.fs.joinpath(tmpdir, "zdir"))
+  nigiri.fs.mkdir(nigiri.fs.joinpath(tmpdir, "adir"))
+  nigiri.fs.mkdir(nigiri.fs.joinpath(tmpdir, "idir"))
 
   local listing, err = dir_listing.list(tmpdir, mock_ctx())
   assert(err == nil, "dir listing should succeed: " .. tostring(err))
