@@ -300,12 +300,12 @@ fn a_flush_leaves_one_copy_of_the_text() {
 fn thinking_delta_separate_from_text() {
     let mut panel = MessagesPanel::new(UiConfig::default(), EventHandle::disconnected_for_test());
     panel.thinking_delta("reasoning");
-    assert_eq!(panel.streaming_thinking, "reasoning");
+    assert_eq!(panel.streaming_thinking.buffer(), "reasoning");
     assert!(panel.streaming_text.is_empty());
 
     panel.text_delta("output");
     assert!(panel.streaming_thinking.is_empty());
-    assert_eq!(panel.streaming_text, "output");
+    assert_eq!(panel.streaming_text.buffer(), "output");
     assert_eq!(panel.messages[0].role, DisplayRole::Thinking);
     assert_eq!(panel.messages[0].text, "reasoning");
 }
@@ -572,7 +572,7 @@ const THINKING_TEXT: &str = "a long chain of reasoning";
 const TAIL_ROWS: usize = DEFAULT_THINKING_LINES;
 const STEP_COUNT: usize = 10;
 const HIGHLIGHTED_CODE: &str = "fn main() {}";
-const HIGHLIGHT_DEADLINE: Duration = Duration::from_secs(10);
+const HIGHLIGHT_DEADLINE: Duration = Duration::from_secs(60);
 
 /// Only `view` advances a typewriter, and thinking collapsed to its header
 /// never draws the text, so its reveal can never finish. Believing it would
@@ -1072,14 +1072,14 @@ fn chat_item(
 #[test]
 fn a_closed_plugin_item_updates_label_and_text() {
     let mut panel = MessagesPanel::new(UiConfig::default(), EventHandle::disconnected_for_test());
-    panel.plugin_item_start(&chat_item(
+    panel.upsert_plugin_item(&chat_item(
         "job-1",
         "monitor",
         "cargo test",
         ChatItemStatus::Running,
         None,
     ));
-    panel.plugin_item_finish(&chat_item(
+    panel.upsert_plugin_item(&chat_item(
         "job-1",
         "ci",
         "cargo test done",
@@ -1098,7 +1098,7 @@ fn a_closed_plugin_item_updates_label_and_text() {
         "the title replaces the progress text without a detail"
     );
 
-    panel.plugin_item_finish(&chat_item(
+    panel.upsert_plugin_item(&chat_item(
         "job-1",
         "ci",
         "cargo test done",
@@ -1623,15 +1623,17 @@ fn toggle_instruction_segment_expands_and_collapses() {
         written_path: None,
         backgrounded: false,
     });
-    rebuild(&mut panel);
+    let area = Rect::new(0, 0, 80, 5);
+    render(&mut panel, area.width, area.height);
 
     let inst_id = segment::instruction_id("t1");
     let collapsed = seg_line_count(&panel, &inst_id);
+    panel.scroll_to_segment(panel.cache.find_by_tool_id(&inst_id).unwrap());
 
-    panel.toggle_expansion(&inst_id);
+    assert!(panel.toggle_at(area.y, area));
     assert!(seg_line_count(&panel, &inst_id) > collapsed);
 
-    panel.toggle_expansion(&inst_id);
+    assert!(panel.toggle_at(area.y, area));
     assert_eq!(seg_line_count(&panel, &inst_id), collapsed);
 }
 

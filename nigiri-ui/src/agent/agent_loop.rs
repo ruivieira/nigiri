@@ -1,4 +1,3 @@
-use crate::agent::UnboundedSender;
 use std::sync::Arc;
 
 use nigiri_agent::agent::{self, AgentHooks};
@@ -10,39 +9,20 @@ use nigiri_agent::template;
 use nigiri_agent::template::Vars;
 use nigiri_agent::tools::{BackgroundFor, RequestTools, ToolAudience, ToolRegistry};
 use nigiri_agent::{
-    Agent, AgentConfig, AgentEvent, AgentInput, AgentParams, AgentRunParams, AgentSeed, CancelMap,
-    CancelToken, DoneReason, Envelope, EventSender, History, HostPrompt, Instructions, McpCommand,
+    Agent, AgentEvent, AgentInput, AgentParams, AgentRunParams, AgentSeed, CancelMap, CancelToken,
+    DoneReason, Envelope, EventSender, History, HostPrompt, Instructions, McpCommand,
     RunContextBuilder, RunLedger, RunTotals, SessionMailbox, SharedMessages,
 };
 use nigiri_lua::EventHandle;
-use nigiri_providers::{AgentError, ContextGauge, Model};
+use nigiri_providers::{AgentError, ContextGauge};
 use nigiri_storage::blocking;
 use nigiri_storage::usage::UsageLog;
 use tokio::sync::Mutex;
-use tokio::sync::mpsc::{Receiver, UnboundedReceiver};
+use tokio::sync::mpsc::{Receiver, UnboundedReceiver, UnboundedSender};
 use tracing::error;
 
 use super::run_cancels::RunCancels;
 use super::shared_queue::{self, Compaction, QueueReceiver, QueueRun};
-
-async fn base_tools(
-    vars: &Vars,
-    model: &Model,
-    config: &AgentConfig,
-    has_mcp: bool,
-    workflow: bool,
-) -> RequestTools {
-    RequestTools::build(
-        ToolRegistry::global(),
-        vars,
-        model,
-        config,
-        &[],
-        workflow,
-        has_mcp,
-    )
-    .await
-}
 
 /// The loop's side of everything it shares with its `AgentHandles`.
 pub(super) struct LoopEnds {
@@ -243,7 +223,16 @@ impl AgentLoop {
             let (spec, model) = (Arc::clone(&spec), model.clone());
             Box::pin(async move {
                 let (vars, instructions, slots, config, host_prompt) = &*spec;
-                let tools = base_tools(vars, &model, config, has_mcp, workflow).await;
+                let tools = RequestTools::build(
+                    ToolRegistry::global(),
+                    vars,
+                    &model,
+                    config,
+                    &[],
+                    workflow,
+                    has_mcp,
+                )
+                .await;
                 host_prompt.context(vars, instructions, slots, &model, tools)
             })
         });
