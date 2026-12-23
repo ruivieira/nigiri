@@ -8,11 +8,11 @@ local providers = require("providers")
 local searxng = require("searxng")
 local kagi = require("kagi")
 local NOT_AN_OBJECT_MSG = require("constants").NOT_AN_OBJECT_MSG
-local truncate = require("maki.truncate")
-local ToolView = require("maki.tool_view")
-local output_limits = require("maki.output_limits")
+local truncate = require("nigiri.truncate")
+local ToolView = require("nigiri.tool_view")
+local output_limits = require("nigiri.output_limits")
 
-local opts = maki.api.register_options(output_limits.extend({
+local opts = nigiri.api.register_options(output_limits.extend({
   provider = {
     default = "exa",
     type = "string",
@@ -53,7 +53,7 @@ local function trim(s)
 end
 
 local function api_key()
-  local key = trim(maki.uv.os_getenv(provider.env))
+  local key = trim(nigiri.uv.os_getenv(provider.env))
   return key ~= "" and key or nil
 end
 
@@ -66,7 +66,7 @@ end
 -- string, with the server's own reason: what `describe_error` reads out of
 -- the body, or failing that a body preview.
 local function fetch(url, req_opts, describe_error)
-  local resp, err = maki.net.request(url, req_opts)
+  local resp, err = nigiri.net.request(url, req_opts)
   if not resp then
     return nil, tostring(err)
   end
@@ -78,7 +78,7 @@ local function fetch(url, req_opts, describe_error)
 end
 
 local function search_mcp(query, num_results)
-  local payload, encode_err = maki.json.encode({
+  local payload, encode_err = nigiri.json.encode({
     jsonrpc = "2.0",
     id = 1,
     method = "tools/call",
@@ -145,7 +145,7 @@ local function search_kagi(query, num_results)
 end
 
 local function search_searxng(query, num_results, time_range)
-  local base = searxng.resolve_base(opts.searxng_base_url, maki.uv.os_getenv(provider.env))
+  local base = searxng.resolve_base(opts.searxng_base_url, nigiri.uv.os_getenv(provider.env))
   local url, url_err = searxng.search_url(base, query, time_range)
   if not url then
     return nil, url_err
@@ -158,7 +158,7 @@ local function search_searxng(query, num_results, time_range)
   if not resp then
     return nil, err
   end
-  local data, decode_err = maki.json.decode(resp.body, DECODE_OPTS)
+  local data, decode_err = nigiri.json.decode(resp.body, DECODE_OPTS)
   if type(data) ~= "table" then
     -- format=json disabled answers 200 + html; the preview is the clue.
     return nil,
@@ -191,7 +191,7 @@ if provider.transport == "searxng" then
   }
 end
 
-maki.api.register_tool({
+nigiri.api.register_tool({
   name = "websearch",
   kind = "fetch",
   description = "Search the web for real-time information using "

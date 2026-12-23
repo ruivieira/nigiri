@@ -6,11 +6,11 @@ use std::str::FromStr;
 
 use color_eyre::Result;
 use color_eyre::eyre::eyre;
-use maki_agent::session::{Resumed, StoredSession};
-use maki_storage::StateDir;
-use maki_storage::id::{MakiId, SessionRef};
-use maki_storage::sessions::{SessionClaim, SessionError};
-use maki_ui::OpenSession;
+use nigiri_agent::session::{Resumed, StoredSession};
+use nigiri_storage::StateDir;
+use nigiri_storage::id::{NigiriId, SessionRef};
+use nigiri_storage::sessions::{SessionClaim, SessionError};
+use nigiri_ui::OpenSession;
 
 use crate::cli::Cli;
 
@@ -51,7 +51,7 @@ impl Resolved {
         let claim = SessionClaim::fresh(storage);
         Self {
             id: SessionRef::from(claim.id()),
-            start_type: maki_otel::emit::START_FRESH,
+            start_type: nigiri_otel::emit::START_FRESH,
             claim,
             session: None,
         }
@@ -85,13 +85,13 @@ impl Resolved {
 
 /// What `-r` or `-c` points at, settled before anything is claimed or read.
 enum Source {
-    /// The caller's own spelling of the id. [`MakiId`] renders canonical
+    /// The caller's own spelling of the id. [`NigiriId`] renders canonical
     /// base58, so rebuilding this from the id would answer a client that
     /// resumed by hex uuid with a different string for the session it just
     /// named, and correlating by that string is the whole reason [`SessionRef`]
     /// keeps a raw form at all.
     Named(SessionRef),
-    Latest(MakiId),
+    Latest(NigiriId),
 }
 
 impl Source {
@@ -120,8 +120,8 @@ impl Source {
 
     fn start_type(&self) -> &'static str {
         match self {
-            Self::Named(_) => maki_otel::emit::START_RESUME,
-            Self::Latest(_) => maki_otel::emit::START_CONTINUE,
+            Self::Named(_) => nigiri_otel::emit::START_RESUME,
+            Self::Latest(_) => nigiri_otel::emit::START_CONTINUE,
         }
     }
 
@@ -146,7 +146,7 @@ impl Source {
 /// the one stored transcript it may write over. A fork answers no by
 /// construction, and so does a `--session-id` naming anything but the session
 /// being resumed, which is why both land on a transcript of their own, report
-/// [`START_FRESH`](maki_otel::emit::START_FRESH), and find the original as off
+/// [`START_FRESH`](nigiri_otel::emit::START_FRESH), and find the original as off
 /// limits as any other session's.
 ///
 /// A run claims only the id it writes. The source of a copy is read without a
@@ -192,7 +192,7 @@ pub fn resolve(cli: &Cli, cwd: &str, storage: &StateDir) -> Result<Resolved> {
     };
     Ok(Resolved {
         id,
-        start_type: maki_otel::emit::START_FRESH,
+        start_type: nigiri_otel::emit::START_FRESH,
         claim,
         session,
     })
@@ -212,7 +212,7 @@ fn unwritten(id: SessionRef, forking: bool, storage: &StateDir) -> Result<Resolv
     let claim = claim_unused(&id, forking, storage)?;
     Ok(Resolved {
         id,
-        start_type: maki_otel::emit::START_FRESH,
+        start_type: nigiri_otel::emit::START_FRESH,
         claim,
         session: None,
     })
@@ -281,8 +281,8 @@ mod tests {
     use std::fs;
 
     use clap::Parser;
-    use maki_providers::{Message, TokenUsage};
-    use maki_storage::sessions::SESSIONS_DIR;
+    use nigiri_providers::{Message, TokenUsage};
+    use nigiri_storage::sessions::SESSIONS_DIR;
     use tempfile::{TempDir, tempdir};
     use test_case::test_case;
 
@@ -305,7 +305,7 @@ mod tests {
     const RESUME_CWD: &str = "/project/resume";
     const STORED_INPUT_TOKENS: u64 = 1_234;
     /// A session id spelled as the hex uuid a Claude Code compatible client
-    /// sends, rather than the base58 a `MakiId` renders.
+    /// sends, rather than the base58 a `NigiriId` renders.
     const HEX_SESSION_ID: &str = "01965087-4c71-7f00-8000-0000000000aa";
     const SPELLING: &str = "the reported id must keep the spelling the caller sent";
     const ORIGINAL_FREE: &str = "a fork holds its copy, not the session it copied";
@@ -317,17 +317,17 @@ mod tests {
         (dir, storage, cwd)
     }
 
-    fn save_session(storage: &StateDir, cwd: &str, spec: &str, text: &str) -> MakiId {
-        save_session_as(storage, MakiId::generate(), cwd, spec, text)
+    fn save_session(storage: &StateDir, cwd: &str, spec: &str, text: &str) -> NigiriId {
+        save_session_as(storage, NigiriId::generate(), cwd, spec, text)
     }
 
     fn save_session_as(
         storage: &StateDir,
-        id: MakiId,
+        id: NigiriId,
         cwd: &str,
         spec: &str,
         text: &str,
-    ) -> MakiId {
+    ) -> NigiriId {
         let mut session = StoredSession::new(spec, cwd);
         session.id = id;
         session.push_message(Message::user(text.to_owned()));
@@ -347,7 +347,7 @@ mod tests {
     /// taking the only one there is. Saving claims the cwd index `latest` reads
     /// first, so saving the target last pins the order rather than leaning on a
     /// one second `updated_at`.
-    fn storage_with_stored_session() -> (TempDir, StateDir, String, MakiId) {
+    fn storage_with_stored_session() -> (TempDir, StateDir, String, NigiriId) {
         let (dir, storage, cwd) = empty_storage();
         save_session(&storage, &cwd, DECOY_SPEC, DECOY_MESSAGE);
         let id = save_session(&storage, &cwd, STORED_SPEC, STORED_MESSAGE);
@@ -357,8 +357,8 @@ mod tests {
     /// Built from the real parser, so what is under test is the flag a user
     /// types rather than a hand-set field. `{id}` stands in for the stored id,
     /// which the parameterized cases cannot spell in an attribute.
-    fn cli(args: &[&str], stored: MakiId) -> Cli {
-        let owned: Vec<String> = std::iter::once("maki".to_owned())
+    fn cli(args: &[&str], stored: NigiriId) -> Cli {
+        let owned: Vec<String> = std::iter::once("nigiri".to_owned())
             .chain(
                 args.iter()
                     .map(|a| a.replace(ID_PLACEHOLDER, &stored.to_string())),
@@ -382,16 +382,16 @@ mod tests {
         }
     }
 
-    fn stored_messages(storage: &StateDir, id: MakiId) -> usize {
+    fn stored_messages(storage: &StateDir, id: NigiriId) -> usize {
         StoredSession::load(id, storage)
             .expect(SURVIVED)
             .messages()
             .len()
     }
 
-    #[test_case(&[], maki_otel::emit::START_FRESH, false ; "no flags is a fresh session")]
-    #[test_case(&["-r", ID_PLACEHOLDER], maki_otel::emit::START_RESUME, true ; "an explicit id resumes")]
-    #[test_case(&["-c"], maki_otel::emit::START_CONTINUE, true ; "continue takes the latest session")]
+    #[test_case(&[], nigiri_otel::emit::START_FRESH, false ; "no flags is a fresh session")]
+    #[test_case(&["-r", ID_PLACEHOLDER], nigiri_otel::emit::START_RESUME, true ; "an explicit id resumes")]
+    #[test_case(&["-c"], nigiri_otel::emit::START_CONTINUE, true ; "continue takes the latest session")]
     fn flags_pick_a_session_and_a_start_type(
         args: &[&str],
         expected_start: &str,
@@ -454,10 +454,10 @@ mod tests {
     fn continue_without_history_is_fresh() {
         let (_dir, storage, cwd) = empty_storage();
 
-        let resolved = resolve(&cli(&["-c"], MakiId::generate()), &cwd, &storage)
+        let resolved = resolve(&cli(&["-c"], NigiriId::generate()), &cwd, &storage)
             .expect("missing history must not be an error");
 
-        assert_eq!(resolved.start_type, maki_otel::emit::START_FRESH);
+        assert_eq!(resolved.start_type, nigiri_otel::emit::START_FRESH);
         assert!(resolved.session.is_none());
     }
 
@@ -473,7 +473,7 @@ mod tests {
         )
         .expect("fork resolves");
 
-        assert_eq!(resolved.start_type, maki_otel::emit::START_FRESH);
+        assert_eq!(resolved.start_type, nigiri_otel::emit::START_FRESH);
         assert_ne!(resolved.id.id(), stored);
         assert_eq!(user_texts(&resolved), vec![STORED_MESSAGE]);
         assert_eq!(
@@ -486,7 +486,7 @@ mod tests {
 
     /// Both ways of copying write the new session before the run starts, so
     /// every consumer reads one file: the tab the TUI opens, the transcript a
-    /// headless turn writes back to, and the entry `maki session list` shows
+    /// headless turn writes back to, and the entry `nigiri session list` shows
     /// even when the run dies in its first turn.
     #[test_case(&["-r", ID_PLACEHOLDER, "--fork-session"] ; "a fork")]
     #[test_case(&["-r", ID_PLACEHOLDER, "--session-id", UNUSED_SESSION_ID] ; "a redirected write target")]
@@ -546,7 +546,7 @@ mod tests {
     #[test]
     fn a_redirected_session_id_starts_fresh_and_keeps_the_original() {
         let (_dir, storage, cwd, stored) = storage_with_stored_session();
-        let target: MakiId = UNUSED_SESSION_ID.parse().expect("a spare id");
+        let target: NigiriId = UNUSED_SESSION_ID.parse().expect("a spare id");
 
         let resolved = resolve(
             &cli(
@@ -558,7 +558,7 @@ mod tests {
         )
         .expect("a redirected write target resolves");
 
-        assert_eq!(resolved.start_type, maki_otel::emit::START_FRESH);
+        assert_eq!(resolved.start_type, nigiri_otel::emit::START_FRESH);
         assert_eq!(resolved.id.id(), target);
         assert_eq!(user_texts(&resolved), vec![STORED_MESSAGE]);
         assert_eq!(
@@ -577,7 +577,7 @@ mod tests {
     #[test_case(&["--session-id", HEX_SESSION_ID], false ; "writing under an id spelled as hex")]
     fn the_reported_id_keeps_the_callers_spelling(args: &[&str], stored: bool) {
         let (_dir, storage, cwd) = empty_storage();
-        let id: MakiId = HEX_SESSION_ID.parse().expect("a hex uuid is a session id");
+        let id: NigiriId = HEX_SESSION_ID.parse().expect("a hex uuid is a session id");
         if stored {
             save_session_as(&storage, id, &cwd, STORED_SPEC, STORED_MESSAGE);
         }

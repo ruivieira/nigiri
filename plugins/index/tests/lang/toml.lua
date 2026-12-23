@@ -1,4 +1,4 @@
-local th = require("maki.test_helpers")
+local th = require("nigiri.test_helpers")
 local helpers = require("tests.helpers")
 local case = th.case
 local idx = helpers.idx
@@ -22,7 +22,7 @@ end)
 case("toml_table_with_pairs", function()
   local src = [==[
     [package]
-    name = "maki"
+    name = "nigiri"
     version = "0.3.27"
   ]==]
   local out = idx(src, "toml")
@@ -30,7 +30,7 @@ case("toml_table_with_pairs", function()
     "consts:",
     "[package]",
     "name",
-    "maki",
+    "nigiri",
     "version",
     "0.3.27",
   })
@@ -39,14 +39,14 @@ end)
 case("toml_table_array_element", function()
   local src = [==[
     [[bin]]
-    name = "maki"
+    name = "nigiri"
     path = "src/main.rs"
   ]==]
   local out = idx(src, "toml")
   has(out, {
     "[[bin]]",
     "name",
-    "maki",
+    "nigiri",
     "path",
     "src/main.rs",
   })

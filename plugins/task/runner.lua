@@ -5,9 +5,9 @@
 -- tool whose handler validates the result and keeps it in `capture`. Invalid
 -- input is an inline tool error the model can fix in the same run. This plugin
 -- owns structured output and subagent concurrency. Rust exposes primitives only
--- (`maki.agent.session`, `maki.json.schema_validator`, `maki.async.semaphore`).
+-- (`nigiri.agent.session`, `nigiri.json.schema_validator`, `nigiri.async.semaphore`).
 
-local ToolView = require("maki.tool_view")
+local ToolView = require("nigiri.tool_view")
 
 local STRUCTURED_OUTPUT_NAME = "structured_output"
 local STRUCTURED_OUTPUT_DESCRIPTION = "Report your final result. Call it exactly once when your task is complete."
@@ -40,7 +40,7 @@ local INVALID_DEFAULT_TIER = 'plugins.task.default_tier: invalid model tier "%s"
 
 local Runner = {}
 
-local opts = maki.api.register_options({
+local opts = nigiri.api.register_options({
   max_concurrent = { default = 8, min = 1, desc = "Max concurrently running subagents." },
   keep_days = {
     default = 7,
@@ -123,7 +123,8 @@ if opts.allow_model then
   local tier_note = opts.allow_model_tier and " Overrides model_tier." or ""
   schema.properties.model = {
     type = "string",
-    description = 'Exact model spec, e.g. "ollama/glm-5.2". You tell maki the model; maki will not guess.' .. tier_note,
+    description = 'Exact model spec, e.g. "ollama/glm-5.2". You tell nigiri the model; nigiri will not guess.'
+      .. tier_note,
   }
 end
 
@@ -142,7 +143,7 @@ Runner.live = opts.live
 Runner.live_lines = opts.live_lines
 Runner.schema = schema
 
-local slots = maki.async.semaphore(opts.max_concurrent)
+local slots = nigiri.async.semaphore(opts.max_concurrent)
 
 -- {on_wait} runs only when every slot is taken, right before the call parks
 -- for one. A cancel there raises a bare traceback, so it becomes nil: the prompt
@@ -182,13 +183,13 @@ function Runner.prepare(input, ctx)
     end
     output_schema.type = "object"
     local compile_err
-    validator, compile_err = maki.json.schema_validator(output_schema)
+    validator, compile_err = nigiri.json.schema_validator(output_schema)
     if compile_err then
       return nil, SCHEMA_COMPILE_ERROR .. ": " .. compile_err
     end
   end
 
-  local model, model_err = maki.agent.resolve_model(ctx, {
+  local model, model_err = nigiri.agent.resolve_model(ctx, {
     tier = opts.allow_model_tier and input.model_tier or opts.default_tier,
     spec = opts.allow_model and input.model or nil,
   })
@@ -198,7 +199,7 @@ function Runner.prepare(input, ctx)
 
   local audience = subagent_type == "research" and "research_sub" or "general_sub"
   local prompt_id = subagent_type == "research" and "research" or "general"
-  local tool_defs, tools_err = maki.agent.tools(ctx, {
+  local tool_defs, tools_err = nigiri.agent.tools(ctx, {
     audience = audience,
     spec = model.spec,
     mcp = true,
@@ -207,7 +208,7 @@ function Runner.prepare(input, ctx)
     return nil, tools_err
   end
 
-  local system, system_err = maki.agent.system_prompt(ctx, {
+  local system, system_err = nigiri.agent.system_prompt(ctx, {
     prompt_id = prompt_id,
     instructions = true,
     tools = tool_defs,
@@ -294,7 +295,7 @@ function Runner.run(sess, prepared, card)
   if not capture and result.text == "" then
     return { llm_output = SUMMARY_MISSING_ERROR, is_error = true }
   end
-  return { llm_output = capture and maki.json.encode(capture.value) or result.text, format = "markdown" },
+  return { llm_output = capture and nigiri.json.encode(capture.value) or result.text, format = "markdown" },
     Runner.live and result.stats or nil
 end
 

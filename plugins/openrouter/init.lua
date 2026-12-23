@@ -1,6 +1,6 @@
 -- OpenRouter, as a declaration plus the one hook the openai codec cannot spell.
 
-local parse = require("maki.provider_parse")
+local parse = require("nigiri.provider_parse")
 
 local MODELS_PATH = "/models"
 local TEXT_MODALITY = "text"
@@ -45,7 +45,7 @@ end
 -- The `reasoning` block in its three states: mandatory (always on, Off sends
 -- nothing), default enabled (Off sends `none`) and default off (Off sends
 -- nothing, any effort turns it on). Effort names go through as listed, and
--- maki drops the ones it has no level for.
+-- nigiri drops the ones it has no level for.
 local function effort_of(reasoning)
   if type(reasoning) ~= "table" then
     return nil
@@ -90,7 +90,7 @@ local function parse_model(m)
   }
 end
 
-maki.provider.register({
+nigiri.provider.register({
   slug = "openrouter",
   display_name = "OpenRouter",
   codec = "openai",
@@ -113,7 +113,7 @@ maki.provider.register({
     -- `prefer-high` is only for models the listing never described. Each listed
     -- model narrows it with the `effort` on its row.
     thinking = { dialect = "prefer-high", field = "reasoning.effort", requires_support = true },
-    headers = { ["HTTP-Referer"] = "https://maki.sh", ["X-OpenRouter-Title"] = "maki" },
+    headers = { ["HTTP-Referer"] = "https://nigiri.sh", ["X-OpenRouter-Title"] = "nigiri" },
     -- Marks the whole prompt as cacheable, for the upstreams that only cache
     -- when asked to.
     extra_body = { cache_control = { type = "ephemeral" } },

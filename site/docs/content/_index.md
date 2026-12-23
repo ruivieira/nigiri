@@ -1,18 +1,18 @@
 +++
-title = "Maki Docs"
+title = "Nigiri Docs"
 sort_by = "weight"
 +++
 
-# Maki Docs
+# Nigiri Docs
 
-Maki is a terminal coding agent written in Rust, built bottom up to spend as few tokens as possible without getting dumber. Point it at a repo, pick a provider, and it reads, searches, edits, and runs code for you.
+Nigiri is a terminal coding agent written in Rust, built bottom up to spend as few tokens as possible without getting dumber. Point it at a repo, pick a provider, and it reads, searches, edits, and runs code for you.
 
 The docs are sorted by what you came here to do:
 
 <div class="doc-group">
   <div class="doc-group-head">
     <span class="eyebrow">Getting Started</span>
-    <span class="tagline">new to maki</span>
+    <span class="tagline">new to nigiri</span>
   </div>
   <div class="card-grid">
     <a class="card" href="/docs/quick-start/"><span class="card-title">Quick Start</span><span class="card-desc">Install, connect a provider, first session.</span></a>
@@ -31,7 +31,7 @@ The docs are sorted by what you came here to do:
     <a class="card" href="/docs/language-packs/"><span class="card-title">Language Packs</span><span class="card-desc">Teach the index tool a new language with a Wasm grammar and a spec.</span></a>
     <a class="card" href="/docs/background-tasks/"><span class="card-title">Background Tasks</span><span class="card-desc">Press Ctrl+B to keep a build or subagent running while the agent carries on.</span></a>
     <a class="card" href="/docs/headless/"><span class="card-title">Headless Mode</span><span class="card-desc">--print for scripts and CI. Drop-in Claude Code compatible.</span></a>
-    <a class="card" href="/docs/acp/"><span class="card-title">ACP</span><span class="card-desc">Drive Maki from your editor, like Zed, over the Agent Client Protocol.</span></a>
+    <a class="card" href="/docs/acp/"><span class="card-title">ACP</span><span class="card-desc">Drive Nigiri from your editor, like Zed, over the Agent Client Protocol.</span></a>
   </div>
 </div>
 
@@ -41,8 +41,9 @@ The docs are sorted by what you came here to do:
     <span class="tagline">wondering why</span>
   </div>
   <div class="card-grid">
-    <a class="card" href="/docs/token-economy/"><span class="card-title">Token Economy</span><span class="card-desc">Where tokens go in an agent loop, and every trick Maki uses to spend fewer of them.</span></a>
+    <a class="card" href="/docs/token-economy/"><span class="card-title">Token Economy</span><span class="card-desc">Where tokens go in an agent loop, and every trick Nigiri uses to spend fewer of them.</span></a>
     <a class="card" href="/docs/context/"><span class="card-title">Context</span><span class="card-desc">What enters the model's context and when, and where to put project knowledge.</span></a>
+    <a class="card" href="/docs/memory/"><span class="card-title">Memory</span><span class="card-desc">Durable facts the agent saves and recalls across sessions.</span></a>
   </div>
 </div>
 
@@ -55,7 +56,7 @@ The docs are sorted by what you came here to do:
     <a class="card" href="/docs/tools/"><span class="card-title">Tools</span><span class="card-desc">Every built-in tool and its parameters.</span></a>
     <a class="card" href="/docs/providers/"><span class="card-title">Providers</span><span class="card-desc">Model catalogs, env vars, providers.toml, model tiers.</span></a>
     <a class="card" href="/docs/permissions/"><span class="card-title">Permissions</span><span class="card-desc">What runs freely, what asks first, TOML rules.</span></a>
-    <a class="card" href="/docs/folder-trust/"><span class="card-title">Folder Trust</span><span class="card-desc">Whether a project's .maki config may run on your machine.</span></a>
+    <a class="card" href="/docs/folder-trust/"><span class="card-title">Folder Trust</span><span class="card-desc">Whether a project's .nigiri config may run on your machine.</span></a>
     <a class="card" href="/docs/notifications/"><span class="card-title">Notifications</span><span class="card-desc">Know when a session finishes or needs your input.</span></a>
     <a class="card" href="/docs/mcp/"><span class="card-title">MCP</span><span class="card-desc">External tool servers over stdio or HTTP.</span></a>
     <a class="card" href="/docs/commands/"><span class="card-title">Commands</span><span class="card-desc">The / palette, sessions, toggles, custom commands.</span></a>
@@ -68,4 +69,4 @@ The docs are sorted by what you came here to do:
   </div>
 </div>
 
-Something missing or wrong? Open an issue on [GitHub](https://github.com/tontinton/maki).
+Something missing or wrong? Open an issue on [GitHub](https://github.com/ruivieira/nigiri).

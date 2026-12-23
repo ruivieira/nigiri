@@ -1,0 +1,18 @@
+---
+source: nigiri-storage/src/memory.rs
+expression: block
+---
+## Memory
+
+Facts from previous sessions. Facts here are durable; keep them current
+with the memory tool (search first to avoid duplicates).
+
+### User (who you are)
+- Prefers Python: values pragmatism
+
+### Project (this codebase)
+- Newest fact: new
+- +1 more (use memory search)
+
+[project 196% — 49/25 chars · user 31% — 31/100 chars]
+Search all facts with `memory search <query>`

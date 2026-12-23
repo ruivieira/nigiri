@@ -22,6 +22,7 @@ Type `/` in the input box to open the command palette.
 | `/model` | Switch model |
 | `/theme` | Switch color theme |
 | `/mcp` | Configure MCP servers |
+| `/plugin` | List installed Python plugins |
 | `/login` | Authenticate with an LLM provider |
 | `/cd` | Change working directory |
 | `/btw` | Ask a quick question (no tools, no history pollution) |
@@ -35,7 +36,7 @@ Type `/` in the input box to open the command palette.
 | `/permissions` | View and remove permission rules |
 | `/packupdate` | Update packages (++lockfile, ! skips review) |
 | `/packdel` | Remove undeclared packages (++all, or a name) |
-| `/memory` | View, edit, and delete memory files |
+| `/memory` | View and delete durable memory facts |
 | `/rename` | Rename the current session |
 | `/sessions` | Browse and switch sessions |
 | `/tasks` | Browse and search tasks |
@@ -43,7 +44,7 @@ Type `/` in the input box to open the command palette.
 
 ## Sessions
 
-Sessions run concurrently. `Ctrl+N` in `/sessions` starts a fresh session while the current one keeps working in the background, and `/sessions` shows the live status of each (working, needs input, idle) so you can jump between them. When a background session finishes or needs input, Maki flashes a note in the status bar. `/rename` renames the current session; in the session picker, `Ctrl+N` / `Ctrl+R` / `Ctrl+D` create, rename, and delete. Deleting the current session starts a fresh one and keeps the picker open. `/new` replaces the current session instead, which ends its turn and background tasks.
+Sessions run concurrently. `Ctrl+N` in `/sessions` starts a fresh session while the current one keeps working in the background, and `/sessions` shows the live status of each (working, needs input, idle) so you can jump between them. When a background session finishes or needs input, Nigiri flashes a note in the status bar. `/rename` renames the current session; in the session picker, `Ctrl+N` / `Ctrl+R` / `Ctrl+D` create, rename, and delete. Deleting the current session starts a fresh one and keeps the picker open. `/new` replaces the current session instead, which ends its turn and background tasks.
 
 ## Modes and toggles
 
@@ -54,7 +55,7 @@ Sessions run concurrently. `Ctrl+N` in `/sessions` starts a fresh session while 
 - **Plan / build**: not a slash command. Press `Tab` in the input to toggle plan mode (plan-file writes only).
 - **`/reload`**: rebuild plugins and config without leaving the app.
 - **`/btw`**: one-shot side question with no tools and no history pollution.
-- **`/memory`**: open the memory file picker (view / edit / delete). See the `memory` tool under [Tools](/docs/tools/).
+- **`/memory`**: open the memory picker (view / delete). See the `memory` tool under [Tools](/docs/tools/) and [Memory](/docs/memory/).
 
 ## Custom commands
 
@@ -64,9 +65,9 @@ You can define your own slash commands as Markdown files. Empty files are skippe
 
 Later sources override earlier ones when the command **name** matches (the stem of the file, or `name` in frontmatter):
 
-1. User config: `~/.config/maki/commands/`
+1. User config: `~/.config/nigiri/commands/`
 2. User third-party: `~/.claude/commands/`
-3. Project dirs, walking from the current working directory up to the nearest `.git` root. At each level: `.maki/commands/`, then `.claude/commands/`
+3. Project dirs, walking from the current working directory up to the nearest `.git` root. At each level: `.nigiri/commands/`, then `.claude/commands/`
 
 Because the walk goes cwd → … → git root, a command at the **repository root overrides** the same name found only under a nested cwd. Project commands override user commands. Palette names are `/project:<name>` or `/user:<name>` depending on which scope won.
 
@@ -92,37 +93,37 @@ For example, `/project:review main.rs` replaces `$ARGUMENTS` with `main.rs`.
 
 ## Aliasing commands
 
-Prefer a different name for a command? `maki.api.run_command` runs any slash command exactly as typing it would, so an alias is a one-line handler in your `init.lua` instead of a reimplementation.
+Prefer a different name for a command? `nigiri.api.run_command` runs any slash command exactly as typing it would, so an alias is a one-line handler in your `init.lua` instead of a reimplementation.
 
 ```lua
--- ~/.config/maki/init.lua
+-- ~/.config/nigiri/init.lua
 local aliases = {
     { name = "/clear", target = "/new", description = "Alias for /new" },
     { name = "/resume", target = "/sessions", description = "Alias for /sessions" },
 }
 
 for _, alias in ipairs(aliases) do
-    maki.api.register_command({
+    nigiri.api.register_command({
         name = alias.name,
         description = alias.description,
         handler = function()
-            local ok, err = maki.api.run_command(alias.target)
+            local ok, err = nigiri.api.run_command(alias.target)
             if not ok then
-                maki.ui.flash("could not run " .. alias.target .. ": " .. err)
+                nigiri.ui.flash("could not run " .. alias.target .. ": " .. err)
             end
         end,
     })
 end
 ```
 
-Aliasing adds a name, so both stay in the palette. Any command works as a target, including MCP prompts and other plugins' commands. See [`maki.api.run_command`](/docs/lua-api/#maki-api-run_command) for matching and error handling, or [`maki.ui.action`](/docs/lua-api/#maki-ui-action) to bind a key instead of a name.
+Aliasing adds a name, so both stay in the palette. Any command works as a target, including MCP prompts and other plugins' commands. See [`nigiri.api.run_command`](/docs/lua-api/#nigiri-api-run_command) for matching and error handling, or [`nigiri.ui.action`](/docs/lua-api/#nigiri-ui-action) to bind a key instead of a name.
 
 ### What a plugin may run {#plugin-access}
 
-`run_command` only runs what the calling plugin's grants cover. Your `init.lua` counts as a plugin, and its grants come from `~/.config/maki/plugin.toml` (see [plugin permissions](/docs/lua-api/#plugin-permissions)). Commands not listed here run for any plugin. A command sent with [`maki.ui.input_submit`](/docs/lua-api/#maki-ui-input_submit) follows the same rules.
+`run_command` only runs what the calling plugin's grants cover. Your `init.lua` counts as a plugin, and its grants come from `~/.config/nigiri/plugin.toml` (see [plugin permissions](/docs/lua-api/#plugin-permissions)). Commands not listed here run for any plugin. A command sent with [`nigiri.ui.input_submit`](/docs/lua-api/#nigiri-ui-input_submit) follows the same rules.
 
-- Needs `fs_read`, `fs_write`: `/memory`.
 - Needs `fs_read`, `fs_write`, `net`, `run`, `env`, `agent`, `session_read`, `session_write`, `session_settings`: `/tasks`.
+- Needs `fs_read`, `fs_write`, `agent`, `session_read`: `/memory`.
 - Needs `agent`: `/btw`.
 - Needs `agent`, `session_write`: `/compact`, custom commands, MCP prompts.
 - Needs `session_write`: `/new`, `/fork`.
