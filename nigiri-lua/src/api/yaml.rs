@@ -1,5 +1,5 @@
-use nigiri_lua_macro::{lua_fn, lua_table};
 use mlua::{Lua, LuaSerdeExt, LuaString, Result as LuaResult, Value};
+use nigiri_lua_macro::{lua_fn, lua_table};
 use serde_saphyr::NonFiniteFloatPolicy;
 
 use super::util::pair::{Pair, pair, try_pair};

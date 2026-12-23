@@ -1659,7 +1659,9 @@ mod tests {
             })
         }
 
-        fn list_models(&self) -> BoxFuture<'_, Result<Vec<nigiri_providers::ModelInfo>, AgentError>> {
+        fn list_models(
+            &self,
+        ) -> BoxFuture<'_, Result<Vec<nigiri_providers::ModelInfo>, AgentError>> {
             Box::pin(async { unimplemented!() })
         }
 
@@ -1707,7 +1709,9 @@ mod tests {
             })
         }
 
-        fn list_models(&self) -> BoxFuture<'_, Result<Vec<nigiri_providers::ModelInfo>, AgentError>> {
+        fn list_models(
+            &self,
+        ) -> BoxFuture<'_, Result<Vec<nigiri_providers::ModelInfo>, AgentError>> {
             Box::pin(async { unimplemented!() })
         }
     }
@@ -4389,7 +4393,9 @@ mod tests {
             })
         }
 
-        fn list_models(&self) -> BoxFuture<'_, Result<Vec<nigiri_providers::ModelInfo>, AgentError>> {
+        fn list_models(
+            &self,
+        ) -> BoxFuture<'_, Result<Vec<nigiri_providers::ModelInfo>, AgentError>> {
             Box::pin(async { unimplemented!() })
         }
     }
@@ -4455,7 +4461,9 @@ mod tests {
             })
         }
 
-        fn list_models(&self) -> BoxFuture<'_, Result<Vec<nigiri_providers::ModelInfo>, AgentError>> {
+        fn list_models(
+            &self,
+        ) -> BoxFuture<'_, Result<Vec<nigiri_providers::ModelInfo>, AgentError>> {
             Box::pin(async { unimplemented!() })
         }
     }
@@ -4558,7 +4566,9 @@ mod tests {
             })
         }
 
-        fn list_models(&self) -> BoxFuture<'_, Result<Vec<nigiri_providers::ModelInfo>, AgentError>> {
+        fn list_models(
+            &self,
+        ) -> BoxFuture<'_, Result<Vec<nigiri_providers::ModelInfo>, AgentError>> {
             Box::pin(async { unimplemented!() })
         }
     }

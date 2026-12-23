@@ -2,9 +2,9 @@ use std::io;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+use mlua::{Error as LuaError, Function, IntoLuaMulti, Lua, Result as LuaResult};
 use nigiri_config::{host_allowed, is_valid_host_pattern};
 use nigiri_providers::plugin;
-use mlua::{Error as LuaError, Function, IntoLuaMulti, Lua, Result as LuaResult};
 use semver::Version;
 use tracing::warn;
 use url::{Origin, Url};
@@ -1154,7 +1154,10 @@ mod tests {
         let result = check_minimum_version(PLUGIN, &required, running);
         assert_eq!(result.is_ok(), compatible);
         if !compatible {
-            assert!(matches!(result, Err(PluginError::NigiriVersionTooOld { .. })));
+            assert!(matches!(
+                result,
+                Err(PluginError::NigiriVersionTooOld { .. })
+            ));
         }
     }
 

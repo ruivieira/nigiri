@@ -7,8 +7,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use nigiri_lua_macro::{lua_class, lua_fn, lua_table};
 use mlua::{Function, Lua, RegistryKey, Result as LuaResult, Table, Value};
+use nigiri_lua_macro::{lua_class, lua_fn, lua_table};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio_util::sync::CancellationToken;
 
@@ -420,7 +420,9 @@ mod tests {
         assert!(rx.try_recv().is_err(), "the handler took it, not the flash");
 
         clear_notify_handler(&lua, "nigiri_b");
-        lua.load(r#"nigiri.notify("back to flash")"#).exec().unwrap();
+        lua.load(r#"nigiri.notify("back to flash")"#)
+            .exec()
+            .unwrap();
         assert_eq!(flashed(&mut rx), "back to flash");
     }
 

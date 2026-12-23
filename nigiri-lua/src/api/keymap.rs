@@ -3,10 +3,10 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 
 use arc_swap::{ArcSwap, ArcSwapOption};
+use mlua::{AppDataRefMut, Lua, RegistryKey, Result as LuaResult, Table, Value};
 use nigiri_agent::{SharedBuf, UiWaker};
 use nigiri_config::Permission;
 use nigiri_lua_macro::{lua_fn, lua_table};
-use mlua::{AppDataRefMut, Lua, RegistryKey, Result as LuaResult, Table, Value};
 use serde::Serialize;
 use strum::{EnumString, IntoStaticStr};
 

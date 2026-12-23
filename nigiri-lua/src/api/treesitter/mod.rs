@@ -4,8 +4,8 @@ pub(crate) mod node;
 pub(crate) mod query;
 pub(crate) mod tree;
 
-use nigiri_lua_macro::{lua_fn, lua_table};
 use mlua::{AnyUserData, Lua, LuaString, Result as LuaResult, Table};
+use nigiri_lua_macro::{lua_fn, lua_table};
 
 use crate::api::util::pair::{Pair, err_pair};
 use crate::language::Language;

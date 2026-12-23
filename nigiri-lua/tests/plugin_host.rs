@@ -679,8 +679,12 @@ fn register_tool_cannot_expose_a_permission_it_lacks() {
     let reg = fresh_registry();
     let host = PluginHost::new(Arc::clone(&reg)).unwrap();
 
-    let err = load_package_with(&host, EDIT_TOOL_SRC, nigiri_lua::PluginPermissions::denied())
-        .expect_err("a package granted nothing must not ship an fs_write tool");
+    let err = load_package_with(
+        &host,
+        EDIT_TOOL_SRC,
+        nigiri_lua::PluginPermissions::denied(),
+    )
+    .expect_err("a package granted nothing must not ship an fs_write tool");
     assert!(
         err.to_string().contains(TOOL_PERMISSION_NOT_GRANTED),
         "got: {err}"
@@ -2037,7 +2041,10 @@ fn require_runs_module_bodies_that_yield(init: &str) {
     let lua_dir = tmp.path().join("lua");
     std::fs::create_dir_all(&lua_dir).unwrap();
     let modules = [
-        ("slow", "nigiri.async.sleep(0)\nreturn { name = \"slow\" }\n"),
+        (
+            "slow",
+            "nigiri.async.sleep(0)\nreturn { name = \"slow\" }\n",
+        ),
         (
             "order",
             "return { less = function(a, b) return a < b end }\n",
@@ -3992,7 +3999,8 @@ nigiri.api.register_tool({{
 fn session_end_autocmds_may_suspend() {
     let (reg, host) = builtins_host();
 
-    let dir = std::env::temp_dir().join(format!("nigiri-sessionend-suspend-{}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("nigiri-sessionend-suspend-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let marker = dir.join("marker.txt");
     std::fs::write(&marker, "x").unwrap();

@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 use include_dir::File;
-use nigiri_storage::paths::canonicalize_strict;
 use mlua::{AppDataRef, Lua};
+use nigiri_storage::paths::canonicalize_strict;
 use tree_sitter::{Language as TsLanguage, Parser, Tree};
 use tree_sitter_language::LanguageFn;
 
@@ -373,8 +373,8 @@ mod tests {
     use std::fs;
 
     use futures::FutureExt;
-    use nigiri_providers::test_support::isolated_home;
     use mlua::Lua;
+    use nigiri_providers::test_support::isolated_home;
     use tempfile::TempDir;
     use test_case::test_case;
     use tree_sitter::Parser;

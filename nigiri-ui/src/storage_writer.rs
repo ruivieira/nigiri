@@ -417,7 +417,9 @@ mod tests {
         session.push_message(nigiri_providers::Message::user(RESUMED_MSG.into()));
         session.insert_tool_output(
             TOOL_ID.into(),
-            Arc::new(nigiri_agent::ToolOutput::Plain(TOOL_TEXT.to_string().into())),
+            Arc::new(nigiri_agent::ToolOutput::Plain(
+                TOOL_TEXT.to_string().into(),
+            )),
         );
         session.set_title(TITLE.into());
 

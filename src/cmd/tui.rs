@@ -35,8 +35,22 @@ struct Stack {
     plugin_host: PluginHost,
     config: Config,
     commands: Vec<CustomCommand>,
+    plugin_list: Vec<nigiri_ui::PluginInfo>,
     model: Model,
     needs_login: bool,
+}
+
+struct PythonPluginRunner;
+
+impl nigiri_ui::PluginRunner for PythonPluginRunner {
+    fn run(&self, plugin: &str) -> Result<nigiri_ui::PluginRunOutput, String> {
+        nigiri_python::run_plugin(plugin)
+            .map(|output| nigiri_ui::PluginRunOutput {
+                text: output.text,
+                is_error: output.is_error,
+            })
+            .map_err(|error| error.to_string())
+    }
 }
 
 impl Stack {
@@ -151,7 +165,7 @@ async fn build_stack(
     .context("initialize lua plugin host")?;
 
     let (fallback_config, fallback_model) = fallback.unzip();
-    let (mut config, mut warnings) = super::load_plugins(
+    let (mut config, mut warnings, plugin_list) = super::load_plugins(
         &mut plugin_host,
         cli.no_plugins,
         if fallback_model.is_some() {
@@ -201,6 +215,7 @@ async fn build_stack(
             plugin_host,
             config,
             commands,
+            plugin_list,
             model,
             needs_login,
         },
@@ -488,6 +503,8 @@ pub async fn run(mut cli: Cli, mut legacy_notice: Option<String>) -> Result<()> 
                 model: stack.model.clone(),
                 needs_login: stack.needs_login,
                 commands: std::mem::take(&mut stack.commands),
+                plugin_list: std::mem::take(&mut stack.plugin_list).into(),
+                plugin_runner: Arc::new(PythonPluginRunner),
                 sessions: std::mem::take(&mut tabs),
                 focused,
                 startup_warnings: std::mem::take(&mut warnings),

@@ -629,7 +629,7 @@ mod tests {
     }
 
     #[test_case("~/projects/nigiri:main", 30, "~/projects/nigiri:main" ; "fits_untouched")]
-    #[test_case("~/projects/nigiri:main", 10, "..aki:main"           ; "ascii_tail")]
+    #[test_case("~/projects/nigiri:main", 10, "..iri:main"           ; "ascii_tail")]
     #[test_case("~/文档/proj:分支", 8, "..j:分支"                  ; "cjk_path_and_branch")]
     #[test_case("release/🚀-v2", 6, "..-v2"                        ; "emoji_branch")]
     #[test_case("abc", 2, ".."                                     ; "prefix_only")]

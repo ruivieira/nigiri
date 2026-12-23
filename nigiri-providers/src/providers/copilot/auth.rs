@@ -63,7 +63,8 @@ pub(crate) fn load_token() -> Result<ProviderCredentials, AgentError> {
     }
 
     Err(AgentError::Config {
-        message: "not authenticated, run `nigiri auth login copilot` or set GH_COPILOT_TOKEN".into(),
+        message: "not authenticated, run `nigiri auth login copilot` or set GH_COPILOT_TOKEN"
+            .into(),
     })
 }
 

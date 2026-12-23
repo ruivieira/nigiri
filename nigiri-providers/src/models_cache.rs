@@ -259,7 +259,15 @@ pub async fn fetch_all_models_cached(
     })
     .await;
     let replayed = match &path {
-        Some(path) => replay(path, policy, &fingerprint, nigiri_storage::auth::now_millis()).await,
+        Some(path) => {
+            replay(
+                path,
+                policy,
+                &fingerprint,
+                nigiri_storage::auth::now_millis(),
+            )
+            .await
+        }
         None => Vec::new(),
     };
     let mut listing = Listing {

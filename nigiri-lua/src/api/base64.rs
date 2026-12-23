@@ -4,8 +4,8 @@
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
-use nigiri_lua_macro::{lua_fn, lua_table};
 use mlua::{Lua, LuaString, Result as LuaResult, Value as LuaValue};
+use nigiri_lua_macro::{lua_fn, lua_table};
 
 use crate::api::util::convert::bytes_arg;
 use crate::api::util::pair::{Pair, try_pair};

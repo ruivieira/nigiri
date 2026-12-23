@@ -7,6 +7,10 @@ use std::time::{Duration, Instant};
 
 use crossterm::event::{Event, EventStream, KeyCode, KeyEventKind, KeyModifiers};
 use futures::StreamExt;
+use mlua::{
+    Function, Lua, LuaSerdeExt, LuaString, MetaMethod, MultiValue, RegistryKey,
+    Result as LuaResult, Table, UserData, UserDataMethods, Value as LuaValue,
+};
 use nigiri_agent::cancel::CancelToken;
 use nigiri_lua_macro::{lua_fn, lua_table};
 use nigiri_providers::AgentError;
@@ -18,10 +22,6 @@ use nigiri_storage::auth::{
     delete_plugin_auth, load_plugin_auth_async, lock_credentials_async, save_plugin_auth,
 };
 use nigiri_storage::stdin;
-use mlua::{
-    Function, Lua, LuaSerdeExt, LuaString, MetaMethod, MultiValue, RegistryKey,
-    Result as LuaResult, Table, UserData, UserDataMethods, Value as LuaValue,
-};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;

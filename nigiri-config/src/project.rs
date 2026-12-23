@@ -26,8 +26,7 @@ pub const TRUST_DOCS: &str = "Learn more: https://nigiri.sh/docs/folder-trust/";
 const DECLINED: &str = "Shared project config was skipped.";
 /// Every skip says how to undo itself. `--trust` is here because the runs that
 /// cannot answer a question are the ones that see these warnings.
-const HOW_TO_TRUST: &str =
-    "run `nigiri trust add --yes PATH` and restart Nigiri, or pass `--trust` to load it for one run";
+const HOW_TO_TRUST: &str = "run `nigiri trust add --yes PATH` and restart Nigiri, or pass `--trust` to load it for one run";
 const CLEAR_THE_REJECTION: &str = "or `nigiri trust remove PATH` to clear the decision";
 const REJECTION_NOT_SAVED: &str = "folder rejection was not saved";
 

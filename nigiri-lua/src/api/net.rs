@@ -8,6 +8,7 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
 use arc_swap::ArcSwap;
+use mlua::{Lua, LuaString, Result as LuaResult, Table, UserDataRef, Value as LuaValue};
 use nigiri_config::split_host_port;
 use nigiri_lua_macro::{lua_class, lua_fn, lua_table};
 use nigiri_providers::headers::parse_headers;
@@ -17,7 +18,6 @@ use nigiri_providers::http::{
 };
 use nigiri_providers::{Timeouts, client_builder};
 use nigiri_storage::blocking;
-use mlua::{Lua, LuaString, Result as LuaResult, Table, UserDataRef, Value as LuaValue};
 use regex::bytes::Regex;
 use reqwest::header::{CONTENT_LENGTH, HeaderMap, HeaderValue, USER_AGENT as USER_AGENT_NAME};
 use reqwest::{Client, Error as ReqwestError, Method, Request, Response};

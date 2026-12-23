@@ -6,8 +6,8 @@ use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use nigiri_lua_macro::{lua_fn, lua_table};
 use mlua::{Function, Lua, RegistryKey, Result as LuaResult, Table, Value};
+use nigiri_lua_macro::{lua_fn, lua_table};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::api::util::command::{

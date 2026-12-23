@@ -2,8 +2,8 @@ use std::sync::{Arc, OnceLock};
 
 use crate::api::util::pair::{Pair, try_pair};
 use crate::language::Language;
-use nigiri_lua_macro::{lua_class, lua_fn};
 use mlua::{Function, Lua, Result as LuaResult, Table, UserDataRef, Value as LuaValue};
+use nigiri_lua_macro::{lua_class, lua_fn};
 use tree_sitter::Tree;
 
 use super::tree::LuaTree;

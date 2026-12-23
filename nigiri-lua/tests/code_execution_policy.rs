@@ -639,7 +639,9 @@ fn start_preview_text(code: &str) -> String {
     runtime().block_on(inv.start(&ctx));
     let body = iter::from_fn(|| rx.try_recv().ok())
         .find_map(|env| match env.event {
-            nigiri_agent::AgentEvent::LiveToolBuf { id, body } if id == SCRIPT_TOOL_ID => Some(body),
+            nigiri_agent::AgentEvent::LiveToolBuf { id, body } if id == SCRIPT_TOOL_ID => {
+                Some(body)
+            }
             _ => None,
         })
         .expect("start must publish a preview buf");

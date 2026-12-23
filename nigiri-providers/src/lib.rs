@@ -24,12 +24,12 @@ pub(crate) mod types;
 pub use browser::open_url;
 pub use child_env::{shell_command, strip_provider_keys};
 pub use error::{AgentError, Overflow};
-pub use nigiri_storage::sessions::add_cost;
 pub use model::{
     FactSource, FactSources, FastPricing, Model, ModelEntry, ModelError, ModelFamily, ModelInfo,
     ModelPricing, ModelTier, ThinkingOption, ThinkingSupport, TokenUsage, format_elapsed,
     format_tokens,
 };
+pub use nigiri_storage::sessions::add_cost;
 pub use pricing::{model_cost, settle_session};
 pub use providers::catalog::ProviderData;
 pub use providers::catalog::{

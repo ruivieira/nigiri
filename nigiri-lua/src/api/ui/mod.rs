@@ -2,12 +2,12 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use mlua::{Lua, Result as LuaResult, Table};
 use nigiri_agent::UiWaker;
 use nigiri_agent::tools::compact_duration;
 use nigiri_highlight::{DEFAULT_COLOR_NAME, SegmentColor};
 use nigiri_lua_macro::{lua_fn, lua_table};
 use nigiri_storage::id::{NigiriId, NigiriIdParseError};
-use mlua::{Lua, Result as LuaResult, Table};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::mpsc::unbounded_channel;
 
@@ -111,7 +111,12 @@ impl HintStore {
     /// Empty {spans} clear. Without a session they wipe every slot of the
     /// plugin, so a plain `set_status_hint(nil)` still hides all it shows,
     /// like it did back when a plugin had only one hint.
-    pub fn set(&mut self, plugin: Arc<str>, session: Option<NigiriId>, spans: Vec<(String, String)>) {
+    pub fn set(
+        &mut self,
+        plugin: Arc<str>,
+        session: Option<NigiriId>,
+        spans: Vec<(String, String)>,
+    ) {
         match (spans.is_empty(), session) {
             (false, _) => {
                 self.hints.insert((plugin, session), spans);
@@ -1819,8 +1824,8 @@ mod tests {
     use crate::api::util::convert::{REQUIRED_ERR, UNKNOWN_FIELD_ERR, lua_to_json};
     use crate::plugin_permissions::{Permission, PluginPermissions, denied_error};
     use crate::runtime::mark_loaded;
-    use nigiri_highlight::StyledSegment;
     use mlua::Lua;
+    use nigiri_highlight::StyledSegment;
     use test_case::test_case;
     use tokio::sync::mpsc::UnboundedSender;
     use tokio::sync::mpsc::unbounded_channel;

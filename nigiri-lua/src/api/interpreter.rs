@@ -7,15 +7,15 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use futures::future::join_all;
+use mlua::{
+    Function, IntoLuaMulti, Lua, MultiValue, Result as LuaResult, Table, Value as LuaValue,
+};
 use nigiri_agent::cancel::CancelToken;
 use nigiri_agent::tools::interpreter_bridge::build_tool_input;
 use nigiri_interpreter::error::InterpreterError;
 use nigiri_interpreter::runner::{self, FileFn, FileOp, ToolFn};
 use nigiri_interpreter::{AsyncResolver, PendingCall};
 use nigiri_lua_macro::{lua_fn, lua_table};
-use mlua::{
-    Function, IntoLuaMulti, Lua, MultiValue, Result as LuaResult, Table, Value as LuaValue,
-};
 use serde_json::Value;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio::sync::oneshot;

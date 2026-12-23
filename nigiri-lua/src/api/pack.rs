@@ -4,11 +4,11 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use mlua::{Lua, MultiValue, RegistryKey, Result as LuaResult, Table, Value as LuaValue};
 use nigiri_lua_macro::{lua_fn, lua_table};
 use nigiri_pack::Spec;
 use nigiri_pack::lockfile::Lockfile;
 use nigiri_pack::manager::Manager;
-use mlua::{Lua, MultiValue, RegistryKey, Result as LuaResult, Table, Value as LuaValue};
 use tokio::task::spawn_blocking;
 
 use crate::api::util::convert::reject_unknown_fields;
@@ -244,7 +244,9 @@ fn packadd(lua: &Lua, name: String) -> LuaResult<()> {
         .app_data_mut::<PackDeclarations>()
         .ok_or_else(|| mlua::Error::runtime("pack: not available here"))?;
     if declarations.drained {
-        return Err(mlua::Error::runtime(format!("nigiri.packadd: {AFTER_LOAD}")));
+        return Err(mlua::Error::runtime(format!(
+            "nigiri.packadd: {AFTER_LOAD}"
+        )));
     }
     let operation = PackOp::Activate { name };
     if !declarations.pending.contains(&operation) {
@@ -602,8 +604,12 @@ mod tests {
         lock.record("alpha", "https://example.com/alpha", TEST_REV);
         lock.record("legacy", "https://example.com/legacy", TEST_REV);
         for name in ["alpha", "legacy"] {
-            std::fs::create_dir_all(nigiri_pack::paths::revision_dir(site.path(), name, TEST_REV))
-                .unwrap();
+            std::fs::create_dir_all(nigiri_pack::paths::revision_dir(
+                site.path(),
+                name,
+                TEST_REV,
+            ))
+            .unwrap();
         }
         let declarations = store(&lua).clone();
         let paths = recorded_paths(&lock, Some(site.path()));

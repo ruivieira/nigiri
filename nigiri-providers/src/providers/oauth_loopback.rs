@@ -29,8 +29,7 @@ const MIN_RAW_CODE_LEN: usize = 20;
 
 const SUCCESS_HTML: &str =
     "<html><body><h1>Authentication successful</h1><p>You can close this tab.</p></body></html>";
-const FAILURE_HTML: &str =
-    "<html><body><h1>Authentication failed</h1><p>Return to Nigiri and try again.</p></body></html>";
+const FAILURE_HTML: &str = "<html><body><h1>Authentication failed</h1><p>Return to Nigiri and try again.</p></body></html>";
 const NOT_FOUND_HTML: &str = "<html><body><h1>Not found</h1></body></html>";
 
 const STATE_MISMATCH: &str = "OAuth authorization failed: state mismatch";

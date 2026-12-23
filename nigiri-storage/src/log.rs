@@ -557,7 +557,10 @@ mod tests {
         w.flush().unwrap();
 
         for i in TEST_MAX_FILES..=stranded {
-            assert!(!file_path(tmp.path(), i).exists(), "nigiri.{i}.log survived");
+            assert!(
+                !file_path(tmp.path(), i).exists(),
+                "nigiri.{i}.log survived"
+            );
         }
     }
 

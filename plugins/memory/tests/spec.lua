@@ -739,7 +739,11 @@ case_tmp("append_note_peels_a_frontmatter_block_off_content", function(dir)
   write_mem(dir, "log.md", { "auth" }, "one\n")
   local res = append_note(dir, "log.md", "---\ntags:\n  - net\n---\ntwo\n")
   assert(res.llm_output:find("kept the tags", 1, true), res.llm_output)
-  eq(nigiri.fs.read(nigiri.fs.joinpath(dir, "log.md")), ONE_TAG .. "one\ntwo\n", "the inline header never reaches the body")
+  eq(
+    nigiri.fs.read(nigiri.fs.joinpath(dir, "log.md")),
+    ONE_TAG .. "one\ntwo\n",
+    "the inline header never reaches the body"
+  )
 end)
 
 case_tmp("append_note_lands_the_delta_on_a_line_of_its_own", function(dir)

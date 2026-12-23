@@ -7,6 +7,10 @@ use std::pin::pin;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use mlua::{
+    Either as LuaEither, Function, IntoLua, IntoLuaMulti, Lua, LuaSerdeExt, Result as LuaResult,
+    Table, UserData, UserDataRef, Value as LuaValue,
+};
 use nigiri_agent::agent::{LoadedInstructions, tool_dispatch};
 use nigiri_agent::cancel::{CancelMap, CancelSlot, CancelToken};
 use nigiri_agent::permissions::{PermissionAnswer, TaggedAnswer};
@@ -37,10 +41,6 @@ use nigiri_providers::{
 use nigiri_storage::id::NigiriId;
 use nigiri_storage::now_epoch;
 use nigiri_storage::sessions::StoredThinking;
-use mlua::{
-    Either as LuaEither, Function, IntoLua, IntoLuaMulti, Lua, LuaSerdeExt, Result as LuaResult,
-    Table, UserData, UserDataRef, Value as LuaValue,
-};
 use serde::Serialize;
 use serde_json::Value as JsonValue;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -2566,6 +2566,7 @@ fn call_local_tool(
 mod tests {
     use futures::FutureExt;
     use futures::future::select;
+    use mlua::AnyUserData;
     use nigiri_agent::prompt::{PromptId, ResolvedPrompts, Slot, SlotEntry};
     use nigiri_agent::tools::test_support::{mock_tool, stub_ctx_with, stub_seed};
     use nigiri_agent::tools::{ToolAudience, ToolSource};
@@ -2582,7 +2583,6 @@ mod tests {
     };
     use nigiri_storage::id::SessionRef;
     use nigiri_storage::sessions::Effort;
-    use mlua::AnyUserData;
     use serde_json::json;
     use std::iter;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -4400,7 +4400,8 @@ mod tests {
         let (run_trigger, run) = CancelToken::new();
         let (ctx, call) = call_ctx(&run, Some(CALL_ID));
         let sess = native_session(&lua, &ctx).await;
-        let _call_trigger = moved.then(|| call.move_to(home(NigiriId::generate(), CALL_ID)).unwrap());
+        let _call_trigger =
+            moved.then(|| call.move_to(home(NigiriId::generate(), CALL_ID)).unwrap());
 
         ctx.subagent_cancels.cancel_all();
         assert!(!session_cancelled(&sess));

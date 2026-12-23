@@ -15,7 +15,9 @@ use nigiri_config::ThinkingDisplay;
 use nigiri_storage::frame::FactsUpdate;
 use nigiri_storage::intern;
 pub use nigiri_storage::sessions::Effort;
-use nigiri_storage::sessions::{MIN_THINKING_BUDGET, StoredThinking, THINKING_ADAPTIVE, TitleSource};
+use nigiri_storage::sessions::{
+    MIN_THINKING_BUDGET, StoredThinking, THINKING_ADAPTIVE, TitleSource,
+};
 use serde::ser::SerializeStruct;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value, json};

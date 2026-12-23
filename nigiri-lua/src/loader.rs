@@ -434,7 +434,11 @@ impl PluginHost {
         init_files: InitFiles,
         warnings: &mut Vec<String>,
     ) -> Result<Option<RawConfig>, PluginError> {
-        self.load_init_files_from_dir(init_files, nigiri_storage::paths::config_dir().ok(), warnings)
+        self.load_init_files_from_dir(
+            init_files,
+            nigiri_storage::paths::config_dir().ok(),
+            warnings,
+        )
     }
 
     fn load_init_files_from_dir(
@@ -2175,8 +2179,11 @@ mod tests {
     #[test]
     fn a_unique_bind_fails_on_a_key_another_plugin_holds() {
         let host = PluginHost::new(Arc::new(ToolRegistry::new())).unwrap();
-        host.load_source("first", r#"nigiri.keymap.set("n", "<C-g>", function() end)"#)
-            .unwrap();
+        host.load_source(
+            "first",
+            r#"nigiri.keymap.set("n", "<C-g>", function() end)"#,
+        )
+        .unwrap();
 
         let err = host
             .load_source(
@@ -2199,8 +2206,11 @@ mod tests {
     #[test]
     fn del_from_another_plugin_leaves_the_key_alone() {
         let host = PluginHost::new(Arc::new(ToolRegistry::new())).unwrap();
-        host.load_source("first", r#"nigiri.keymap.set("n", "<C-g>", function() end)"#)
-            .unwrap();
+        host.load_source(
+            "first",
+            r#"nigiri.keymap.set("n", "<C-g>", function() end)"#,
+        )
+        .unwrap();
 
         host.load_source("second", r#"nigiri.keymap.del("n", "<C-g>")"#)
             .unwrap();

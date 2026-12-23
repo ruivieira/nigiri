@@ -82,8 +82,9 @@ use crate::color_compat;
 use crate::components::input::Submission;
 use crate::components::keybindings::key;
 use crate::components::model_picker::PickerMemory;
+use crate::components::plugin_list::{PluginInfo, PluginRunOutput, PluginRunner};
 use crate::components::usage_modal::{ProviderQuota, UsageFetchState};
-use crate::components::{Action, ExitRequest};
+use crate::components::{Action, DisplayRole, ExitRequest};
 use crate::decor_worker;
 use crate::input::InputReader;
 use crate::present::{Caret, present};
@@ -99,6 +100,7 @@ const AGENT_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(3);
 const DELETE_FOCUSED_ERR: &str = "cannot delete the focused session";
 const NOT_LIVE_ERR: &str = "session not live";
 const PACK_PREPARING: &str = "Checking packages...";
+const NO_PLUGIN_OUTPUT: &str = "(no output)";
 const PACK_BUSY_ERR: &str = "a package command is already running";
 const UNKNOWN_MODE_ERR: &str = "unknown mode; expected \"build\" or \"plan\"";
 const PACK_PANIC_ERR: &str = "the package command stopped unexpectedly";
@@ -129,6 +131,8 @@ pub struct EventLoopParams {
     pub model: Model,
     pub needs_login: bool,
     pub commands: Vec<CustomCommand>,
+    pub plugin_list: Arc<[PluginInfo]>,
+    pub plugin_runner: Arc<dyn PluginRunner>,
     pub sessions: Vec<OpenSession>,
     pub focused: usize,
     pub startup_warnings: Vec<String>,
@@ -503,6 +507,7 @@ struct SpawnCtx {
     permissions: Arc<PermissionManager>,
     timeouts: Timeouts,
     custom_commands: Arc<[CustomCommand]>,
+    plugin_list: Arc<[PluginInfo]>,
     lua_command_reader: LuaCommandReader,
     keymap_reader: KeymapReader,
     hint_reader: HintReader,
@@ -572,6 +577,7 @@ impl SpawnCtx {
             self.input_history_size,
             permissions,
             Arc::clone(&self.custom_commands),
+            Arc::clone(&self.plugin_list),
             self.lua_event_handle.clone(),
         );
         app.trust = self.trust.clone();
@@ -676,6 +682,9 @@ pub(crate) struct EventLoop<'t> {
     models_fetched: Arc<Notify>,
     ui_action_rx: UnboundedReceiver<UiAction>,
     ui_waker: UiWaker,
+    plugin_runner: Arc<dyn PluginRunner>,
+    plugin_runs_tx: UnboundedSender<PluginRunResult>,
+    plugin_runs_rx: UnboundedReceiver<PluginRunResult>,
     /// One package command at a time. The work runs as its own task, so a
     /// second `/packupdate` would otherwise race the first over the same clones
     /// and locks.
@@ -817,6 +826,13 @@ impl SlotWaiters {
     }
 }
 
+/// The result of a plugin run hook, returned to the tab that started it.
+struct PluginRunResult {
+    session_id: NigiriId,
+    plugin: String,
+    result: Result<PluginRunOutput, String>,
+}
+
 /// One item from any of the event loop's sources; `None` from `next_wake`
 /// means the wait timed out (animation/idle tick).
 enum Wake {
@@ -832,6 +848,7 @@ enum Wake {
     Agent(usize, Box<nigiri_agent::Envelope>),
     Shell(usize, ShellEvent),
     Warn(String),
+    PluginRun(PluginRunResult),
     Pack(Box<PackPreparation>),
     /// `None` when the read panicked, which dropped its reply.
     SessionOpened(Option<Box<OpenedSession>>),
@@ -959,6 +976,8 @@ impl<'t> EventLoop<'t> {
             mut model,
             needs_login,
             commands,
+            plugin_list,
+            plugin_runner,
             sessions,
             focused,
             mut startup_warnings,
@@ -1040,6 +1059,7 @@ impl<'t> EventLoop<'t> {
             permissions,
             timeouts,
             custom_commands: Arc::from(commands),
+            plugin_list,
             lua_command_reader,
             keymap_reader,
             hint_reader,
@@ -1088,6 +1108,7 @@ impl<'t> EventLoop<'t> {
         for warning in startup_warnings {
             app.queue_flash(warning);
         }
+        let (plugin_runs_tx, plugin_runs_rx) = unbounded_channel();
         if let Some(alert) = startup_alert {
             app.open_alert(alert);
         }
@@ -1109,6 +1130,9 @@ impl<'t> EventLoop<'t> {
             models_fetched: bg.models_fetched,
             ui_action_rx,
             ui_waker,
+            plugin_runner,
+            plugin_runs_tx,
+            plugin_runs_rx,
             pack: None,
             opening: None,
             queued_focus: VecDeque::new(),
@@ -1261,6 +1285,7 @@ impl<'t> EventLoop<'t> {
             () = self.ui_waker.woken() => Wake::PluginWindow,
             () = decor_worker::wakes().woken() => Wake::Decor,
             Some(warning) = self.warn_rx.recv() => Wake::Warn(warning),
+            Some(run) = self.plugin_runs_rx.recv() => Wake::PluginRun(run),
             preparation = pack_done(&mut self.pack) => Wake::Pack(Box::new(preparation)),
             answer = answered(&mut self.opening) => Wake::SessionOpened(answer),
             Some(landed) = self.slots.next_built() => Wake::SlotBuilt(landed),
@@ -1278,6 +1303,7 @@ impl<'t> EventLoop<'t> {
             Wake::Agent(i, envelope) => self.handle_agent(i, envelope),
             Wake::Shell(i, event) => self.sessions[i].app.handle_shell_event(event),
             Wake::Warn(warning) => self.focused_app().flash(warning),
+            Wake::PluginRun(run) => self.finish_plugin_run(run),
             Wake::Pack(preparation) => self.finish_pack(*preparation),
             Wake::SessionOpened(answer) => self.finish_open(answer),
             Wake::ModelsDiscovered => self.rebuild_models(),
@@ -2657,6 +2683,19 @@ impl<'t> EventLoop<'t> {
                 );
             }
             Action::PreparePack(command) => self.start_pack(idx, command),
+            Action::RunPlugin { plugin } => {
+                let session_id = self.sessions[idx].id();
+                let runner = Arc::clone(&self.plugin_runner);
+                let tx = self.plugin_runs_tx.clone();
+                tokio::task::spawn_blocking(move || {
+                    let result = runner.run(&plugin);
+                    let _ = tx.send(PluginRunResult {
+                        session_id,
+                        plugin,
+                        result,
+                    });
+                });
+            }
             Action::Suspend if !terminal::can_suspend() => {
                 self.sessions[idx].app.flash(SUSPEND_UNAVAILABLE_MSG.into())
             }
@@ -2743,6 +2782,41 @@ impl<'t> EventLoop<'t> {
     fn finish_pack(&mut self, preparation: PackPreparation) {
         let actions = self.focused_app().handle_pack_preparation(preparation);
         self.dispatch(self.focused, actions);
+    }
+
+    fn finish_plugin_run(&mut self, run: PluginRunResult) {
+        let Some(idx) = self
+            .sessions
+            .iter()
+            .position(|rt| rt.id() == run.session_id)
+        else {
+            return;
+        };
+        let (role, text) = match run.result {
+            Ok(PluginRunOutput {
+                text,
+                is_error: false,
+            }) => {
+                let text = if text.trim().is_empty() {
+                    NO_PLUGIN_OUTPUT.to_owned()
+                } else {
+                    text
+                };
+                (DisplayRole::Notice, format!("{}: {text}", run.plugin))
+            }
+            Ok(PluginRunOutput {
+                text,
+                is_error: true,
+            }) => (
+                DisplayRole::Error,
+                format!("plugin {} failed: {text}", run.plugin),
+            ),
+            Err(error) => (
+                DisplayRole::Error,
+                format!("plugin {} failed: {error}", run.plugin),
+            ),
+        };
+        self.sessions[idx].app.show_chat_message(role, text);
     }
 
     fn refresh_models(&self) {

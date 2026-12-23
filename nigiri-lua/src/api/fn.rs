@@ -4,9 +4,9 @@ use std::pin::pin;
 use std::sync::Arc;
 use std::time::Duration;
 
+use mlua::{Function, Lua, RegistryKey, Result as LuaResult, Table, Value};
 use nigiri_lua_macro::{lua_fn, lua_table};
 use nigiri_storage::id::NigiriId;
-use mlua::{Function, Lua, RegistryKey, Result as LuaResult, Table, Value};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::time::sleep;
 

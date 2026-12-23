@@ -3,11 +3,11 @@
 
 use std::sync::Arc;
 
+use mlua::{Either as LuaEither, Lua, LuaSerdeExt, Result as LuaResult, Table, UserDataRef, Value};
 use nigiri_agent::SessionMailbox;
 use nigiri_lua_macro::{lua_fn, lua_table};
 use nigiri_providers::RequestOptions;
 use nigiri_storage::id::NigiriId;
-use mlua::{Either as LuaEither, Lua, LuaSerdeExt, Result as LuaResult, Table, UserDataRef, Value};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::api::agent::{delivery, plugin_input};

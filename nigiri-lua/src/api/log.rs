@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use nigiri_lua_macro::{lua_fn, lua_table};
 use mlua::Lua;
+use nigiri_lua_macro::{lua_fn, lua_table};
 
 /// Emit a DEBUG-level log message. Useful for development and troubleshooting.
 /// The message is tagged with the plugin name automatically.

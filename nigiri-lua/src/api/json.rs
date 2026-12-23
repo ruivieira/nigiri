@@ -1,5 +1,5 @@
-use nigiri_lua_macro::{lua_class, lua_fn, lua_table};
 use mlua::{AnyUserData, Lua, LuaString, Result as LuaResult, Table, Value};
+use nigiri_lua_macro::{lua_class, lua_fn, lua_table};
 
 use super::util::convert::{Luanil, TableExt, json_to_lua_with, lua_to_json};
 use super::util::pair::{Pair, pair, try_pair};
@@ -141,8 +141,8 @@ lua_table! {
 mod tests {
     use std::sync::Arc;
 
-    use nigiri_providers::{ImageMediaType, ImageSource};
     use mlua::{Lua, Value};
+    use nigiri_providers::{ImageMediaType, ImageSource};
     use test_case::test_case;
 
     use crate::api::image::LuaImage;

@@ -27,7 +27,7 @@ async fn load_stack(
     )
     .context("initialize lua plugin host")?;
 
-    let (config, warnings) = super::load_plugins(
+    let (config, warnings, _) = super::load_plugins(
         &mut plugin_host,
         cli.no_plugins,
         super::BuiltinFailure::Fatal,

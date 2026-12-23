@@ -719,6 +719,13 @@ impl Chat {
         self.enable_auto_scroll();
     }
 
+    pub(crate) fn show_chat_message(&mut self, role: DisplayRole, text: impl Into<String>) {
+        self.flush();
+        self.messages_panel
+            .push(DisplayMessage::new(role, text.into()));
+        self.enable_auto_scroll();
+    }
+
     pub fn shell_tool_start(&mut self, event: ToolStartEvent) {
         self.messages_panel.tool_start(event);
     }

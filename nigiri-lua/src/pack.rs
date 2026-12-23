@@ -873,7 +873,9 @@ pub fn plan_command(
             let names = match name {
                 Some(name) => {
                     if !is_declared(name) {
-                        return Err(format!("{name}: not a package declared with nigiri.pack.add"));
+                        return Err(format!(
+                            "{name}: not a package declared with nigiri.pack.add"
+                        ));
                     }
                     if !installed.contains(name) {
                         return Err(format!("{name}: not installed, so it cannot be updated"));
@@ -1036,9 +1038,9 @@ async fn prepare_pack_ops_at(
     lock_path: &Path,
 ) -> PackPreparation {
     let mut report = PackReport::default();
-    let guard = match nigiri_pack::lock::Lock::acquire_retrying_async(nigiri_pack::paths::sidecar_lock(
-        lock_path,
-    ))
+    let guard = match nigiri_pack::lock::Lock::acquire_retrying_async(
+        nigiri_pack::paths::sidecar_lock(lock_path),
+    )
     .await
     {
         Ok(guard) => guard,
@@ -1965,11 +1967,19 @@ mod tests {
     }
 
     /// Sets up a site where `name` is installed from `src` at one revision.
-    fn installed_site(name: &str, src: &str) -> (tempfile::TempDir, nigiri_pack::lockfile::Lockfile) {
+    fn installed_site(
+        name: &str,
+        src: &str,
+    ) -> (tempfile::TempDir, nigiri_pack::lockfile::Lockfile) {
         let site = tempfile::TempDir::new().unwrap();
         let mut lock = nigiri_pack::lockfile::Lockfile::default();
         lock.record(name, src, TEST_REV);
-        fs::create_dir_all(nigiri_pack::paths::revision_dir(site.path(), name, TEST_REV)).unwrap();
+        fs::create_dir_all(nigiri_pack::paths::revision_dir(
+            site.path(),
+            name,
+            TEST_REV,
+        ))
+        .unwrap();
         (site, lock)
     }
 
@@ -2522,7 +2532,9 @@ mod tests {
                 .rev,
             fixture.old_rev
         );
-        assert!(!nigiri_pack::paths::revision_dir(&fixture.site, "demo", &fixture.new_rev).exists());
+        assert!(
+            !nigiri_pack::paths::revision_dir(&fixture.site, "demo", &fixture.new_rev).exists()
+        );
     }
 
     #[tokio::test]
@@ -2587,7 +2599,9 @@ mod tests {
             panic!("a normal update needs review");
         };
         drop(plan);
-        assert!(!nigiri_pack::paths::revision_dir(&fixture.site, "demo", &fixture.new_rev).exists());
+        assert!(
+            !nigiri_pack::paths::revision_dir(&fixture.site, "demo", &fixture.new_rev).exists()
+        );
         assert_eq!(
             read_lockfile(Some(&fixture.lock_path))
                 .unwrap()

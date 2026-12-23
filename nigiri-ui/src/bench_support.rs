@@ -83,6 +83,7 @@ pub fn app(storage: StateDir) -> App {
         INPUT_HISTORY_SIZE,
         permissions,
         Arc::from([]),
+        Arc::from([]),
         EventHandle::disconnected_for_test(),
     )
 }

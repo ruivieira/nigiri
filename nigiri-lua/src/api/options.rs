@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
 
-use nigiri_lua_macro::lua_fn;
 use mlua::{Lua, Result as LuaResult, Table, Value as LuaValue};
+use nigiri_lua_macro::lua_fn;
 use serde_json::{Map as JsonMap, Value as JsonValue};
 
 use crate::api::util::convert::{TableExt, json_to_lua};

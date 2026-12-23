@@ -2,8 +2,8 @@ use std::collections::HashMap;
 use std::convert::identity;
 use std::sync::Arc;
 
-use nigiri_lua_macro::{lua_class, lua_fn, lua_table};
 use mlua::{Lua, LuaString, MultiValue, Value as LuaValue, ffi};
+use nigiri_lua_macro::{lua_class, lua_fn, lua_table};
 use regex::{Error as RegexError, Regex};
 use tree_sitter::{Query, QueryCursor, QueryPredicateArg, StreamingIterator};
 

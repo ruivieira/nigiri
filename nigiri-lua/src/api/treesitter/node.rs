@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use nigiri_lua_macro::{lua_class, lua_fn};
 use mlua::{AnyUserData, Error, Function, Lua, MultiValue, Result as LuaResult, Value};
+use nigiri_lua_macro::{lua_class, lua_fn};
 use tree_sitter::{Node, Point, Tree};
 
 use super::tree::LuaTree;

@@ -65,6 +65,7 @@ impl App {
             | KeyboardOwner::ModelPicker
             | KeyboardOwner::LoginPicker
             | KeyboardOwner::McpPicker
+            | KeyboardOwner::PluginList
             | KeyboardOwner::Permissions => picker,
             KeyboardOwner::Alert
             | KeyboardOwner::PackReview
@@ -370,6 +371,12 @@ impl App {
         }
         if self.mcp_picker.is_open() {
             record(KeyboardOwner::McpPicker, self.mcp_picker.view(frame, full));
+        }
+        if self.plugin_list.is_open() {
+            record(
+                KeyboardOwner::PluginList,
+                self.plugin_list.view(frame, full),
+            );
         }
         if self.permissions_picker.is_open() {
             record(
