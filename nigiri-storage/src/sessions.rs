@@ -1907,14 +1907,15 @@ fn scan_headers(cwd: Option<&str>, dir: &Path) -> Result<Vec<SessionSummary>, St
 
 const TAIL_BUF: u64 = 4096;
 
+fn read_header<H: DeserializeOwned>(file: &File) -> Option<H> {
+    let mut line = String::new();
+    BufReader::new(file).read_line(&mut line).ok()?;
+    serde_json::from_str(line.trim_end()).ok()
+}
+
 fn scan_jsonl_header(path: &Path) -> Option<ScannedHeader> {
     let mut file = File::open(path).ok()?;
-    let header: JsonlHeader = {
-        let mut reader = BufReader::new(&file);
-        let mut line = String::new();
-        reader.read_line(&mut line).ok()?;
-        serde_json::from_str(line.trim_end()).ok()?
-    };
+    let header: JsonlHeader = read_header(&file)?;
     check_log_format(header.v).ok()?;
 
     let (title, updated_at) =
@@ -2066,12 +2067,7 @@ fn read_last_meta_usage(file: &mut File) -> Option<LastMeta> {
 
 fn scan_usage_jsonl(path: &Path) -> Option<SessionUsage> {
     let mut file = File::open(path).ok()?;
-    let header: UsageScanHeader = {
-        let mut reader = BufReader::new(&file);
-        let mut line = String::new();
-        reader.read_line(&mut line).ok()?;
-        serde_json::from_str(line.trim_end()).ok()?
-    };
+    let header: UsageScanHeader = read_header(&file)?;
     check_log_format(header.v).ok()?;
 
     let LastMeta {
@@ -2660,10 +2656,7 @@ where
 
     pub fn started_at_in(id: NigiriId, dir: &Path) -> Option<u64> {
         let path = locate_session_file(dir, id)?;
-        let mut file = File::open(path).ok()?;
-        let mut line = String::new();
-        BufReader::new(&mut file).read_line(&mut line).ok()?;
-        let header: JsonlHeader = serde_json::from_str(line.trim_end()).ok()?;
+        let header: JsonlHeader = read_header(&File::open(path).ok()?)?;
         Some(header.created_at)
     }
 
