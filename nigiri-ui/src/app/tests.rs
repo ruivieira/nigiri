@@ -27,6 +27,7 @@ use crate::highlight::TAB_SPACES;
 use crate::markdown::TRUNCATION_PREFIX;
 use crate::repaint::expect::{OWED, QUIET};
 use crate::selection::{RowPos, SelectableZone, SelectionState, SelectionZone};
+use crate::splash::SplashStats;
 use crate::text_buffer::{Decoration, EDIT_CONFLICT_ERR, INPUT_REPLACED_ERR, Mark};
 use crate::theme;
 use arc_swap::ArcSwap;
@@ -3020,7 +3021,10 @@ fn page_keys_scroll_the_transcript_by_one_page() {
     let backend = ratatui::backend::TestBackend::new(area.width, area.bottom());
     let mut terminal = ratatui::Terminal::new(backend).unwrap();
     terminal
-        .draw(|frame| app.active_chat().view(frame, area, false, true, &[]))
+        .draw(|frame| {
+            app.active_chat()
+                .view(frame, area, false, true, &[], SplashStats::default())
+        })
         .unwrap();
     let down = app.active_chat().win_view();
     assert_eq!(
@@ -3118,7 +3122,10 @@ fn app_with_transcript(zone: Rect) -> App {
     let backend = ratatui::backend::TestBackend::new(zone.width, zone.bottom());
     let mut terminal = ratatui::Terminal::new(backend).unwrap();
     terminal
-        .draw(|frame| app.active_chat().view(frame, zone, false, true, &[]))
+        .draw(|frame| {
+            app.active_chat()
+                .view(frame, zone, false, true, &[], SplashStats::default())
+        })
         .unwrap();
     app
 }
@@ -13611,7 +13618,10 @@ fn clicking_a_moved_row_whose_tab_is_gone_takes_the_rows_own_click() {
     set_zone(&mut app, SelectionZone::Messages, zone);
     let mut terminal = Terminal::new(TestBackend::new(zone.width, zone.bottom())).unwrap();
     terminal
-        .draw(|frame| app.active_chat().view(frame, zone, false, true, &[]))
+        .draw(|frame| {
+            app.active_chat()
+                .view(frame, zone, false, true, &[], SplashStats::default())
+        })
         .unwrap();
     app.active_chat().scroll_to_top();
     let area = app.msg_area();

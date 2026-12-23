@@ -100,6 +100,7 @@ use crate::plugin_permissions::{
     Ceiling, Permission, PluginPermissions, PluginReach, denied_error, grant_hint,
     load_plugin_permissions,
 };
+use crate::stats::{PluginSkills, StartupStats};
 
 const INTERRUPT_SHUTDOWN_MSG: &str = "plugin interrupted: host shutting down";
 const INTERRUPT_CANCELLED_MSG: &str = "plugin interrupted: task cancelled";
@@ -3847,6 +3848,8 @@ struct PluginOwner {
     /// What this load granted the plugin. Kept past the load so a slot layer
     /// can be weighed against the authority of each call it filters.
     permissions: PluginPermissions,
+    /// Whether this load is a plugin rather than an `init.lua` config chunk.
+    counted: bool,
 }
 
 type PluginMap = Rc<RefCell<HashMap<Arc<str>, PluginOwner>>>;
@@ -3868,6 +3871,7 @@ struct LuaRuntime {
     bundled: BundledModules,
     codegen_queue: CodegenQueue,
     ui_action_tx: Option<UnboundedSender<UiAction>>,
+    stats: Arc<StartupStats>,
 }
 
 impl LuaRuntime {
@@ -3883,6 +3887,7 @@ impl LuaRuntime {
         jit: bool,
         plugin_rules: Arc<PluginRuleStore>,
         layered: Arc<LayeredTools>,
+        stats: Arc<StartupStats>,
     ) -> Result<Self, PluginError> {
         let lua = Lua::new();
         let jit = jit && unsafe { ffi::luau_codegen_supported() != 0 };
@@ -3941,6 +3946,8 @@ impl LuaRuntime {
         lua.set_app_data(hint_writer);
         lua.set_app_data(PlanRowHandlers::default());
         lua.set_app_data(Arc::clone(&registry));
+        lua.set_app_data(Arc::clone(&stats));
+        lua.set_app_data(PluginSkills::default());
         language::install(&lua);
 
         let plugins: PluginMap = Rc::new(RefCell::new(HashMap::new()));
@@ -3994,6 +4001,7 @@ impl LuaRuntime {
             },
             codegen_queue: jit.then(Arc::default),
             ui_action_tx,
+            stats,
         })
     }
 
@@ -4073,7 +4081,21 @@ impl LuaRuntime {
                 }
             }
         }
+        let skills_total = self
+            .lua
+            .app_data_mut::<PluginSkills>()
+            .and_then(|mut store| store.remove(name));
+        if let Some(total) = skills_total {
+            self.stats.set_skills(total);
+        }
+        self.sync_plugin_count();
         revision_guard
+    }
+
+    fn sync_plugin_count(&self) {
+        let plugins = self.plugins.borrow();
+        let counted = plugins.values().filter(|owner| owner.counted).count();
+        self.stats.set_plugins(counted);
     }
 
     /// Calls a hint's content function with `{ session_id = ... }` naming the
@@ -4501,8 +4523,10 @@ impl LuaRuntime {
                 tools: keys,
                 revision_guard,
                 permissions,
+                counted: config.is_none(),
             },
         );
+        self.sync_plugin_count();
         if package {
             with_packs(&self.lua, |packs| packs.active.insert(name.to_string()));
         }
@@ -5860,6 +5884,7 @@ pub(crate) struct LuaThread {
     /// Shared with the runtime too: Esc on a plugin task closes its session
     /// from the event loop, with no Lua-thread hop.
     pub background: BackgroundTasks,
+    pub stats: Arc<StartupStats>,
     pub join: Option<JoinHandle<()>>,
     pub shutdown: Arc<AtomicBool>,
     pub command_reader: LuaCommandReader,
@@ -5896,6 +5921,8 @@ pub fn spawn(
     let (ui_action_tx, ui_action_rx) = unbounded_channel::<UiAction>();
     let ui_waker = UiWaker::default();
     let ui_waker_thread = ui_waker.clone();
+    let stats = Arc::new(StartupStats::default());
+    let stats_thread = Arc::clone(&stats);
     let (command_writer, command_reader) = LuaCommandWriter::new();
     let (keymap_writer, keymap_reader) = KeymapWriter::new();
     let (hint_writer, hint_reader) = HintWriter::new();
@@ -5927,6 +5954,7 @@ pub fn spawn(
                 jit,
                 plugin_rules,
                 layered_thread,
+                stats_thread,
             ) {
                 Ok(r) => {
                     r.lua.set_app_data(key_lint_thread);
@@ -6441,6 +6469,7 @@ pub fn spawn(
         moves,
         layered,
         background,
+        stats,
         join: Some(handle),
         shutdown,
         command_reader,

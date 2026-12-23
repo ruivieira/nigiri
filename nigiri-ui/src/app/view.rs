@@ -6,7 +6,9 @@ use crate::components::split_layout::{MIN_CHAT_ROWS, SplitLayout, carve};
 use crate::components::status_bar::{StatusBarContext, UsageStats};
 use crate::components::usage_modal::UsageModalContext;
 use crate::selection::{self, SelectableZone, SelectionZone, ZoneRegistry};
+use crate::splash::SplashStats;
 use crate::theme;
+use nigiri_agent::tools::ToolRegistry;
 use nigiri_lua::{CursorStyle, Split};
 use nigiri_providers::RequestOptions;
 use ratatui::Frame;
@@ -228,12 +230,20 @@ impl App {
         let accent = self.effective_mode_color();
         self.chats[render_chat].set_accent(accent);
         let images_visible = !self.any_overlay_open();
+        let counts = self.lua_event_handle.startup_counts();
+        let stats = SplashStats {
+            skills: counts.skills,
+            plugins: counts.plugins,
+            tools: ToolRegistry::global().iter().len(),
+            mcp: self.mcp_picker.server_count(),
+        };
         self.chats[render_chat].view(
             frame,
             layout.msg_area,
             self.selection_state.is_some(),
             images_visible,
             self.command_palette.lua_commands(),
+            stats,
         );
     }
 

@@ -339,7 +339,14 @@ fn render_sel(
     let mut terminal = ratatui::Terminal::new(backend).unwrap();
     terminal
         .draw(|f| {
-            panel.view(f, f.area(), has_selection, true, &[]);
+            panel.view(
+                f,
+                f.area(),
+                has_selection,
+                true,
+                &[],
+                SplashStats::default(),
+            );
         })
         .unwrap();
     terminal
@@ -3525,7 +3532,7 @@ fn scrollbar_sits_on_the_theme_window_background() {
                 f.area(),
                 f.buffer_mut(),
             );
-            panel.view(f, f.area(), false, true, &[]);
+            panel.view(f, f.area(), false, true, &[], SplashStats::default());
         })
         .unwrap();
 

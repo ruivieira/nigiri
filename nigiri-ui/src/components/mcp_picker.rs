@@ -122,6 +122,10 @@ impl McpPicker {
         self.picker.is_open()
     }
 
+    pub fn server_count(&self) -> usize {
+        self.reader.load().infos.len()
+    }
+
     pub fn handle_paste(&mut self, text: &str) {
         self.picker.handle_paste(text);
     }

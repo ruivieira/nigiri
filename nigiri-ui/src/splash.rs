@@ -122,6 +122,16 @@ const LOGO_BLUE_LIFT: u8 = 15;
 
 const INV_TAU: f32 = 1.0 / TAU;
 const BHASKARA_B: f32 = 4.0 / (PI * PI);
+const STATS_SEPARATOR: &str = " · ";
+
+/// What the idle splash reports about the plugins and resources it loaded.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SplashStats {
+    pub skills: usize,
+    pub plugins: usize,
+    pub tools: usize,
+    pub mcp: usize,
+}
 
 #[inline(always)]
 fn fast_sin(x: f32) -> f32 {
@@ -241,6 +251,7 @@ impl Splash {
         buf: &mut Buffer,
         accent: Color,
         lua_commands: &[LuaCommandInfo],
+        stats: SplashStats,
     ) {
         if area.width < 20 || area.height < 5 {
             return;
@@ -256,7 +267,8 @@ impl Splash {
         let block_height = 8;
         let top_y = area.y + area.height.saturating_sub(block_height) / 2;
         let tag_y = top_y + 1;
-        let help_y = tag_y + 2;
+        let stats_y = tag_y + 1;
+        let help_y = stats_y + 2;
         let tip_y = help_y + 2;
 
         if self.animate {
@@ -264,6 +276,7 @@ impl Splash {
         }
         self.render_logo(area, buf, t, fade, top_y, accent);
         render_tagline(area, buf, fade, tag_y);
+        render_stats(area, buf, fade, stats_y, stats);
         self.render_help(area, buf, fade, help_y, accent);
         self.render_tip(area, buf, fade, tip_y, accent, lua_commands);
         render_version(area, buf, fade, area.y, self.latest_version);
@@ -509,6 +522,17 @@ fn render_tagline(area: Rect, buf: &mut Buffer, fade: f32, y: u16) {
     render_segments(area, buf, y, x_start, &[(TAGLINE, style)]);
 }
 
+fn render_stats(area: Rect, buf: &mut Buffer, fade: f32, y: u16, stats: SplashStats) {
+    let theme = theme::current();
+    let text = format!(
+        "{} skills{STATS_SEPARATOR}{} plugins{STATS_SEPARATOR}{} tools{STATS_SEPARATOR}{} mcp",
+        stats.skills, stats.plugins, stats.tools, stats.mcp
+    );
+    let style = faded_style(theme.foreground, theme.background, MUTED_ALPHA * fade);
+    let x_start = centred_x(area, text.chars().count() as u16);
+    render_segments(area, buf, y, x_start, &[(&text, style)]);
+}
+
 /// A palette color cannot blend, so use the muted color and no DIM.
 fn field_style(accent: Color, bg: Color, muted: Color, frac: f32) -> Style {
     let (Color::Rgb(ac_r, ac_g, ac_b), Color::Rgb(bg_r, bg_g, bg_b)) = (accent, bg) else {
@@ -604,12 +628,31 @@ mod tests {
     const POLLED: &str = "a polled version must appear on screen";
 
     const THINKING_COMMAND: &str = "/thinking";
+    const SAMPLE_STATS: SplashStats = SplashStats {
+        skills: 23,
+        plugins: 4,
+        tools: 7,
+        mcp: 0,
+    };
 
     fn rendered(splash: &Splash) -> String {
         let area = Rect::new(0, 0, 80, 20);
         let mut buf = Buffer::empty(area);
-        splash.render(area, &mut buf, Color::Blue, &[]);
+        splash.render(area, &mut buf, Color::Blue, &[], SplashStats::default());
         buffer_text(&buf)
+    }
+
+    #[test]
+    fn stats_line_reports_each_count() {
+        let mut splash = Splash::new(false);
+        splash.tip_seed = 0;
+        let area = Rect::new(0, 0, 80, 20);
+        let mut buf = Buffer::empty(area);
+        splash.render(area, &mut buf, Color::Blue, &[], SAMPLE_STATS);
+        assert!(
+            buffer_text(&buf).contains("23 skills · 4 plugins · 7 tools · 0 mcp"),
+            "stats line missing"
+        );
     }
 
     /// The top row is left out: it carries the crate version.
@@ -620,7 +663,7 @@ mod tests {
         splash.tip_seed = 0;
         let area = Rect::new(0, 0, width, height);
         let mut buf = Buffer::empty(area);
-        splash.render(area, &mut buf, Color::Blue, &[]);
+        splash.render(area, &mut buf, Color::Blue, &[], SAMPLE_STATS);
 
         let rows: Vec<String> = area
             .rows()
@@ -731,7 +774,7 @@ status_dim = { fg = "magenta" }
         splash.field_offset = 0.0;
         let area = Rect::new(0, 0, 80, 20);
         let mut buf = Buffer::empty(area);
-        splash.render(area, &mut buf, Color::Blue, &[]);
+        splash.render(area, &mut buf, Color::Blue, &[], SplashStats::default());
 
         let cells = || buf.content.iter();
         assert!(

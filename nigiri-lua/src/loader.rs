@@ -40,6 +40,7 @@ use crate::runtime::{
     self, ClickFallback, ConfigScope, EndSession, LoadChunk, LoadContext, LuaThread, MoveOutcome,
     MoveRequest, Request, RestoreItem,
 };
+use crate::stats::{StartupCounts, StartupStats};
 use nigiri_agent::prompt::ResolvedPrompts;
 use nigiri_storage::id::NigiriId;
 
@@ -1044,6 +1045,7 @@ impl PluginHost {
             moves: self.inner.moves.clone(),
             layered: Arc::clone(&self.inner.layered),
             background: self.inner.background.clone(),
+            stats: Arc::clone(&self.inner.stats),
         }
     }
 
@@ -1087,6 +1089,7 @@ pub struct EventHandle {
     /// asking a chain can change the answer at all.
     layered: Arc<LayeredTools>,
     background: BackgroundTasks,
+    stats: Arc<StartupStats>,
 }
 
 impl EventHandle {
@@ -1097,7 +1100,14 @@ impl EventHandle {
             moves: unbounded_channel().0,
             layered: Arc::default(),
             background: BackgroundTasks::default(),
+            stats: Arc::default(),
         }
+    }
+
+    /// Counts plugins and the host found while loading, readable without a
+    /// round-trip to the Lua thread.
+    pub fn startup_counts(&self) -> StartupCounts {
+        self.stats.counts()
     }
 
     /// Esc in a plugin task's tab. Ends the session as stopped by the user,
@@ -1192,6 +1202,7 @@ impl EventHandle {
             moves: unbounded_channel().0,
             layered: Arc::default(),
             background: BackgroundTasks::default(),
+            stats: Arc::default(),
         }
     }
 
@@ -1585,6 +1596,7 @@ mod tests {
             moves: unbounded_channel().0,
             layered: Arc::default(),
             background: BackgroundTasks::default(),
+            stats: Arc::default(),
         };
         handle.run_command(
             Arc::from("myplugin"),

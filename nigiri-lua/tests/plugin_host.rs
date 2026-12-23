@@ -36,7 +36,8 @@ use nigiri_lua::{
     INERT_WITH_MUTABLE_PATH_ERR, INERT_WITH_SCOPES_ERR, InitFiles, Interaction, KEY_WARNING,
     MAX_INFLIGHT_TOOLS, MCP_HINT, NO_UI_ERR, PERMISSION_NAME_WARNING, PERMISSION_SHAPE_ERR,
     PluginError, PluginHost, PluginPermissions, SKIPPED_PLUGIN_WARNING, SessionEndReason,
-    UNDECLARED_REACH, UNPAID_REACH_ERR, UiAction, WARM_TOOL_CAP, set_allowed_private_hosts,
+    StartupCounts, UNDECLARED_REACH, UNPAID_REACH_ERR, UiAction, WARM_TOOL_CAP,
+    set_allowed_private_hosts,
 };
 use nigiri_providers::Timeouts;
 use nigiri_providers::provider::{BoxFuture, Provider};
@@ -144,6 +145,66 @@ fn builtins_host_with(config: &PluginsConfig) -> (Arc<ToolRegistry>, PluginHost)
     let mut host = PluginHost::new(Arc::clone(&reg)).unwrap();
     host.load_builtins(config).unwrap();
     (reg, host)
+}
+
+#[test]
+fn skills_are_discovered_recursively() {
+    use nigiri_providers::test_support::isolated_home;
+
+    let home = isolated_home();
+    let skill_dir = home.path().join(".agents/skills/group/deep/nested");
+    std::fs::create_dir_all(&skill_dir).unwrap();
+    std::fs::write(
+        skill_dir.join("SKILL.md"),
+        "---\ndescription: nested skill\n---\nNested body",
+    )
+    .unwrap();
+    let config = PluginsConfig {
+        enabled: true,
+        names: vec!["skill".into()],
+        ..PluginsConfig::default()
+    };
+    let (reg, _host) = builtins_host_with(&config);
+    let description = tool_description(&reg, &nigiri_config::AgentConfig::default(), "skill");
+    assert!(
+        description.contains("- nested: nested skill"),
+        "nested skill missing from: {description}"
+    );
+}
+
+const SKILL_COUNT: usize = 23;
+
+#[test]
+fn startup_counts_track_plugins_and_skills() {
+    let host = PluginHost::new(fresh_registry()).unwrap();
+    assert_eq!(
+        host.event_handle().startup_counts(),
+        StartupCounts::default()
+    );
+    host.load_source(
+        "skills",
+        &format!("nigiri.api.set_stats({{ skills = {SKILL_COUNT} }})"),
+    )
+    .unwrap();
+    assert_eq!(
+        host.event_handle().startup_counts(),
+        StartupCounts {
+            skills: SKILL_COUNT,
+            plugins: 1,
+        }
+    );
+    host.load_source("other", "-- no tools").unwrap();
+    host.send_run_init_lua("return {}".to_owned(), "counted_init.lua".to_owned(), None)
+        .unwrap();
+    assert_eq!(host.event_handle().startup_counts().plugins, 2);
+    host.unload("skills").unwrap();
+    assert_eq!(
+        host.event_handle().startup_counts(),
+        StartupCounts {
+            skills: 0,
+            plugins: 1,
+        }
+    );
 }
 
 /// What the model reads with every built-in plugin's hints filled in. The

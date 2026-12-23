@@ -13,7 +13,7 @@ Write one for anything you keep explaining: how you cut a release, how you write
 
 ## Where skills live
 
-A skill is a directory with a `SKILL.md` inside. Nigiri looks for them every time the `skill` tool runs (and once at startup, to build the list). When two skills share a name, the one found last wins:
+A skill is a directory with a `SKILL.md` inside. Each root below is searched recursively, so a `SKILL.md` at any depth counts and the directory holding it is the skill. Nigiri looks for them every time the `skill` tool runs (and once at startup, to build the list). When two skills share a name, the one found last wins:
 
 1. The builtin `nigiri-plugin-dev` (if enabled)
 2. `~/.config/nigiri/skills/` (Windows: `%APPDATA%\nigiri\skills\`)
