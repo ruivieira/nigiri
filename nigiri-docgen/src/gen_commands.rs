@@ -37,7 +37,7 @@ Sessions run concurrently. `Ctrl+N` in `/sessions` starts a fresh session while 
 - **Plan / build**: not a slash command. Press `Tab` in the input to toggle plan mode (plan-file writes only).
 - **`/reload`**: rebuild plugins and config without leaving the app.
 - **`/btw`**: one-shot side question with no tools and no history pollution.
-- **`/memory`**: open the memory file picker (view / edit / delete). See the `memory` tool under [Tools](/docs/tools/).
+- **`/memory`**: open the memory picker (view / delete). See the `memory` tool under [Tools](/docs/tools/) and [Memory](/docs/memory/).
 
 ## Custom commands
 

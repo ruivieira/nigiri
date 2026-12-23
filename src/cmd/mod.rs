@@ -1,4 +1,5 @@
 mod acp;
+mod memory;
 mod migrate;
 mod session;
 mod subcmd;
@@ -15,7 +16,9 @@ use color_eyre::eyre::Context;
 
 use nigiri_agent::tools::ToolRegistry;
 use nigiri_config::project::{self, TrustMode};
-use nigiri_config::{Config, install_context_ceiling, load_env_files, load_permissions};
+use nigiri_config::{
+    Config, install_context_ceiling, install_memory_config, load_env_files, load_permissions,
+};
 use nigiri_lua::{DiscoveredPackage, InitFiles, Interaction, PluginHost};
 use nigiri_python::PythonHost;
 use nigiri_storage::StateDir;
@@ -279,6 +282,7 @@ async fn cli_stack(
             config.permissions = load_permissions(&trust.project_config);
             config.validate()?;
             install_context_ceiling(config.context_window);
+            install_memory_config(config.memory.clone());
             Ok(config)
         },
     )
@@ -422,6 +426,10 @@ pub async fn dispatch(mut cli: Cli) -> Result<()> {
                     }
                 }
             }
+        }
+        Some(Command::Memory { action }) => {
+            let storage = StateDir::resolve().context("resolve state directory")?;
+            memory::run(action, &storage)?;
         }
         Some(Command::Prompt(args)) => {
             subcmd::prompt(

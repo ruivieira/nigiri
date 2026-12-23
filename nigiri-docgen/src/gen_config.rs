@@ -1,8 +1,9 @@
 use std::fmt::Write;
 
 use nigiri_config::{
-    AgentConfig, ConfigField, DEFAULT_MAX_LOG_FILES, DEFAULT_MAX_OUTPUT_LINES, NetConfig,
-    ProviderConfig, StorageConfig, TOP_LEVEL_FIELDS, TelemetryConfig, ToolOutputLines, UiConfig,
+    AgentConfig, ConfigField, DEFAULT_MAX_LOG_FILES, DEFAULT_MAX_OUTPUT_LINES, MemoryConfig,
+    MemoryReviewConfig, NetConfig, ProviderConfig, StorageConfig, TOP_LEVEL_FIELDS,
+    TelemetryConfig, ToolOutputLines, UiConfig,
 };
 use nigiri_lua::PluginOptionSpecs;
 
@@ -191,6 +192,30 @@ fn write_theme_section(out: &mut String) {
          palette references rather than resolving them to RGB, so the colors \
          stay correct in terminals that mangle truecolor, such as nested tmux \
          over ssh.\n"
+    )
+    .unwrap();
+}
+
+fn write_memory_section(out: &mut String) {
+    write_section(out, "memory", MemoryConfig::FIELDS);
+    writeln!(
+        out,
+        "Facts live in a SQLite database with FTS5 at `<state_dir>/memory.db`, or \
+         at the `path` file when set, and are injected into the system prompt at \
+         the start of each session, bounded by the per-scope character budgets. \
+         Facts over a budget are dropped from the rendered block with a search \
+         hint, never from the store. Writes that would exceed a budget fail \
+         with the current facts echoed back so the model can consolidate them. \n"
+    )
+    .unwrap();
+    write_section(out, "memory.review", MemoryReviewConfig::FIELDS);
+    writeln!(
+        out,
+        "The review pass is off by default. When enabled, every `interval` user \
+         turns the plugin spawns a background subagent with the memory tool \
+         only, on the weak model tier unless `model` names one. It reads a \
+         bounded tail of the conversation and a fresh copy of the memory block, \
+         then adds, updates, or deletes facts marked with source `review`. \n"
     )
     .unwrap();
 }
@@ -431,6 +456,7 @@ All fields are optional. Typos in field names cause an error right away.
     write_section(&mut out, "agent", AgentConfig::FIELDS);
     write_section(&mut out, "provider", ProviderConfig::FIELDS);
     write_section(&mut out, "storage", StorageConfig::FIELDS);
+    write_memory_section(&mut out);
     write_net_section(&mut out);
     write_trust_section(&mut out);
     write_instructions_section(&mut out);
@@ -526,11 +552,7 @@ All of these are added to the system prompt at the start of every session.
 
 ## Memory
 
-The `memory` tool and `/memory` command store small Markdown notes under the state directory, scoped per project:
-
-`…/state/nigiri/projects/<project-id>/memories/`
-
-(Linux/macOS: `~/.local/state/nigiri/…`; Windows: `%APPDATA%\\nigiri\\…`). Use them for non-obvious gotchas and decisions that should survive across sessions. They are separate from skills and from `AGENTS.md`.
+The `memory` tool and `/memory` command keep durable facts in a SQLite database at `<state_dir>/memory.db` (or `memory.path`), scoped to the user or the current project. Nigiri injects a bounded memory block into the system prompt at the start of each session, and the agent can search it on demand. Facts are separate from skills and from `AGENTS.md`. See [Memory](/docs/memory/).
 
 Related pages: [Skills](/docs/skills/), [CLI](/docs/cli/), [Providers](/docs/providers/#providers-toml)."
     )

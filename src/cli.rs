@@ -494,6 +494,60 @@ pub enum Command {
         #[command(subcommand)]
         action: TrustAction,
     },
+    /// Inspect and edit durable memory facts
+    Memory {
+        #[command(subcommand)]
+        action: MemoryAction,
+    },
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+pub enum MemoryScope {
+    User,
+    Project,
+}
+
+#[derive(Subcommand)]
+pub enum MemoryAction {
+    /// List facts for the current project and user
+    List {
+        /// Project directory to scope to (default: current directory)
+        #[arg(long, value_name = "DIR")]
+        project: Option<PathBuf>,
+        /// Only facts in this scope
+        #[arg(long, value_enum)]
+        scope: Option<MemoryScope>,
+    },
+    /// Show one fact by id
+    Show {
+        /// Fact id
+        id: String,
+    },
+    /// Search memory facts
+    Search {
+        /// Search terms
+        query: String,
+        /// Project directory to scope to (default: current directory)
+        #[arg(long, value_name = "DIR")]
+        project: Option<PathBuf>,
+        /// Only facts in this scope
+        #[arg(long, value_enum)]
+        scope: Option<MemoryScope>,
+    },
+    /// Delete one fact by id
+    Delete {
+        /// Fact id
+        id: String,
+    },
+    /// Delete every fact in a scope
+    Reset {
+        /// Scope to clear (default: project)
+        #[arg(long, value_enum)]
+        scope: Option<MemoryScope>,
+        /// Skip the confirmation prompt
+        #[arg(short, long)]
+        yes: bool,
+    },
 }
 
 #[derive(Args)]

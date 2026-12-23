@@ -178,6 +178,30 @@ With 0 you see only the header. The read, index and list tools default to 0, bec
 | `max_log_files` | u32 | `10` | 1 | Max number of log files to keep |
 | `input_history_size` | usize | `100` | 10 | Number of input history entries to retain |
 
+### `memory`
+
+| Field | Type | Default | Min | Description |
+|-------|------|---------|-----|-------------|
+| `enabled` | bool | `true` | - | Enable the memory tool, injection, and context updates |
+| `project_enabled` | bool | `true` | - | Keep project-scoped memory facts |
+| `user_enabled` | bool | `true` | - | Keep user-scoped memory facts |
+| `project_char_limit` | usize | `2200` | 1 | Character budget for project memory facts |
+| `user_char_limit` | usize | `1375` | 1 | Character budget for user memory facts |
+| `path` | string | `none` | - | Path to the SQLite database file; empty uses `<state_dir>/memory.db` |
+
+Facts live in a SQLite database with FTS5 at `<state_dir>/memory.db`, or at the `path` file when set, and are injected into the system prompt at the start of each session, bounded by the per-scope character budgets. Facts over a budget are dropped from the rendered block with a search hint, never from the store. Writes that would exceed a budget fail with the current facts echoed back so the model can consolidate them. 
+
+### `memory.review`
+
+| Field | Type | Default | Min | Description |
+|-------|------|---------|-----|-------------|
+| `enabled` | bool | `false` | - | Run a background memory review pass every N user turns |
+| `interval` | u32 | `10` | 1 | User turns between background memory reviews |
+| `max_chars` | usize | `24576` | 256 | Transcript tail budget sent to the review pass |
+| `model` | string | `""` | - | Model spec for the review pass; empty uses the weak tier |
+
+The review pass is off by default. When enabled, every `interval` user turns the plugin spawns a background subagent with the memory tool only, on the weak model tier unless `model` names one. It reads a bounded tail of the conversation and a fresh copy of the memory block, then adds, updates, or deletes facts marked with source `review`. 
+
 ### `net`
 
 | Field | Type | Default | Description |
@@ -444,10 +468,6 @@ All of these are added to the system prompt at the start of every session.
 
 ## Memory
 
-The `memory` tool and `/memory` command store small Markdown notes under the state directory, scoped per project:
-
-`…/state/nigiri/projects/<project-id>/memories/`
-
-(Linux/macOS: `~/.local/state/nigiri/…`; Windows: `%APPDATA%\nigiri\…`). Use them for non-obvious gotchas and decisions that should survive across sessions. They are separate from skills and from `AGENTS.md`.
+The `memory` tool and `/memory` command keep durable facts in a SQLite database at `<state_dir>/memory.db` (or `memory.path`), scoped to the user or the current project. Nigiri injects a bounded memory block into the system prompt at the start of each session, and the agent can search it on demand. Facts are separate from skills and from `AGENTS.md`. See [Memory](/docs/memory/).
 
 Related pages: [Skills](/docs/skills/), [CLI](/docs/cli/), [Providers](/docs/providers/#providers-toml).

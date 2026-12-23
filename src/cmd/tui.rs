@@ -12,7 +12,8 @@ use nigiri_agent::command::{self, CustomCommand};
 use nigiri_agent::tools::ToolRegistry;
 use nigiri_config::project::{self, ProjectDecision, TrustAnswer, TrustMode, policy_grant};
 use nigiri_config::{
-    Config, ProjectConfig, install_context_ceiling, load_env_files, load_permissions,
+    Config, ProjectConfig, install_context_ceiling, install_memory_config, load_env_files,
+    load_permissions,
 };
 use nigiri_lua::{InitFiles, Interaction, PackPlan, PackReport, PluginHost};
 use nigiri_providers::model::Model;
@@ -123,6 +124,7 @@ fn load_config(
     config.agent.max_budget_usd = cli.max_budget_usd;
     config.validate()?;
     install_context_ceiling(config.context_window);
+    install_memory_config(config.memory.clone());
     Ok(config)
 }
 

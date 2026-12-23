@@ -36,7 +36,7 @@ Type `/` in the input box to open the command palette.
 | `/permissions` | View and remove permission rules |
 | `/packupdate` | Update packages (++lockfile, ! skips review) |
 | `/packdel` | Remove undeclared packages (++all, or a name) |
-| `/memory` | View, edit, and delete memory files |
+| `/memory` | View and delete durable memory facts |
 | `/rename` | Rename the current session |
 | `/sessions` | Browse and switch sessions |
 | `/tasks` | Browse and search tasks |
@@ -55,7 +55,7 @@ Sessions run concurrently. `Ctrl+N` in `/sessions` starts a fresh session while 
 - **Plan / build**: not a slash command. Press `Tab` in the input to toggle plan mode (plan-file writes only).
 - **`/reload`**: rebuild plugins and config without leaving the app.
 - **`/btw`**: one-shot side question with no tools and no history pollution.
-- **`/memory`**: open the memory file picker (view / edit / delete). See the `memory` tool under [Tools](/docs/tools/).
+- **`/memory`**: open the memory picker (view / delete). See the `memory` tool under [Tools](/docs/tools/) and [Memory](/docs/memory/).
 
 ## Custom commands
 
@@ -122,8 +122,8 @@ Aliasing adds a name, so both stay in the palette. Any command works as a target
 
 `run_command` only runs what the calling plugin's grants cover. Your `init.lua` counts as a plugin, and its grants come from `~/.config/nigiri/plugin.toml` (see [plugin permissions](/docs/lua-api/#plugin-permissions)). Commands not listed here run for any plugin. A command sent with [`nigiri.ui.input_submit`](/docs/lua-api/#nigiri-ui-input_submit) follows the same rules.
 
-- Needs `fs_read`, `fs_write`: `/memory`.
 - Needs `fs_read`, `fs_write`, `net`, `run`, `env`, `agent`, `session_read`, `session_write`, `session_settings`: `/tasks`.
+- Needs `fs_read`, `fs_write`, `agent`, `session_read`: `/memory`.
 - Needs `agent`: `/btw`.
 - Needs `agent`, `session_write`: `/compact`, custom commands, MCP prompts.
 - Needs `session_write`: `/new`, `/fork`.

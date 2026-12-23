@@ -4,11 +4,12 @@ use std::io::ErrorKind;
 use std::num::NonZeroU16;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, PoisonError, RwLock};
 use std::time::Duration;
 
 use globset::{GlobBuilder, GlobMatcher, GlobSet, GlobSetBuilder};
 use nigiri_config_macro::{ConfigSection, Merge};
+use nigiri_storage::memory::{self, DEFAULT_PROJECT_CHAR_LIMIT, DEFAULT_USER_CHAR_LIMIT};
 use nigiri_storage::paths;
 use nigiri_storage::sessions::{SessionMeta, StoredThinking, ThinkingParseError};
 use serde::de::Error as DeError;
@@ -99,6 +100,30 @@ pub const DEFAULT_MAX_RETRIES: u32 = 5;
 pub const DEFAULT_MAX_LOG_BYTES_MB: u64 = 200;
 pub const DEFAULT_MAX_LOG_FILES: u32 = 10;
 pub const DEFAULT_INPUT_HISTORY_SIZE: usize = 100;
+
+pub const DEFAULT_MEMORY_REVIEW_INTERVAL: u32 = 10;
+pub const DEFAULT_MEMORY_REVIEW_MAX_CHARS: usize = 24_576;
+const MIN_MEMORY_CHAR_LIMIT: usize = 1;
+const MIN_MEMORY_REVIEW_INTERVAL: u32 = 1;
+const MIN_MEMORY_REVIEW_MAX_CHARS: usize = 256;
+
+/// Process-wide memory config installed on config load, read by the Lua
+/// `nigiri.memory` API. Defaults apply before any config loads (tests, docgen).
+static MEMORY_CONFIG: RwLock<Option<MemoryConfig>> = RwLock::new(None);
+
+pub fn install_memory_config(config: MemoryConfig) {
+    *MEMORY_CONFIG
+        .write()
+        .unwrap_or_else(PoisonError::into_inner) = Some(config);
+}
+
+pub fn memory_config() -> MemoryConfig {
+    MEMORY_CONFIG
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+        .unwrap_or_default()
+}
 
 pub const MIN_OUTPUT_BYTES: usize = 1024;
 pub const MIN_OUTPUT_LINES: usize = 10;
@@ -606,6 +631,8 @@ pub struct RawConfig {
     #[merge(nested)]
     pub trust: TrustFileConfig,
     #[merge(nested)]
+    pub memory: MemoryFileConfig,
+    #[merge(nested)]
     pub instructions: InstructionsFileConfig,
     #[merge(nested)]
     pub telemetry: TelemetryConfig,
@@ -652,6 +679,7 @@ impl RawConfig {
             storage: StorageConfig::from_file(self.storage),
             net: NetConfig::from_file(self.net),
             trust: TrustConfig::from_file(self.trust)?,
+            memory: MemoryConfig::from_file(self.memory),
             telemetry: self.telemetry,
             permissions: PermissionsConfig::default(),
             plugins: PluginsConfig::from_plugins_and_packages(self.plugins, packages),
@@ -901,6 +929,136 @@ impl TrustFileConfig {
     /// allowed to set it can warn about exactly the configs that tried.
     pub fn is_set(&self) -> bool {
         self.paths.is_some() || self.prompt.is_some()
+    }
+}
+
+#[derive(Deserialize, Default, Debug, Clone, Merge)]
+#[serde(default, deny_unknown_fields)]
+pub struct MemoryFileConfig {
+    pub enabled: Option<bool>,
+    pub project_enabled: Option<bool>,
+    pub user_enabled: Option<bool>,
+    pub project_char_limit: Option<usize>,
+    pub user_char_limit: Option<usize>,
+    pub path: Option<String>,
+    #[merge(nested)]
+    pub review: MemoryReviewFileConfig,
+}
+
+#[derive(Deserialize, Default, Debug, Clone, Merge)]
+#[serde(default, deny_unknown_fields)]
+pub struct MemoryReviewFileConfig {
+    pub enabled: Option<bool>,
+    pub interval: Option<u32>,
+    pub max_chars: Option<usize>,
+    pub model: Option<String>,
+}
+
+#[derive(Debug, Clone, ConfigSection)]
+#[config(section = "memory")]
+pub struct MemoryConfig {
+    #[config(
+        default = true,
+        desc = "Enable the memory tool, injection, and context updates"
+    )]
+    pub enabled: bool,
+
+    #[config(default = true, desc = "Keep project-scoped memory facts")]
+    pub project_enabled: bool,
+
+    #[config(default = true, desc = "Keep user-scoped memory facts")]
+    pub user_enabled: bool,
+
+    #[config(
+        default = DEFAULT_PROJECT_CHAR_LIMIT,
+        min = MIN_MEMORY_CHAR_LIMIT,
+        desc = "Character budget for project memory facts"
+    )]
+    pub project_char_limit: usize,
+
+    #[config(
+        default = DEFAULT_USER_CHAR_LIMIT,
+        min = MIN_MEMORY_CHAR_LIMIT,
+        desc = "Character budget for user memory facts"
+    )]
+    pub user_char_limit: usize,
+
+    #[config(
+        default = None,
+        ty = "string",
+        default_doc = "none",
+        desc = "Path to the SQLite database file; empty uses `<state_dir>/memory.db`"
+    )]
+    pub path: Option<PathBuf>,
+
+    #[config(skip, default = "MemoryReviewConfig::default()")]
+    pub review: MemoryReviewConfig,
+}
+
+impl MemoryConfig {
+    fn from_file(f: MemoryFileConfig) -> Self {
+        Self {
+            enabled: f.enabled.unwrap_or(true),
+            project_enabled: f.project_enabled.unwrap_or(true),
+            user_enabled: f.user_enabled.unwrap_or(true),
+            project_char_limit: f.project_char_limit.unwrap_or(DEFAULT_PROJECT_CHAR_LIMIT),
+            user_char_limit: f.user_char_limit.unwrap_or(DEFAULT_USER_CHAR_LIMIT),
+            path: f
+                .path
+                .filter(|path| !path.is_empty())
+                .map(|path| paths::expand_tilde(Path::new(&path))),
+            review: MemoryReviewConfig::from_file(f.review),
+        }
+    }
+
+    pub fn limits(&self) -> memory::MemoryLimits {
+        memory::MemoryLimits {
+            project_chars: self.project_char_limit,
+            user_chars: self.user_char_limit,
+        }
+    }
+}
+
+#[derive(Debug, Clone, ConfigSection)]
+#[config(section = "memory.review")]
+pub struct MemoryReviewConfig {
+    #[config(
+        default = false,
+        desc = "Run a background memory review pass every N user turns"
+    )]
+    pub enabled: bool,
+
+    #[config(
+        default = DEFAULT_MEMORY_REVIEW_INTERVAL,
+        min = MIN_MEMORY_REVIEW_INTERVAL,
+        desc = "User turns between background memory reviews"
+    )]
+    pub interval: u32,
+
+    #[config(
+        default = DEFAULT_MEMORY_REVIEW_MAX_CHARS,
+        min = MIN_MEMORY_REVIEW_MAX_CHARS,
+        desc = "Transcript tail budget sent to the review pass"
+    )]
+    pub max_chars: usize,
+
+    #[config(
+        default = String::new(),
+        ty = "string",
+        default_doc = "\"\"",
+        desc = "Model spec for the review pass; empty uses the weak tier"
+    )]
+    pub model: String,
+}
+
+impl MemoryReviewConfig {
+    fn from_file(f: MemoryReviewFileConfig) -> Self {
+        Self {
+            enabled: f.enabled.unwrap_or(false),
+            interval: f.interval.unwrap_or(DEFAULT_MEMORY_REVIEW_INTERVAL),
+            max_chars: f.max_chars.unwrap_or(DEFAULT_MEMORY_REVIEW_MAX_CHARS),
+            model: f.model.unwrap_or_default(),
+        }
     }
 }
 
@@ -1269,6 +1427,7 @@ pub struct Config {
     pub storage: StorageConfig,
     pub net: NetConfig,
     pub trust: TrustConfig,
+    pub memory: MemoryConfig,
     pub telemetry: TelemetryConfig,
     pub permissions: PermissionsConfig,
     pub plugins: PluginsConfig,
@@ -2238,6 +2397,8 @@ impl Config {
         self.agent.validate()?;
         self.provider.validate()?;
         self.storage.validate()?;
+        self.memory.validate()?;
+        self.memory.review.validate()?;
         Ok(())
     }
 }
@@ -3738,6 +3899,7 @@ mod tests {
             storage: StorageConfig::default(),
             net: NetConfig::default(),
             trust: TrustConfig::default(),
+            memory: MemoryConfig::default(),
             telemetry: TelemetryConfig::default(),
             permissions: PermissionsConfig::default(),
             plugins: PluginsConfig::default(),
@@ -4983,5 +5145,58 @@ mod tests {
             expand_env("Bearer ${NIGIRI_TEST_HDR_EMPTY_71535}"),
             Err("NIGIRI_TEST_HDR_EMPTY_71535".to_string())
         );
+    }
+
+    #[test]
+    fn memory_section_defaults_and_overrides() {
+        let defaults = RawConfig::default().into_config(&[]).unwrap();
+        assert!(defaults.memory.enabled);
+        assert!(defaults.memory.project_enabled);
+        assert!(defaults.memory.user_enabled);
+        assert_eq!(
+            defaults.memory.project_char_limit,
+            DEFAULT_PROJECT_CHAR_LIMIT
+        );
+        assert_eq!(defaults.memory.user_char_limit, DEFAULT_USER_CHAR_LIMIT);
+        assert!(!defaults.memory.review.enabled);
+        assert_eq!(
+            defaults.memory.review.interval,
+            DEFAULT_MEMORY_REVIEW_INTERVAL
+        );
+        assert_eq!(
+            defaults.memory.review.max_chars,
+            DEFAULT_MEMORY_REVIEW_MAX_CHARS
+        );
+        assert_eq!(defaults.memory.review.model, "");
+        assert_eq!(defaults.memory.path, None);
+
+        let raw: RawConfig = toml::from_str(
+            "[memory]\nenabled = false\nproject_char_limit = 100\npath = \"/tmp/mem.db\"\n[memory.review]\nenabled = true\ninterval = 3\nmax_chars = 512\nmodel = \"weak/model\"\n",
+        )
+        .unwrap();
+        let config = raw.into_config(&[]).unwrap();
+        assert!(!config.memory.enabled);
+        assert!(config.memory.project_enabled);
+        assert_eq!(config.memory.project_char_limit, 100);
+        assert_eq!(config.memory.limits().project_chars, 100);
+        assert_eq!(config.memory.path, Some(PathBuf::from("/tmp/mem.db")));
+        assert!(config.memory.review.enabled);
+        assert_eq!(config.memory.review.interval, 3);
+        assert_eq!(config.memory.review.max_chars, 512);
+        assert_eq!(config.memory.review.model, "weak/model");
+    }
+
+    #[test]
+    fn memory_zero_budget_fails_validation() {
+        let raw: RawConfig = toml::from_str("[memory]\nproject_char_limit = 0\n").unwrap();
+        let config = raw.into_config(&[]).unwrap();
+        assert!(matches!(
+            config.validate(),
+            Err(ConfigError::BelowMinimum {
+                section: "memory",
+                field: "project_char_limit",
+                ..
+            })
+        ));
     }
 }
