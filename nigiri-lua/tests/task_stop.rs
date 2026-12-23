@@ -49,6 +49,7 @@ const RUN_ID: u64 = 1;
 /// the handler stays parked and ignores the stop, so only the runtime's
 /// abandon timeout ends it.
 const PARKER_SRC: &str = r#"
+local parked
 nigiri.api.register_tool({
   name = "park",
   description = "waits until cancelled",
@@ -62,7 +63,7 @@ nigiri.api.register_tool({
       return "receipt: moved to the background"
     end)
     if not input.honor_cancel then
-      nigiri.async.await(1, function() end)
+      nigiri.async.await(1, function(resume) parked = resume end)
     end
     nigiri.async.on_cancel(function(reason)
       ctx:finish({ llm_output = "partial output so far: " .. reason })

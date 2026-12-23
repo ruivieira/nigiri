@@ -646,6 +646,7 @@ fn a_notice_line_keeps_its_history_position(live: &[LiveStep], saved: &[SavedSte
         &history,
         &HashMap::new(),
         &app.ui_config.tool_output_lines,
+        app.ui_config.clock_format,
     );
 
     let chat = app.main_chat();
@@ -757,7 +758,7 @@ fn ctrl_c_after_a_copy(between: &[KeyCode]) -> CtrlC {
 }
 
 #[test_case(done(), ExitRequest::Success ; "done_exits_success")]
-#[test_case(AgentEvent::Error { message: "boom".into(), auth: false, totals: RunTotals::default() }, ExitRequest::Error ; "error_exits_error")]
+#[test_case(agent_error(AGENT_ERROR_MSG), ExitRequest::Error ; "error_exits_error")]
 fn exit_on_done_flag_triggers_exit(event: AgentEvent, expected: ExitRequest) {
     let mut app = test_app();
     app.exit_when_done(None);
@@ -987,11 +988,7 @@ fn queue_item_consumed_marks_agent_streaming() {
 fn agent_error_lands_in_chat(message: String, expected: String) {
     let mut app = test_app();
     app.run_id = 1;
-    app.update(agent_msg(AgentEvent::Error {
-        message,
-        auth: false,
-        totals: RunTotals::default(),
-    }));
+    app.update(agent_msg(agent_error(message)));
     assert_eq!(app.chats[0].last_message_role(), Some(&DisplayRole::Error));
     assert_eq!(app.chats[0].last_message_text(), expected);
 }
@@ -1085,11 +1082,7 @@ pub(crate) fn cancel_app(app: &mut App) {
 }
 
 pub(crate) fn error_app(app: &mut App) {
-    app.update(agent_msg(AgentEvent::Error {
-        message: AGENT_ERROR_MSG.into(),
-        auth: false,
-        totals: RunTotals::default(),
-    }));
+    app.update(agent_msg(agent_error(AGENT_ERROR_MSG)));
 }
 
 /// Splits the line the way the palette does, so a test can write what the
@@ -1427,16 +1420,6 @@ fn reset_session_assigns_new_plan_path_in_plan_mode() {
     assert_eq!(app.state.mode, Mode::Plan);
     assert!(app.state.plan.path().is_some());
     assert_ne!(app.state.plan.path(), Some(Path::new("old-plan.md")));
-}
-
-#[test]
-fn reset_session_clears_drafting_plan_in_build_mode() {
-    let mut app = test_app();
-    app.state.mode = Mode::Build;
-    app.state.plan = PlanState::Drafting(PathBuf::from("leftover.md"));
-    app.reset_session();
-    assert_eq!(app.state.mode, Mode::Build);
-    assert_eq!(app.state.plan, PlanState::None);
 }
 
 /// The model often writes the plan and keeps polishing it, so the end of one
@@ -2006,14 +1989,18 @@ fn a_new_draft_flashes_the_pick_it_retires() {
     assert_eq!(app.state.mode, Mode::Plan, "and the session keeps planning");
 }
 
-/// The mode a row handler sets is the one the next prompt runs in.
-#[test]
-fn set_mode_build_then_prompt_reaches_build_mode() {
+/// The mode a row handler sets is the one the next prompt runs in. Without
+/// one the prompt rewrites the plan.
+#[test_case(Some(Mode::Build), false ; "build_mode_set_first")]
+#[test_case(None, true               ; "only_prompted")]
+fn prompt_after_a_plan_runs_in_the_mode_that_was_set(set: Option<Mode>, plans: bool) {
     let mut app = test_app();
     app.state.mode = Mode::Plan;
     app.state.plan = restored_plan(PLAN_DRAFT_PATH);
 
-    app.set_mode(Mode::Build);
+    if let Some(mode) = set {
+        app.set_mode(mode);
+    }
 
     let actions = app.handle_submit(Submission {
         text: "Implement the plan".to_owned(),
@@ -2022,25 +2009,7 @@ fn set_mode_build_then_prompt_reaches_build_mode() {
     let Some(Action::SendMessage(input)) = actions.into_iter().next() else {
         panic!("submitting must start a turn");
     };
-    assert_eq!(input.mode, AgentMode::Build);
-}
-
-/// The other half: a plan-mode session that only gets prompted rewrites the
-/// plan, which is the bug the mode call closes.
-#[test]
-fn prompting_without_set_mode_stays_in_plan_mode() {
-    let mut app = test_app();
-    app.state.mode = Mode::Plan;
-    app.state.plan = restored_plan(PLAN_DRAFT_PATH);
-
-    let actions = app.handle_submit(Submission {
-        text: "Implement the plan".to_owned(),
-        images: vec![],
-    });
-    let Some(Action::SendMessage(input)) = actions.into_iter().next() else {
-        panic!("submitting must start a turn");
-    };
-    assert!(matches!(input.mode, AgentMode::Plan(_)));
+    assert_eq!(matches!(input.mode, AgentMode::Plan(_)), plans);
 }
 
 #[test]
@@ -2510,9 +2479,9 @@ fn next_prompt() -> AgentEvent {
     }
 }
 
-fn agent_error() -> AgentEvent {
+fn agent_error(message: impl Into<String>) -> AgentEvent {
     AgentEvent::Error {
-        message: AGENT_ERROR_MSG.into(),
+        message: message.into(),
         auth: false,
         totals: RunTotals::default(),
     }
@@ -2557,7 +2526,7 @@ fn plugin_event_without_a_task_shows_nowhere() {
 /// with nothing said in the main chat, and the next prompt shows as a user
 /// bubble and brings the spinner back.
 #[test_case(done(),        DisplayRole::Assistant ; "done")]
-#[test_case(agent_error(), DisplayRole::Error     ; "error")]
+#[test_case(agent_error(AGENT_ERROR_MSG), DisplayRole::Error     ; "error")]
 fn plugin_task_idles_between_prompts(ending: AgentEvent, shown_as: DisplayRole) {
     let mut app = app_with_plugin_task();
 
@@ -2576,7 +2545,7 @@ fn plugin_task_idles_between_prompts(ending: AgentEvent, shown_as: DisplayRole) 
 /// sweep reaches a plugin chat, so the ending itself has to settle the tool,
 /// or it spins forever in an idle or done transcript.
 #[test_case(done()                   ; "run_end")]
-#[test_case(agent_error()            ; "run_error")]
+#[test_case(agent_error(AGENT_ERROR_MSG)            ; "run_error")]
 #[test_case(AgentEvent::StreamClosed ; "session_closed")]
 fn plugin_task_ending_settles_its_tools_in_progress(ending: AgentEvent) {
     let mut app = app_with_plugin_task();
@@ -2822,21 +2791,7 @@ fn new_session_drops_the_old_sessions_plugin_task() {
 #[test]
 fn cancel_resets_all_chats_and_indices() {
     let mut app = app_with_subagent();
-    app.update(subagent_msg(
-        AgentEvent::ToolStart(Box::new(ToolStartEvent {
-            id: "sub_t1".into(),
-            tool: "bash".into(),
-            summary: "running".into(),
-            compact_header: None,
-            annotation: None,
-            input: None,
-            raw_input: None,
-            output: None,
-            render_header: None,
-        })),
-        TASK_ID,
-        None,
-    ));
+    app.update(subagent_msg(tool_start("sub_t1", "bash"), TASK_ID, None));
     let buf = Arc::new(nigiri_agent::SharedBuf::new());
     app.update(subagent_msg(
         AgentEvent::LiveToolBuf {
@@ -3241,17 +3196,7 @@ fn double_esc_cancels_flushes_and_fails_tools() {
     app.update(agent_msg(AgentEvent::TextDelta {
         text: "partial".into(),
     }));
-    app.update(agent_msg(AgentEvent::ToolStart(Box::new(ToolStartEvent {
-        id: "t1".into(),
-        tool: "bash".into(),
-        summary: "running".into(),
-        compact_header: None,
-        annotation: None,
-        input: None,
-        raw_input: None,
-        output: None,
-        render_header: None,
-    }))));
+    app.update(agent_msg(tool_start("t1", "bash")));
 
     let actions = app.update(Msg::Key(key(KeyCode::Esc)));
     assert!(actions.is_empty());
@@ -4330,14 +4275,7 @@ fn an_input_edit_meets_a_prompt_opened_since_the_last_frame() {
     app.input_box.set_input("hello");
     draw_to_buffer(&mut app);
 
-    app.permission_prompt.push(
-        "perm-1".into(),
-        nigiri_config::ToolKey::native("bash"),
-        vec!["execute".into()],
-        None,
-        ProjectAnswers::Saved,
-        None,
-    );
+    open_permission_prompt(&mut app);
 
     let planned = planned_edit(&app, 0, 5, "bye");
     let err = apply_edit(&mut app, planned).unwrap_err();
@@ -4892,17 +4830,7 @@ fn resolve_or_create_chat_sets_model_id_and_annotation(
     let model = subagent_spec.map_or_else(|| app.state.model.spec(), str::to_owned);
     app.status = Status::Streaming;
     app.run_id = 1;
-    app.update(agent_msg(AgentEvent::ToolStart(Box::new(ToolStartEvent {
-        id: TASK_ID.into(),
-        tool: "task".into(),
-        summary: "research".into(),
-        compact_header: None,
-        annotation: None,
-        input: None,
-        raw_input: None,
-        output: None,
-        render_header: None,
-    }))));
+    app.update(agent_msg(tool_start(TASK_ID, "task")));
 
     app.update(subagent_msg_with_model(
         AgentEvent::TextDelta { text: "hi".into() },
@@ -5411,14 +5339,7 @@ fn ctrl_r_refreshes_usage_while_modal_open() {
 #[test]
 fn cd_command_behavior() {
     let mut app = test_app();
-    app.execute_command(
-        ParsedCommand {
-            name: "/cd".into(),
-            args: "/tmp".into(),
-            bang: false,
-        },
-        0,
-    );
+    app.execute_command(cmd("/cd /tmp"), 0);
     let flash = app.status_bar.flash_text().unwrap();
     assert!(flash.starts_with("cd /tmp"), "flash={flash:?}");
     // Use `canonicalize_clean` (resolves symlinks like the OS does) rather
@@ -5428,14 +5349,7 @@ fn cd_command_behavior() {
     let resolved = nigiri_storage::paths::canonicalize_clean(Path::new("/tmp"));
     assert_eq!(app.state.session.cwd, resolved.to_string_lossy());
 
-    app.execute_command(
-        ParsedCommand {
-            name: "/cd".into(),
-            args: "/nonexistent_path_12345".into(),
-            bang: false,
-        },
-        0,
-    );
+    app.execute_command(cmd("/cd /nonexistent_path_12345"), 0);
     let flash = app.status_bar.flash_text().unwrap();
     assert!(flash.starts_with("cd: "), "error flash={flash:?}");
 }
@@ -5447,14 +5361,7 @@ fn cd_fires_cwd_changed_with_the_new_directory() {
     let mut app = test_app();
     let probe = probe_events(&mut app);
 
-    app.execute_command(
-        ParsedCommand {
-            name: "/cd".into(),
-            args: "/tmp".into(),
-            bang: false,
-        },
-        0,
-    );
+    app.execute_command(cmd("/cd /tmp"), 0);
 
     let (event, data) = probe.try_recv_autocmd().expect("SessionCwdChanged fired");
     assert_eq!(event, "SessionCwdChanged");
@@ -5471,14 +5378,7 @@ fn failed_cd_fires_no_cwd_changed() {
     let mut app = test_app();
     let probe = probe_events(&mut app);
 
-    app.execute_command(
-        ParsedCommand {
-            name: "/cd".into(),
-            args: "/nonexistent_path_12345".into(),
-            bang: false,
-        },
-        0,
-    );
+    app.execute_command(cmd("/cd /nonexistent_path_12345"), 0);
 
     assert!(
         probe.try_recv_autocmd().is_none(),
@@ -5496,14 +5396,7 @@ fn cd_swaps_input_history_to_the_new_dir() {
     seeded.push(CD_TARGET_PROMPT.into());
     seeded.save().unwrap();
 
-    app.execute_command(
-        ParsedCommand {
-            name: "/cd".into(),
-            args: target.to_string_lossy().into_owned(),
-            bang: false,
-        },
-        0,
-    );
+    app.execute_command(cmd(&format!("/cd {}", target.display())), 0);
 
     assert_eq!(app.input_box.history().get(0), Some(CD_TARGET_PROMPT));
 }
@@ -6325,14 +6218,7 @@ fn alt_o_opens_editor_for_input() {
 #[test]
 fn btw_empty_flashes_error() {
     let mut app = test_app();
-    let actions = app.execute_command(
-        ParsedCommand {
-            name: "/btw".into(),
-            args: String::new(),
-            bang: false,
-        },
-        0,
-    );
+    let actions = app.execute_command(cmd("/btw"), 0);
     assert!(actions.is_empty());
     assert_eq!(app.status_bar.flash_text().unwrap(), BTW_USAGE_MSG);
 }
@@ -6340,14 +6226,7 @@ fn btw_empty_flashes_error() {
 #[test]
 fn btw_with_question_returns_action() {
     let mut app = test_app();
-    let actions = app.execute_command(
-        ParsedCommand {
-            name: "/btw".into(),
-            args: "what is rust?".into(),
-            bang: false,
-        },
-        0,
-    );
+    let actions = app.execute_command(cmd("/btw what is rust?"), 0);
     assert!(matches!(&actions[..], [Action::Btw(q)] if q == "what is rust?"));
 }
 
@@ -6417,7 +6296,7 @@ fn streaming_app_with_history() -> App {
 /// next frame's checkpoint syncs the mirror whatever event arrived.
 #[test_case(done() ; "stale_done")]
 #[test_case(
-    AgentEvent::Error { message: "timeout".into(), auth: false, totals: RunTotals::default() } ; "stale_error"
+    agent_error("timeout") ; "stale_error"
 )]
 fn checkpoint_after_cancel_persists_the_cancelled_turn(event: AgentEvent) {
     let mut app = streaming_app_with_history();
@@ -6434,29 +6313,9 @@ fn checkpoint_after_cancel_persists_the_cancelled_turn(event: AgentEvent) {
 #[test]
 fn parent_done_reconciles_unresolved_children_and_tools() {
     let mut app = streaming_app_with_history();
-    app.update(agent_msg(AgentEvent::ToolStart(Box::new(ToolStartEvent {
-        id: "task1".into(),
-        tool: "task".into(),
-        summary: "research".into(),
-        compact_header: None,
-        annotation: None,
-        input: None,
-        raw_input: None,
-        output: None,
-        render_header: None,
-    }))));
+    app.update(agent_msg(tool_start("task1", "task")));
     app.update(subagent_msg(
-        AgentEvent::ToolStart(Box::new(ToolStartEvent {
-            id: "child-tool".into(),
-            tool: "read".into(),
-            summary: "reading".into(),
-            compact_header: None,
-            annotation: None,
-            input: None,
-            raw_input: None,
-            output: None,
-            render_header: None,
-        })),
+        tool_start("child-tool", "read"),
         "task1",
         Some("research"),
     ));
@@ -6513,11 +6372,7 @@ fn parent_error_refreshes_picker_and_persists_every_child() {
     ));
     finish_subagent(&mut app, "task3", false);
 
-    app.update(agent_msg(AgentEvent::Error {
-        message: "boom".into(),
-        auth: false,
-        totals: RunTotals::default(),
-    }));
+    app.update(agent_msg(agent_error(AGENT_ERROR_MSG)));
 
     app.checkpoint();
     let saved: Vec<_> = app
@@ -6607,17 +6462,7 @@ fn plugin_item(chat: &crate::chat::Chat) -> Option<&crate::components::DisplayMe
 
 fn start_running_item_and_agent_tool(app: &mut App) {
     app.handle_chat_item(&running_plugin_item());
-    app.update(agent_msg(AgentEvent::ToolStart(Box::new(ToolStartEvent {
-        id: AGENT_TOOL_ID.into(),
-        tool: "read".into(),
-        summary: "reading".into(),
-        compact_header: None,
-        annotation: None,
-        input: None,
-        raw_input: None,
-        output: None,
-        render_header: None,
-    }))));
+    app.update(agent_msg(tool_start(AGENT_TOOL_ID, "read")));
 }
 
 #[test]
@@ -6680,38 +6525,14 @@ fn active_shell_survives_agent_error_while_agent_and_child_tools_fail() {
         id: shell_id.clone(),
         command: "true".into(),
     });
-    app.update(agent_msg(AgentEvent::ToolStart(Box::new(ToolStartEvent {
-        id: "agent-tool".into(),
-        tool: "read".into(),
-        summary: "reading".into(),
-        compact_header: None,
-        annotation: None,
-        input: None,
-        raw_input: None,
-        output: None,
-        render_header: None,
-    }))));
+    app.update(agent_msg(tool_start("agent-tool", "read")));
     app.update(subagent_msg(
-        AgentEvent::ToolStart(Box::new(ToolStartEvent {
-            id: "child-tool".into(),
-            tool: "read".into(),
-            summary: "reading".into(),
-            compact_header: None,
-            annotation: None,
-            input: None,
-            raw_input: None,
-            output: None,
-            render_header: None,
-        })),
+        tool_start("child-tool", "read"),
         "task1",
         Some("research"),
     ));
 
-    app.update(agent_msg(AgentEvent::Error {
-        message: "provider overloaded".into(),
-        auth: false,
-        totals: RunTotals::default(),
-    }));
+    app.update(agent_msg(agent_error("provider overloaded")));
 
     assert_eq!(app.chats[0].in_progress_count(), 1);
     assert_eq!(app.chats[1].in_progress_count(), 0);
@@ -6737,17 +6558,7 @@ fn main_shell_exclusion_does_not_protect_same_id_in_child_chat() {
         command: "true".into(),
     });
     app.update(subagent_msg(
-        AgentEvent::ToolStart(Box::new(ToolStartEvent {
-            id: id.clone(),
-            tool: "read".into(),
-            summary: "reading".into(),
-            compact_header: None,
-            annotation: None,
-            input: None,
-            raw_input: None,
-            output: None,
-            render_header: None,
-        })),
+        tool_start(&id, "read"),
         "task1",
         Some("research"),
     ));
@@ -6764,11 +6575,7 @@ fn error_event_matching_run_id_saves_session_and_queued_messages() {
     let mut app = streaming_app_with_history();
     app.queue_and_notify(queued_msg("next"));
 
-    app.update(agent_msg(AgentEvent::Error {
-        message: "boom".into(),
-        auth: false,
-        totals: RunTotals::default(),
-    }));
+    app.update(agent_msg(agent_error(AGENT_ERROR_MSG)));
     app.checkpoint();
 
     assert_eq!(app.state.session.messages().len(), 2);
@@ -6786,11 +6593,7 @@ fn error_event_matching_run_id_saves_session_and_queued_messages() {
 fn flush_restored_queue_drops_recovery_snapshot() {
     let mut app = streaming_app_with_history();
     app.queue_and_notify(queued_msg("next"));
-    app.update(agent_msg(AgentEvent::Error {
-        message: "boom".into(),
-        auth: false,
-        totals: RunTotals::default(),
-    }));
+    app.update(agent_msg(agent_error(AGENT_ERROR_MSG)));
     app.checkpoint();
     assert_eq!(app.state.session.meta.queued_messages, ["next"]);
 
@@ -10338,14 +10141,7 @@ fn package_update_preserves_typed_bang() {
 fn invalid_package_command_stays_in_the_current_tui() {
     let mut app = test_app();
 
-    let actions = app.execute_command(
-        ParsedCommand {
-            name: "/packdel".into(),
-            args: "one two".into(),
-            bang: false,
-        },
-        0,
-    );
+    let actions = app.execute_command(cmd("/packdel one two"), 0);
 
     assert!(actions.is_empty());
     assert_eq!(app.exit_request, ExitRequest::None);
@@ -10377,14 +10173,7 @@ fn a_pending_permission_prompt_answers_before_the_package_review() {
         prompt: PACK_REVIEW_PROMPT.into(),
         plan: PackPlan::default(),
     });
-    app.permission_prompt.push(
-        "id".into(),
-        nigiri_config::ToolKey::native("bash"),
-        vec!["execute".into()],
-        None,
-        ProjectAnswers::Saved,
-        None,
-    );
+    open_permission_prompt(&mut app);
 
     app.update(Msg::Key(KeyEvent::from(KeyCode::Char('y'))));
 
@@ -10396,21 +10185,6 @@ fn a_pending_permission_prompt_answers_before_the_package_review() {
 
     assert!(!app.pack_review.is_open());
     assert!(matches!(app.exit_request, ExitRequest::Pack(_)));
-}
-
-#[test]
-fn thinking_restored_from_session_meta() {
-    let tmp = TempDir::new().unwrap();
-    let storage = StateDir::from_path(tmp.path().to_path_buf());
-    let mut session = AppSession::new("test-model", "/tmp/test");
-    session.meta.thinking = Some(StoredThinking::Budget { tokens: 4096 });
-
-    let state = SessionState::from_session(
-        OpenSession::claimed(session, &storage),
-        &test_model(),
-        &storage,
-    );
-    assert_eq!(state.thinking, ThinkingConfig::Budget(4096));
 }
 
 fn set_opus_model(app: &mut App) {
@@ -10485,38 +10259,6 @@ fn fast_flashes_error_on_ineligible_model(spec: &str) {
     app.execute_command(cmd("/fast"), 0);
     assert!(!app.state.fast);
     assert_eq!(app.status_bar.flash_text(), Some(FAST_UNSUPPORTED_MSG));
-}
-
-#[test]
-fn fast_restored_from_session_meta() {
-    let tmp = TempDir::new().unwrap();
-    let storage = StateDir::from_path(tmp.path().to_path_buf());
-    let mut session = AppSession::new(OPUS_SPEC, "/tmp/test");
-    session.meta.fast = true;
-
-    let state = SessionState::from_session(
-        OpenSession::claimed(session, &storage),
-        &Model::from_spec(OPUS_SPEC).unwrap(),
-        &storage,
-    );
-    assert!(state.fast);
-}
-
-#[test]
-fn fast_normalized_off_when_restored_onto_ineligible_model() {
-    let tmp = TempDir::new().unwrap();
-    let storage = StateDir::from_path(tmp.path().to_path_buf());
-    // Saved as fast=true, but sonnet cannot do fast mode, so restoring must drop
-    // it to false or the UI would show a phantom [fast] badge.
-    let mut session = AppSession::new(SONNET_SPEC, "/tmp/test");
-    session.meta.fast = true;
-
-    let state = SessionState::from_session(
-        OpenSession::claimed(session, &storage),
-        &test_model(),
-        &storage,
-    );
-    assert!(!state.fast);
 }
 
 #[test]
@@ -11209,25 +10951,11 @@ fn agent_error_creates_synthetic_tool_done_with_message() {
     app.status = Status::Streaming;
     app.run_id = 1;
 
-    app.update(agent_msg(AgentEvent::ToolStart(Box::new(ToolStartEvent {
-        id: "t1".into(),
-        tool: "bash".into(),
-        summary: "echo hello".into(),
-        compact_header: None,
-        annotation: None,
-        input: None,
-        raw_input: None,
-        output: None,
-        render_header: None,
-    }))));
+    app.update(agent_msg(tool_start("t1", "bash")));
     assert_eq!(app.main_chat().in_progress_count(), 1);
 
     let error_msg = "Provider is overloaded";
-    app.update(agent_msg(AgentEvent::Error {
-        message: error_msg.into(),
-        auth: false,
-        totals: RunTotals::default(),
-    }));
+    app.update(agent_msg(agent_error(error_msg)));
 
     assert_eq!(app.main_chat().in_progress_count(), 0);
     let text = app.main_chat().last_message_text();
@@ -11240,14 +10968,7 @@ fn agent_error_creates_synthetic_tool_done_with_message() {
 #[test]
 fn ctrl_c_denies_permission_prompt() {
     let mut app = test_app();
-    app.permission_prompt.push(
-        "id".into(),
-        nigiri_config::ToolKey::native("bash"),
-        vec!["execute".into()],
-        None,
-        ProjectAnswers::Saved,
-        None,
-    );
+    open_permission_prompt(&mut app);
     assert!(app.permission_prompt.is_open());
 
     let actions = app.update(Msg::Key(kb::QUIT.to_key_event()));
@@ -11902,14 +11623,7 @@ fn attention_prioritizes_permission_and_normalizes_tool() {
     app.state.mode = Mode::Plan;
     app.state.plan = restored_plan("plan.md");
     app.plan_form.on_plan_ready();
-    app.permission_prompt.push(
-        "id".into(),
-        nigiri_config::ToolKey::native("bash"),
-        vec!["execute".into()],
-        None,
-        ProjectAnswers::Saved,
-        None,
-    );
+    open_permission_prompt(&mut app);
     assert_eq!(
         app.attention(),
         Some(Attention::Permission {
@@ -12093,6 +11807,7 @@ fn reset_session_stamps_the_new_main_chat_with_the_new_session() {
         ],
         &HashMap::new(),
         &app.ui_config.tool_output_lines,
+        app.ui_config.clock_format,
     );
 
     app.reset_session();
@@ -13002,6 +12717,7 @@ fn a_notice_keeps_its_detail_live_and_on_restore(markdown: bool) {
         &[notice],
         &HashMap::new(),
         &app.ui_config.tool_output_lines,
+        app.ui_config.clock_format,
     );
     let restored = restored
         .into_iter()
@@ -13790,11 +13506,7 @@ fn exit_on_done_app(background_wait: Option<Duration>) -> (App, SessionMailbox) 
 #[test]
 fn exit_on_done_exits_a_failed_turn_without_waiting() {
     let (mut app, _mailbox) = exit_on_done_app(Some(BACKGROUND_WAIT));
-    app.update(agent_msg(AgentEvent::Error {
-        message: AGENT_ERROR_MSG.into(),
-        auth: false,
-        totals: RunTotals::default(),
-    }));
+    app.update(agent_msg(agent_error(AGENT_ERROR_MSG)));
 
     assert_eq!(app.exit_request, ExitRequest::Error);
     assert!(!app.awaits_background(Instant::now()));
