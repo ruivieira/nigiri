@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="./nigiri.png" alt="nigiri logo" width="320">
+</p>
+
 > **Note:** This project is a fork of the [maki](https://github.com/tontinton/maki) project.
 
 An AI coding agent optimized for minimal use of context tokens, while providing a great user experience.
@@ -5,16 +9,10 @@ An AI coding agent optimized for minimal use of context tokens, while providing 
 I got frustrated with existing coding agents and hitting hourly/weekly token limits, so I built nigiri. It's a single Rust binary with a TUI, a bunch of tricks to keep junk out of the context window, and a Neovim style Lua plugin system.
 
 ```sh
-curl -fsSL https://nigiri.sh/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/ruivieira/nigiri/refs/heads/main/install.sh | sh
 ```
 
-Other platforms and ways to install are [below](#installation). [Docs](https://nigiri.sh/docs) · [Plugins](https://nigiri.sh/plugins/) · [Discord](https://discord.gg/8VKuA4naC3)
-
-## Benchmarks
-
-<img src="./site/bench.svg" alt="Nigiri 0.5.5 at 70% pass rate and $2.06 per pass, against the FrontierHarness Eval baselines">
-
-[FrontierHarness Eval](https://frontierharness.org/) benchmark result, [click here to download report.zip](https://github.com/ruivieira/nigiri/releases/download/v0.5.5/frontierharness-report-2026-09-21.zip)
+Other platforms and ways to install are [below](#installation).
 
 ## Features
 
@@ -60,7 +58,7 @@ The whole conversation is re-sent to the model on every turn, so anything that l
 
 ### Lua plugins
 
-* Extend with neovim like Lua plugins - [Builtin plugins](https://github.com/ruivieira/nigiri/tree/main/plugins), [Community plugins](https://nigiri.sh/plugins/), [User made plugins showcase](https://github.com/ruivieira/nigiri/discussions/452), [Lua API reference](https://nigiri.sh/docs/lua-api/).
+* Extend with neovim like Lua plugins - [Builtin plugins](https://github.com/ruivieira/nigiri/tree/main/plugins), [Community plugins](https://nigiri.sh/plugins/), [Lua API reference](https://nigiri.sh/docs/lua-api/).
 * Every builtin tool (`read`, `bash`, `edit`, even `batch`) is itself a Lua plugin, so anything nigiri does out of the box your plugin can do too. Tools, slash commands, keymaps, UI, providers.
 * Install packages from git with `nigiri.pack.add`. They get locked to a commit in `pack-lock.json`, so you can commit it with your dotfiles. See [Lua Packages](https://nigiri.sh/docs/packages/).
 * [Hooks](https://nigiri.sh/docs/hooks/) to rewrite a tool call before it runs, or filter its output before the model sees it (e.g. redacting secrets).
@@ -102,13 +100,10 @@ Anything else that speaks the OpenAI or Anthropic API can be added as a custom p
 
 ```sh
 # Linux / macOS / Git Bash on Windows
-curl -fsSL https://nigiri.sh/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/ruivieira/nigiri/refs/heads/main/install.sh | sh
 
 # Windows (PowerShell)
-irm https://nigiri.sh/install.ps1 | iex
-
-# Homebrew
-brew install nigiri
+irm https://raw.githubusercontent.com/ruivieira/nigiri/refs/heads/main/install.ps1 | iex
 
 # Nix
 nix run github:ruivieira/nigiri
@@ -119,7 +114,7 @@ cargo install --locked --git https://github.com/ruivieira/nigiri.git nigiri
 
 Building from source needs a C/C++ toolchain and cmake, because wasmtime installs its C headers for tree-sitter.
 
-Don't blindly trust shell scripts, download it first (`curl -fsSL https://nigiri.sh/install.sh -o install.sh`, or `irm https://nigiri.sh/install.ps1 -OutFile install.ps1`), read it, then run it.
+Don't blindly trust shell scripts, download it first (`curl -fsSL https://raw.githubusercontent.com/ruivieira/nigiri/refs/heads/main/install.sh -o install.sh`, or `irm https://raw.githubusercontent.com/ruivieira/nigiri/refs/heads/main/install.ps1 -OutFile install.ps1`), read it, then run it.
 
 The scripts install to `~/.local/bin`, or `%LOCALAPPDATA%\nigiri` on Windows (added to your user PATH). Override with `NIGIRI_INSTALL_DIR` / `$env:NIGIRI_INSTALL_DIR`.
 
@@ -146,11 +141,3 @@ Run `nigiri acp` or configure your ACP supporting editor to use nigiri, e.g. in 
   }
 }
 ```
-
-## Example config
-
-[ruivieira/nigiriconf](https://github.com/ruivieira/nigiriconf) - includes a [semble](https://github.com/MinishLab/semble) tool (Lua code) for semantic code search, and an [ast-grep](https://ast-grep.github.io) MCP server for AST-based search and replace.
-
-## Community
-
-[![Discord](https://img.shields.io/discord/1543246528876126218?logo=discord&logoColor=white&label=discord&color=5865F2)](https://discord.gg/8VKuA4naC3)
