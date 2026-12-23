@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="./nigiri.png" alt="nigiri logo" width="320">
+</p>
+
 > **Note:** This project is a fork of the [maki](https://github.com/tontinton/maki) project.
 
 An AI coding agent optimized for minimal use of context tokens, while providing a great user experience.
@@ -5,22 +9,16 @@ An AI coding agent optimized for minimal use of context tokens, while providing 
 I got frustrated with existing coding agents and hitting hourly/weekly token limits, so I built nigiri. It's a single Rust binary with a TUI, a bunch of tricks to keep junk out of the context window, and a Neovim style Lua plugin system.
 
 ```sh
-curl -fsSL https://nigiri.sh/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/ruivieira/nigiri/refs/heads/main/install.sh | sh
 ```
 
-Other platforms and ways to install are [below](#installation). [Docs](https://nigiri.sh/docs) · [Plugins](https://nigiri.sh/plugins/) · [Discord](https://discord.gg/8VKuA4naC3)
-
-## Benchmarks
-
-<img src="./site/bench.svg" alt="Nigiri 0.5.5 at 70% pass rate and $2.06 per pass, against the FrontierHarness Eval baselines">
-
-[FrontierHarness Eval](https://frontierharness.org/) benchmark result, [click here to download report.zip](https://github.com/ruivieira/nigiri/releases/download/v0.5.5/frontierharness-report-2026-09-21.zip)
+Other platforms and ways to install are [below](#installation).
 
 ## Features
 
 ### Context efficiency
 
-The whole conversation is re-sent to the model on every turn, so anything that lands in context is paid for again and again until the session ends. Most of nigiri is about keeping stuff out of there. The long version is in [Token Economy](https://nigiri.sh/docs/token-economy/).
+The whole conversation is re-sent to the model on every turn, so anything that lands in context is paid for again and again until the session ends. Most of nigiri is about keeping stuff out of there.
 
 * `index` tool - uses [tree-sitter](https://tree-sitter.github.io/tree-sitter) to parse supported programming languages to produce a high level skeleton of a file, with exact start-end lines of each item (e.g. a function's implementation is in lines 150-165). Encouraged to be used before reads. For my usage it adds 59 tok/turn but saves 224 tok/turn on read calls, saving 165 tok/turn.
 * `code_execution` tool - uses [monty](https://github.com/pydantic/monty) to run an interpreter that has all other tools available as async functions. Nigiri uses it to filter / summarize / transform / pipe data to other tools as input, without it ever reaching and polluting the context window. MCP tools are callable from it too, and `open()` reads files through nigiri. Sandbox limited by time & memory.
@@ -55,21 +53,21 @@ The whole conversation is re-sent to the model on every turn, so anything that l
 ### Safety
 
 * Sensible permission system - when the agent runs `git diff && rm -rf /`, what do you think will happen in your current coding agent? It will treat it as `git *`. Nigiri uses tree-sitter to parse the bash command and figure out the permissions requested are `git *` and `rm *`. Disable using `--yolo`.
-* Folder trust - a repo you just cloned can ship a `.nigiri/` dir with an `init.lua`, MCP servers and a `.env`. None of it loads until you trust the folder. Its permission `deny` rules apply anyway, so a repo can only make the agent more restricted. See [Folder Trust](https://nigiri.sh/docs/folder-trust/).
+* Folder trust - a repo you just cloned can ship a `.nigiri/` dir with an `init.lua`, MCP servers and a `.env`. None of it loads until you trust the folder. Its permission `deny` rules apply anyway, so a repo can only make the agent more restricted.
 * SSRF protection on `webfetch` calls.
 
 ### Lua plugins
 
-* Extend with neovim like Lua plugins - [Builtin plugins](https://github.com/ruivieira/nigiri/tree/main/plugins), [Community plugins](https://nigiri.sh/plugins/), [User made plugins showcase](https://github.com/ruivieira/nigiri/discussions/452), [Lua API reference](https://nigiri.sh/docs/lua-api/).
+* Extend with neovim like Lua plugins - [Builtin plugins](https://github.com/ruivieira/nigiri/tree/main/plugins).
 * Every builtin tool (`read`, `bash`, `edit`, even `batch`) is itself a Lua plugin, so anything nigiri does out of the box your plugin can do too. Tools, slash commands, keymaps, UI, providers.
-* Install packages from git with `nigiri.pack.add`. They get locked to a commit in `pack-lock.json`, so you can commit it with your dotfiles. See [Lua Packages](https://nigiri.sh/docs/packages/).
-* [Hooks](https://nigiri.sh/docs/hooks/) to rewrite a tool call before it runs, or filter its output before the model sees it (e.g. redacting secrets).
+* Install packages from git with `nigiri.pack.add`. They get locked to a commit in `pack-lock.json`, so you can commit it with your dotfiles.
+* Hooks to rewrite a tool call before it runs, or filter its output before the model sees it (e.g. redacting secrets).
 
 ### Outside the TUI
 
-* Use `--print --output-format stream-json` to run UI-less. Output is compatible with Claude Code, so you can easily replace your existing solutions. Same goes for `--input-format stream-json`, which speaks the Claude Code SDK protocol. See [Headless Mode](https://nigiri.sh/docs/headless/).
+* Use `--print --output-format stream-json` to run UI-less. Output is compatible with Claude Code, so you can easily replace your existing solutions. Same goes for `--input-format stream-json`, which speaks the Claude Code SDK protocol.
 * ACP, for editors like Zed. See [below](#acp).
-* Opt-in [OpenTelemetry](https://nigiri.sh/docs/telemetry/) export, same format as Claude Code's.
+* Opt-in OpenTelemetry export, same format as Claude Code's.
 
 ## Supported providers
 
@@ -96,19 +94,16 @@ The whole conversation is re-sent to the model on every turn, so anything that l
 
 Anything else that speaks the OpenAI or Anthropic API can be added as a custom provider in config.
 
-**Plugin providers** - a Lua plugin can register a provider with `nigiri.provider.register`, and its models behave like any built-in provider's. Handy for a company gateway behind SSO. See [docs](https://nigiri.sh/docs/providers/#plugin-providers) for details.
+**Plugin providers** - a Lua plugin can register a provider with `nigiri.provider.register`, and its models behave like any built-in provider's. Handy for a company gateway behind SSO.
 
 ## Installation
 
 ```sh
 # Linux / macOS / Git Bash on Windows
-curl -fsSL https://nigiri.sh/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/ruivieira/nigiri/refs/heads/main/install.sh | sh
 
 # Windows (PowerShell)
-irm https://nigiri.sh/install.ps1 | iex
-
-# Homebrew
-brew install nigiri
+irm https://raw.githubusercontent.com/ruivieira/nigiri/refs/heads/main/install.ps1 | iex
 
 # Nix
 nix run github:ruivieira/nigiri
@@ -119,15 +114,15 @@ cargo install --locked --git https://github.com/ruivieira/nigiri.git nigiri
 
 Building from source needs a C/C++ toolchain and cmake, because wasmtime installs its C headers for tree-sitter.
 
-Don't blindly trust shell scripts, download it first (`curl -fsSL https://nigiri.sh/install.sh -o install.sh`, or `irm https://nigiri.sh/install.ps1 -OutFile install.ps1`), read it, then run it.
+Don't blindly trust shell scripts, download it first (`curl -fsSL https://raw.githubusercontent.com/ruivieira/nigiri/refs/heads/main/install.sh -o install.sh`, or `irm https://raw.githubusercontent.com/ruivieira/nigiri/refs/heads/main/install.ps1 -OutFile install.ps1`), read it, then run it.
 
 The scripts install to `~/.local/bin`, or `%LOCALAPPDATA%\nigiri` on Windows (added to your user PATH). Override with `NIGIRI_INSTALL_DIR` / `$env:NIGIRI_INSTALL_DIR`.
 
 Or download a pre-built binary from [GitHub Releases](https://github.com/ruivieira/nigiri/releases/latest).
 
-Then set an API key for one of the [providers](#supported-providers) and run `nigiri` in your project. Config lives in `~/.config/nigiri/init.lua`, the [Quick Start](https://nigiri.sh/docs/quick-start/) goes through the rest.
+Then set an API key for one of the [providers](#supported-providers) and run `nigiri` in your project. Config lives in `~/.config/nigiri/init.lua`.
 
-Packaging nigiri? Build with `NIGIRI_DISABLE_UPDATE=1` to turn off self-update, see [`nigiri update`](https://nigiri.sh/docs/cli/#nigiri-update-nigiri-rollback).
+Packaging nigiri? Build with `NIGIRI_DISABLE_UPDATE=1` to turn off self-update, see `nigiri update`.
 
 ## ACP
 
@@ -146,11 +141,3 @@ Run `nigiri acp` or configure your ACP supporting editor to use nigiri, e.g. in 
   }
 }
 ```
-
-## Example config
-
-[ruivieira/nigiriconf](https://github.com/ruivieira/nigiriconf) - includes a [semble](https://github.com/MinishLab/semble) tool (Lua code) for semantic code search, and an [ast-grep](https://ast-grep.github.io) MCP server for AST-based search and replace.
-
-## Community
-
-[![Discord](https://img.shields.io/discord/1543246528876126218?logo=discord&logoColor=white&label=discord&color=5865F2)](https://discord.gg/8VKuA4naC3)
