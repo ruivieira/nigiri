@@ -1,7 +1,8 @@
 """Example Python plugin for nigiri.
 
-Copy to ~/.config/nigiri/plugins/hello.py, restart nigiri, then ask the model
-to use the hello tool.
+Copy to ~/.config/nigiri/plugins/hello.py, restart nigiri, then select it in
+/plugin to run it with default parameters, or ask the model to use the hello
+tool.
 """
 
 import nigiri
@@ -29,3 +30,5 @@ nigiri.api.register_tool({
     },
     "handler": hello,
 })
+
+nigiri.api.register_run(hello)

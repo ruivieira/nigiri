@@ -247,6 +247,7 @@ fn build_app_with_session(
         100,
         permissions,
         Arc::from([]),
+        Arc::from([]),
         nigiri_lua::EventHandle::disconnected_for_test(),
     )
 }
@@ -6232,6 +6233,41 @@ fn mcp_toggle_dispatches_action() {
     ));
 }
 
+#[test]
+fn plugin_command_opens_list() {
+    let mut app = test_app();
+    app.execute_command(cmd("/plugin"), 0);
+    assert!(app.plugin_list.is_open());
+}
+
+#[test]
+fn plugin_list_selection_dispatches_run() {
+    let mut app = test_app();
+    app.plugin_list = PluginList::new(Arc::from([PluginInfo {
+        name: "hello".into(),
+        tool_count: 1,
+        error: None,
+    }]));
+    app.execute_command(cmd("/plugin"), 0);
+
+    let actions = app.update(Msg::Key(key(KeyCode::Enter)));
+    assert!(matches!(
+        &actions[..],
+        [Action::RunPlugin { plugin }] if plugin == "hello"
+    ));
+}
+
+#[test]
+fn plugin_run_output_is_shown_in_chat() {
+    let mut app = test_app();
+    app.show_chat_message(DisplayRole::Notice, "hello: hi");
+    assert_eq!(
+        app.main_chat().last_message_role(),
+        Some(&DisplayRole::Notice)
+    );
+    assert_eq!(app.main_chat().last_message_text(), "hello: hi");
+}
+
 #[test_case(
     |app: &mut App| { app.state.mode = Mode::Plan; app.plan_form.on_plan_ready(); },
     ""
@@ -8250,6 +8286,10 @@ fn open_theme(app: &mut App) {
 
 fn open_mcp(app: &mut App) {
     app.execute_command(cmd("/mcp"), 0);
+}
+
+fn open_plugin_list(app: &mut App) {
+    app.execute_command(cmd("/plugin"), 0);
 }
 
 fn open_permissions(app: &mut App) {
@@ -11269,7 +11309,9 @@ fn attention_float_marks_app_as_awaiting_input_until_close() {
     assert!(!app.awaiting_input());
     assert_eq!(app.attention(), None);
 
-    cmd_tx.send(nigiri_lua::WinCommand::SetVisible(true)).unwrap();
+    cmd_tx
+        .send(nigiri_lua::WinCommand::SetVisible(true))
+        .unwrap();
     let _ = app.float_mgr.tick();
     assert_eq!(app.attention(), Some(Attention::Question));
 
@@ -11954,8 +11996,9 @@ fn tool_text(id: &str) -> String {
 }
 
 fn attach_live_history(app: &mut App, messages: Vec<Message>) -> nigiri_agent::History {
-    let mirror: nigiri_agent::SharedMessages =
-        Arc::new(ArcSwap::from_pointee(nigiri_agent::HistorySnapshot::default()));
+    let mirror: nigiri_agent::SharedMessages = Arc::new(ArcSwap::from_pointee(
+        nigiri_agent::HistorySnapshot::default(),
+    ));
     let history = nigiri_agent::History::new(messages).with_mirror(Arc::clone(&mirror));
     app.shared_history = Some(mirror);
     history
@@ -14050,6 +14093,7 @@ fn open_owner(app: &mut App, owner: KeyboardOwner) {
         KeyboardOwner::ModelPicker => open_model_picker(app),
         KeyboardOwner::LoginPicker => open_login_provider_list(app),
         KeyboardOwner::McpPicker => open_mcp(app),
+        KeyboardOwner::PluginList => open_plugin_list(app),
         KeyboardOwner::Permissions => open_permissions(app),
         KeyboardOwner::Chat => {}
     }
@@ -14072,6 +14116,7 @@ fn open_owner(app: &mut App, owner: KeyboardOwner) {
 #[test_case(KeyboardOwner::ModelPicker ; "model_picker")]
 #[test_case(KeyboardOwner::LoginPicker ; "login_picker")]
 #[test_case(KeyboardOwner::McpPicker ; "mcp_picker")]
+#[test_case(KeyboardOwner::PluginList ; "plugin_list")]
 #[test_case(KeyboardOwner::Permissions ; "permissions")]
 #[test_case(KeyboardOwner::Chat ; "chat")]
 fn each_owner_alone_holds_the_keyboard(owner: KeyboardOwner) {
@@ -14114,6 +14159,8 @@ fn each_owner_alone_holds_the_keyboard(owner: KeyboardOwner) {
 #[test_case(KeyboardOwner::ThemePicker, KeyboardOwner::ModelPicker ; "theme_picker_over_model_picker")]
 #[test_case(KeyboardOwner::ModelPicker, KeyboardOwner::LoginPicker ; "model_picker_over_login_picker")]
 #[test_case(KeyboardOwner::LoginPicker, KeyboardOwner::McpPicker ; "login_picker_over_mcp_picker")]
+#[test_case(KeyboardOwner::McpPicker, KeyboardOwner::PluginList ; "mcp_picker_over_plugin_list")]
+#[test_case(KeyboardOwner::PluginList, KeyboardOwner::Permissions ; "plugin_list_over_permissions")]
 fn the_earlier_owner_holds_the_keyboard_over_the_next(
     earlier: KeyboardOwner,
     later: KeyboardOwner,
@@ -14170,6 +14217,7 @@ const OWNER_LEAKED_A_KEY: &str = "a key the holder of the keyboard answers must 
 #[test_case(KeyboardOwner::ModelPicker ; "model_picker")]
 #[test_case(KeyboardOwner::LoginPicker ; "login_picker")]
 #[test_case(KeyboardOwner::McpPicker ; "mcp_picker")]
+#[test_case(KeyboardOwner::PluginList ; "plugin_list")]
 fn the_holder_of_the_keyboard_keeps_a_shortcut_from_the_chat(owner: KeyboardOwner) {
     let mut app = test_app();
     open_owner(&mut app, owner);

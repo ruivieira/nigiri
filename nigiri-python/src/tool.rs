@@ -11,7 +11,7 @@ use pyo3::types::PyAnyMethods;
 use pyo3::{Bound, Py, PyAny, Python, pyclass};
 use serde_json::Value;
 
-use crate::{json_to_py, py_to_json};
+use crate::{PluginRunOutput, json_to_py, py_to_json};
 
 const TOOL_HANDLER_RETURN_ERR: &str =
     "tool handler must return a string or {'llm_output': string, 'is_error'?: bool}";
@@ -124,7 +124,7 @@ impl ToolInvocation for PyToolInvocation {
     }
 }
 
-fn call_handler(
+pub(crate) fn call_handler(
     py: Python<'_>,
     handler: &Bound<'_, PyAny>,
     input: Value,
@@ -140,12 +140,12 @@ fn call_handler(
     parse_reply(value)
 }
 
-enum OutputFormat {
+pub(crate) enum OutputFormat {
     Plain,
     Markdown,
 }
 
-struct HandlerReply {
+pub(crate) struct HandlerReply {
     result: Result<String, String>,
     format: OutputFormat,
     annotation: Option<String>,
@@ -154,6 +154,19 @@ struct HandlerReply {
 }
 
 impl HandlerReply {
+    pub(crate) fn into_run_output(self) -> PluginRunOutput {
+        match self.result {
+            Ok(text) => PluginRunOutput {
+                text,
+                is_error: false,
+            },
+            Err(text) => PluginRunOutput {
+                text,
+                is_error: true,
+            },
+        }
+    }
+
     fn into_exec_result(self) -> ToolExecResult {
         let output = self.result.map(|text| {
             let inner = TextOutput {

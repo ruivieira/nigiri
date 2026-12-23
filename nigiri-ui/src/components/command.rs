@@ -4,7 +4,9 @@ use std::sync::Arc;
 use crossterm::event::{KeyCode, KeyEvent};
 use nigiri_agent::command::{COMPACT_DESCRIPTION, CustomCommand, PromptCommand};
 use nigiri_agent::{McpPromptInfo, McpSnapshotReader};
-use nigiri_lua::{LuaCommandInfo, LuaCommandReader, Missing, Permission, PluginReach, SENDS_PROMPT};
+use nigiri_lua::{
+    LuaCommandInfo, LuaCommandReader, Missing, Permission, PluginReach, SENDS_PROMPT,
+};
 use nucleo::pattern::{CaseMatching, Normalization};
 use nucleo::{Config, Matcher, Nucleo, Utf32String};
 use ratatui::Frame;
@@ -130,6 +132,13 @@ pub const BUILTIN_COMMANDS: &[BuiltinCommand] = &[
     BuiltinCommand {
         name: "/mcp",
         description: "Configure MCP servers",
+        max_args: 0,
+        bang: false,
+        plugin_access: PluginAccess::Open,
+    },
+    BuiltinCommand {
+        name: "/plugin",
+        description: "List installed Python plugins",
         max_args: 0,
         bang: false,
         plugin_access: PluginAccess::Open,
@@ -868,7 +877,7 @@ mod tests {
     /// or acts on the process. A new builtin lands outside this list, so
     /// opening one is a decision someone writes down here, never a default.
     const OPEN_TO_PLUGINS: &[&str] = &[
-        "/help", "/usage", "/queue", "/theme", "/mcp", "/login", "/exit", "/reload",
+        "/help", "/usage", "/queue", "/theme", "/mcp", "/plugin", "/login", "/exit", "/reload",
     ];
 
     #[test]

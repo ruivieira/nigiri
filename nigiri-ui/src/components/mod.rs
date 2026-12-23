@@ -18,6 +18,7 @@ pub(crate) mod pack_review;
 pub(crate) mod permission_prompt;
 pub(crate) mod permissions_picker;
 pub(crate) mod plan_form;
+pub(crate) mod plugin_list;
 pub(crate) mod progress_bar;
 pub mod queue_panel;
 pub(crate) mod rewind_picker;
@@ -329,6 +330,9 @@ pub enum Action {
     EditInputInEditor,
     Btw(String),
     PreparePack(PackCommand),
+    RunPlugin {
+        plugin: String,
+    },
     Suspend,
 }
 

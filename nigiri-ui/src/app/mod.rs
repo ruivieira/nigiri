@@ -50,6 +50,7 @@ use crate::components::pack_review::{PackReview, PackReviewAction};
 use crate::components::permission_prompt::PermissionPrompt;
 use crate::components::permissions_picker::PermissionsPicker;
 use crate::components::plan_form::{PlanForm, PlanFormAction};
+use crate::components::plugin_list::{PluginInfo, PluginList, PluginListAction};
 use crate::components::rewind_picker::{RewindPicker, RewindPickerAction};
 use crate::components::scrollbar;
 use crate::components::search_modal::{SearchAction, SearchModal};
@@ -253,6 +254,7 @@ enum KeyboardOwner {
     ModelPicker,
     LoginPicker,
     McpPicker,
+    PluginList,
     Permissions,
     /// Nothing above holds the keyboard: the chat input, or the transcript of
     /// a tab with no input. It comes last because the command palette it
@@ -558,6 +560,7 @@ pub struct App {
     pub(super) model_picker: ModelPicker,
     pub(super) login_picker: LoginPicker,
     pub(super) mcp_picker: McpPicker,
+    pub(super) plugin_list: PluginList,
     pub(super) rewind_picker: RewindPicker,
     pub(super) alert_modal: AlertModal,
     pub(super) help_modal: HelpModal,
@@ -687,6 +690,7 @@ impl App {
         input_history_size: usize,
         permissions: Arc<PermissionManager>,
         custom_commands: Arc<[nigiri_agent::command::CustomCommand]>,
+        plugin_list: Arc<[PluginInfo]>,
         lua_event_handle: EventHandle,
     ) -> Self {
         scrollbar::set_enabled(ui_config.scrollbar);
@@ -726,6 +730,7 @@ impl App {
             model_picker: ModelPicker::new(available_models).sharing(picker_memory),
             login_picker: LoginPicker::new(),
             mcp_picker: McpPicker::new(mcp_reader, mcp_config_errors),
+            plugin_list: PluginList::new(plugin_list),
             rewind_picker: RewindPicker::new(),
             alert_modal: AlertModal::new(),
             help_modal: HelpModal::new(),
@@ -1270,6 +1275,10 @@ impl App {
         self.status_bar.flash(msg);
     }
 
+    pub(crate) fn show_chat_message(&mut self, role: DisplayRole, text: impl Into<String>) {
+        self.chats[self.active_chat].show_chat_message(role, text);
+    }
+
     /// For a warning the user did not ask for, so a run that produced several
     /// shows all of them rather than whichever was reported last.
     pub(crate) fn queue_flash(&mut self, msg: String) {
@@ -1678,6 +1687,11 @@ impl App {
                     vec![Action::ToggleMcp(server_name, enabled)]
                 }
                 McpPickerAction::Close => vec![],
+            }),
+            KeyboardOwner::PluginList => Some(match self.plugin_list.handle_key(key) {
+                PluginListAction::Consumed => vec![],
+                PluginListAction::Run { plugin } => vec![Action::RunPlugin { plugin }],
+                PluginListAction::Close => vec![],
             }),
             KeyboardOwner::Permissions => {
                 let action = self.permissions_picker.handle_key(key);
@@ -2598,6 +2612,7 @@ impl App {
             KeyboardOwner::ModelPicker => &self.model_picker,
             KeyboardOwner::LoginPicker => &self.login_picker,
             KeyboardOwner::McpPicker => &self.mcp_picker,
+            KeyboardOwner::PluginList => &self.plugin_list,
             KeyboardOwner::Permissions => &self.permissions_picker,
             KeyboardOwner::PlanForm
             | KeyboardOwner::FocusedSplit
@@ -2622,6 +2637,7 @@ impl App {
             KeyboardOwner::ModelPicker => &mut self.model_picker,
             KeyboardOwner::LoginPicker => &mut self.login_picker,
             KeyboardOwner::McpPicker => &mut self.mcp_picker,
+            KeyboardOwner::PluginList => &mut self.plugin_list,
             KeyboardOwner::Permissions => &mut self.permissions_picker,
             KeyboardOwner::PlanForm
             | KeyboardOwner::FocusedSplit
@@ -2855,6 +2871,7 @@ impl App {
             KeyboardOwner::ModelPicker => self.model_picker.handle_paste(text),
             KeyboardOwner::LoginPicker => self.login_picker.handle_paste(text),
             KeyboardOwner::McpPicker => self.mcp_picker.handle_paste(text),
+            KeyboardOwner::PluginList => self.plugin_list.handle_paste(text),
             KeyboardOwner::Permissions => self.permissions_picker.handle_paste(text),
             KeyboardOwner::Chat => {
                 let pressed = Pressed::Paste(text.to_owned());

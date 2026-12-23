@@ -1,25 +1,32 @@
 mod tool;
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::ffi::CString;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock, PoisonError, RwLock};
 
 use nigiri_agent::tools::registry::{RegistryError, ToolSource};
 use nigiri_agent::tools::schema::try_from_json;
 use nigiri_agent::tools::{Tool, ToolAudience, ToolRegistry};
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::types::{PyAnyMethods, PyDict, PyDictMethods, PyModule, PyModuleMethods};
-use pyo3::{Bound, PyAny, PyResult, Python, pyfunction, wrap_pyfunction};
+use pyo3::{Bound, Py, PyAny, PyResult, Python, pyfunction, wrap_pyfunction};
 use serde_json::Value;
 
-use crate::tool::{PendingTool, PyContext, PyTool};
+use crate::tool::{HandlerReply, PendingTool, PyContext, PyTool, call_handler};
 
 const BRIDGE_MODULE: &str = "nigiri";
 const API_MODULE: &str = "nigiri.api";
 const TOOL_NAME_MAX: usize = 64;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PluginRunOutput {
+    pub text: String,
+    pub is_error: bool,
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum PythonError {
@@ -33,13 +40,24 @@ pub enum PythonError {
     },
     #[error("plugin {plugin} attempted to shadow existing tool '{tool}'")]
     NameConflict { plugin: String, tool: String },
+    #[error("plugin {plugin} has no run hook")]
+    NoRunHook { plugin: String },
+}
+
+#[derive(Default)]
+struct Pending {
+    tools: Vec<PendingTool>,
+    run: Option<Arc<Py<PyAny>>>,
 }
 
 thread_local! {
-    /// Tools a plugin registers while its source runs. The loader on this
-    /// thread drains them into the registry once `exec` returns.
-    static PENDING_TOOLS: RefCell<Option<Vec<PendingTool>>> = const { RefCell::new(None) };
+    /// Tools and run hook a plugin registers while its source runs. The loader
+    /// on this thread drains them into the registry once `exec` returns.
+    static PENDING: RefCell<Option<Pending>> = const { RefCell::new(None) };
 }
+
+static RUN_HOOKS: LazyLock<RwLock<HashMap<String, Arc<Py<PyAny>>>>> =
+    LazyLock::new(|| RwLock::new(HashMap::new()));
 
 pub struct PythonHost {
     registry: Arc<ToolRegistry>,
@@ -54,11 +72,11 @@ impl PythonHost {
         Ok(Self { registry })
     }
 
-    pub fn load_source(&self, plugin: &str, source: &str) -> Result<(), PythonError> {
+    pub fn load_source(&self, plugin: &str, source: &str) -> Result<usize, PythonError> {
         self.load(plugin, source, Path::new(&format!("{plugin}.py")), None)
     }
 
-    pub fn load_file(&self, plugin: &str, path: &Path) -> Result<(), PythonError> {
+    pub fn load_file(&self, plugin: &str, path: &Path) -> Result<usize, PythonError> {
         let source = fs::read_to_string(path).map_err(|source| PythonError::Io {
             path: path.to_path_buf(),
             source,
@@ -72,8 +90,8 @@ impl PythonHost {
         source: &str,
         path: &Path,
         dir: Option<&Path>,
-    ) -> Result<(), PythonError> {
-        PENDING_TOOLS.with(|pending| *pending.borrow_mut() = Some(Vec::new()));
+    ) -> Result<usize, PythonError> {
+        PENDING.with(|pending| *pending.borrow_mut() = Some(Pending::default()));
         let executed = Python::attach(|py| -> PyResult<()> {
             ensure_module(py)?;
             if let Some(dir) = dir {
@@ -81,7 +99,8 @@ impl PythonHost {
             }
             exec_source(py, plugin, source, path)
         });
-        let pending = PENDING_TOOLS.with(|pending| pending.borrow_mut().take().unwrap_or_default());
+        let Pending { tools, run } =
+            PENDING.with(|pending| pending.borrow_mut().take().unwrap_or_default());
         executed.map_err(|error| PythonError::Python {
             plugin: plugin.to_owned(),
             message: error.to_string(),
@@ -91,7 +110,8 @@ impl PythonHost {
         let source = ToolSource {
             plugin: Arc::clone(&plugin),
         };
-        let entries = pending
+        let tool_count = tools.len();
+        let entries = tools
             .into_iter()
             .map(|tool| {
                 let tool = Arc::new(PyTool::new(tool, Arc::clone(&plugin))) as Arc<dyn Tool>;
@@ -105,8 +125,43 @@ impl PythonHost {
                     plugin: plugin.to_string(),
                     tool: name,
                 },
-            })
+            })?;
+        let mut hooks = RUN_HOOKS.write().unwrap_or_else(PoisonError::into_inner);
+        match run {
+            Some(handler) => {
+                hooks.insert(plugin.to_string(), handler);
+            }
+            None => {
+                hooks.remove(plugin.as_ref());
+            }
+        }
+        Ok(tool_count)
     }
+}
+
+pub fn clear_run_hooks() {
+    RUN_HOOKS
+        .write()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clear();
+}
+
+pub fn run_plugin(plugin: &str) -> Result<PluginRunOutput, PythonError> {
+    let handler = RUN_HOOKS
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(plugin)
+        .cloned()
+        .ok_or_else(|| PythonError::NoRunHook {
+            plugin: plugin.to_owned(),
+        })?;
+    let input = Value::Object(serde_json::Map::new());
+    Python::attach(|py| call_handler(py, handler.bind(py), input, None))
+        .map_err(|message| PythonError::Python {
+            plugin: plugin.to_owned(),
+            message,
+        })
+        .map(HandlerReply::into_run_output)
 }
 
 fn ensure_module(py: Python<'_>) -> PyResult<()> {
@@ -118,6 +173,7 @@ fn ensure_module(py: Python<'_>) -> PyResult<()> {
     let bridge = PyModule::new(py, BRIDGE_MODULE)?;
     let api = PyModule::new(py, API_MODULE)?;
     api.add_function(wrap_pyfunction!(register_tool, &api)?)?;
+    api.add_function(wrap_pyfunction!(register_run, &api)?)?;
     api.add_class::<PyContext>()?;
     bridge.add_submodule(&api)?;
     modules.set_item(BRIDGE_MODULE, &bridge)?;
@@ -199,14 +255,34 @@ fn register_tool(spec: &Bound<'_, PyDict>) -> PyResult<()> {
         kind,
         handler: handler.unbind(),
     };
-    PENDING_TOOLS.with(|pending| {
+    PENDING.with(|pending| {
         let mut pending = pending.borrow_mut();
-        let Some(list) = pending.as_mut() else {
+        let Some(pending) = pending.as_mut() else {
             return Err(PyRuntimeError::new_err(
                 "register_tool called outside a plugin load",
             ));
         };
-        list.push(tool);
+        pending.tools.push(tool);
+        Ok(())
+    })
+}
+
+#[pyfunction]
+fn register_run(handler: &Bound<'_, PyAny>) -> PyResult<()> {
+    if !handler.is_callable() {
+        return Err(PyValueError::new_err(
+            "register_run: 'handler' must be callable",
+        ));
+    }
+    let handler = Arc::new(handler.clone().unbind());
+    PENDING.with(|pending| {
+        let mut pending = pending.borrow_mut();
+        let Some(pending) = pending.as_mut() else {
+            return Err(PyRuntimeError::new_err(
+                "register_run called outside a plugin load",
+            ));
+        };
+        pending.run = Some(handler);
         Ok(())
     })
 }
@@ -472,5 +548,85 @@ raise RuntimeError("boom")
         host.load_source("hello_plugin", HELLO_PLUGIN).unwrap();
         let error = host.load_source("other_plugin", HELLO_PLUGIN).unwrap_err();
         assert!(matches!(error, PythonError::NameConflict { tool, .. } if tool == "greet"));
+    }
+
+    const RUNNABLE_PLUGIN: &str = r#"
+import nigiri
+
+def run(input, ctx):
+    return {"llm_output": f"default {input.get('name') or 'world'}"}
+
+def probe(input, ctx):
+    return "ok"
+
+nigiri.api.register_tool({
+    "name": "probe",
+    "description": "Probe",
+    "schema": {"type": "object", "properties": {}},
+    "handler": probe,
+})
+nigiri.api.register_run(run)
+"#;
+
+    #[test]
+    fn run_hook_receives_empty_input_and_uses_handler_defaults() {
+        let host = PythonHost::new(Arc::new(ToolRegistry::new())).unwrap();
+        assert_eq!(
+            host.load_source("runnable_plugin", RUNNABLE_PLUGIN)
+                .unwrap(),
+            1
+        );
+        let output = run_plugin("runnable_plugin").unwrap();
+        assert_eq!(output.text, "default world");
+        assert!(!output.is_error);
+    }
+
+    #[test]
+    fn run_hook_error_reply_is_flagged() {
+        let host = PythonHost::new(Arc::new(ToolRegistry::new())).unwrap();
+        host.load_source(
+            "error_reply_plugin",
+            r#"
+import nigiri
+nigiri.api.register_run(lambda input, ctx: {"llm_output": "nope", "is_error": True})
+"#,
+        )
+        .unwrap();
+        let output = run_plugin("error_reply_plugin").unwrap();
+        assert_eq!(output.text, "nope");
+        assert!(output.is_error);
+    }
+
+    #[test]
+    fn run_hook_exception_is_reported() {
+        let host = PythonHost::new(Arc::new(ToolRegistry::new())).unwrap();
+        host.load_source(
+            "raising_run_plugin",
+            r#"
+import nigiri
+def run(input, ctx):
+    raise RuntimeError("boom")
+nigiri.api.register_run(run)
+"#,
+        )
+        .unwrap();
+        let error = run_plugin("raising_run_plugin").unwrap_err().to_string();
+        assert!(error.contains("boom"), "got: {error}");
+    }
+
+    #[test]
+    fn run_plugin_without_hook_is_reported() {
+        let error = run_plugin("missing_run_hook").unwrap_err();
+        assert!(matches!(error, PythonError::NoRunHook { .. }));
+    }
+
+    #[test]
+    fn register_run_outside_load_is_rejected() {
+        PythonHost::new(Arc::new(ToolRegistry::new())).unwrap();
+        Python::attach(|py| {
+            let handler = py.import("builtins").unwrap().getattr("len").unwrap();
+            let error = register_run(&handler).unwrap_err().to_string();
+            assert!(error.contains("outside a plugin load"), "got: {error}");
+        });
     }
 }

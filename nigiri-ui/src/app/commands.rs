@@ -95,6 +95,10 @@ impl App {
                 self.mcp_picker.open();
                 vec![]
             }
+            "/plugin" => {
+                self.plugin_list.open();
+                vec![]
+            }
             "/login" => {
                 self.login_picker.open(self.storage.clone());
                 vec![]

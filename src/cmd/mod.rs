@@ -19,6 +19,7 @@ use nigiri_config::{Config, install_context_ceiling, load_env_files, load_permis
 use nigiri_lua::{DiscoveredPackage, InitFiles, Interaction, PluginHost};
 use nigiri_python::PythonHost;
 use nigiri_storage::StateDir;
+use nigiri_ui::PluginInfo;
 
 use crate::cli::{AuthAction, Cli, Command, McpAction, MigrateAction, SessionAction, TrustAction};
 use crate::project_trust;
@@ -74,7 +75,7 @@ async fn load_plugins(
     on_builtin_failure: BuiltinFailure,
     interaction: Interaction,
     build_config: impl FnOnce(&PluginHost, &KnownNames<'_>, &mut Vec<String>) -> Result<Config>,
-) -> Result<(Config, Vec<String>)> {
+) -> Result<(Config, Vec<String>, Vec<PluginInfo>)> {
     // Opens the provider registration window and drops what the previous load
     // registered: on a `/reload` this host is a new one, and an entry the old
     // one left behind answers on a channel nobody serves.
@@ -129,9 +130,14 @@ async fn load_plugins(
         .collect();
     warnings.extend(host.load_declared_packages(&available, &declared, &config.plugins));
 
-    if !no_plugins {
-        load_python_plugins(&mut warnings);
-    }
+    let plugin_list = {
+        nigiri_python::clear_run_hooks();
+        if no_plugins {
+            Vec::new()
+        } else {
+            load_plugin_list(&mut warnings)
+        }
+    };
 
     // Last, so it covers every load above. Taking empties it, so a later
     // `/reload` only reports what that load found.
@@ -142,7 +148,7 @@ async fn load_plugins(
     // window in which a registered provider answers "unknown".
     nigiri_providers::plugin::commit_load();
 
-    Ok((config, sanitize_warnings(&warnings)))
+    Ok((config, sanitize_warnings(&warnings), plugin_list))
 }
 
 fn declared_packages(host: &PluginHost) -> Result<Vec<nigiri_lua::Declared>> {
@@ -152,24 +158,24 @@ fn declared_packages(host: &PluginHost) -> Result<Vec<nigiri_lua::Declared>> {
 const PYTHON_PLUGIN_DIR: &str = "plugins";
 const PYTHON_PLUGIN_EXT: &str = "py";
 
-fn load_python_plugins(warnings: &mut Vec<String>) {
+fn load_plugin_list(warnings: &mut Vec<String>) -> Vec<PluginInfo> {
     let Ok(config_dir) = nigiri_storage::paths::config_dir() else {
-        return;
+        return Vec::new();
     };
-    load_python_plugins_from_dir(
+    load_plugin_list_from_dir(
         &config_dir.join(PYTHON_PLUGIN_DIR),
         Arc::clone(ToolRegistry::global_arc()),
         warnings,
-    );
+    )
 }
 
-fn load_python_plugins_from_dir(
+fn load_plugin_list_from_dir(
     dir: &Path,
     registry: Arc<ToolRegistry>,
     warnings: &mut Vec<String>,
-) {
+) -> Vec<PluginInfo> {
     let Ok(entries) = fs::read_dir(dir) else {
-        return;
+        return Vec::new();
     };
     let mut plugins: Vec<(String, PathBuf)> = entries
         .filter_map(Result::ok)
@@ -185,24 +191,39 @@ fn load_python_plugins_from_dir(
         })
         .collect();
     if plugins.is_empty() {
-        return;
+        return Vec::new();
     }
     plugins.sort();
     let host = match PythonHost::new(registry) {
         Ok(host) => host,
         Err(error) => {
             warnings.push(format!("cannot load python plugins: {error}"));
-            return;
+            return Vec::new();
         }
     };
+    let mut infos = Vec::with_capacity(plugins.len());
     for (name, path) in plugins {
-        if let Err(error) = host.load_file(&name, &path) {
-            warnings.push(format!(
-                "skipping python plugin {}: {error}",
-                path.display()
-            ));
+        match host.load_file(&name, &path) {
+            Ok(tool_count) => infos.push(PluginInfo {
+                name,
+                tool_count,
+                error: None,
+            }),
+            Err(error) => {
+                let message = error.to_string();
+                warnings.push(format!(
+                    "skipping python plugin {}: {message}",
+                    path.display()
+                ));
+                infos.push(PluginInfo {
+                    name,
+                    tool_count: 0,
+                    error: Some(message),
+                });
+            }
         }
     }
+    infos
 }
 
 /// Everything a non-session subcommand needs before it can do work: the model
@@ -235,7 +256,7 @@ async fn cli_stack(
         !no_jit,
     )
     .context("initialize lua plugin host")?;
-    let (config, warnings) = load_plugins(
+    let (config, warnings, _) = load_plugins(
         &mut host,
         no_plugins,
         BuiltinFailure::Fatal,
@@ -440,8 +461,39 @@ nigiri.api.register_tool({
         fs::write(dir.path().join("loader_test.py"), TEST_PLUGIN).unwrap();
         let registry = Arc::new(ToolRegistry::new());
         let mut warnings = Vec::new();
-        load_python_plugins_from_dir(dir.path(), Arc::clone(&registry), &mut warnings);
+        let infos = load_plugin_list_from_dir(dir.path(), Arc::clone(&registry), &mut warnings);
         assert!(warnings.is_empty(), "{warnings:?}");
         assert!(registry.has("python_loader_test"));
+        assert_eq!(
+            infos,
+            [PluginInfo {
+                name: "loader_test".into(),
+                tool_count: 1,
+                error: None,
+            }]
+        );
+    }
+
+    #[test]
+    fn records_broken_python_plugin_error() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("broken.py"), "raise RuntimeError('boom')").unwrap();
+        let registry = Arc::new(ToolRegistry::new());
+        let mut warnings = Vec::new();
+        let infos = load_plugin_list_from_dir(dir.path(), Arc::clone(&registry), &mut warnings);
+        assert_eq!(infos.len(), 1);
+        assert_eq!(infos[0].name, "broken");
+        assert_eq!(infos[0].tool_count, 0);
+        assert!(
+            infos[0]
+                .error
+                .as_deref()
+                .is_some_and(|error| error.contains("boom"))
+        );
+        assert!(
+            warnings
+                .iter()
+                .any(|warning| warning.contains("skipping python plugin"))
+        );
     }
 }
