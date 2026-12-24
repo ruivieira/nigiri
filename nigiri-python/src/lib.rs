@@ -159,9 +159,7 @@ impl PythonHost {
                 .iter()
                 .map(|conflict| conflict.name.clone())
                 .collect();
-            if conflicts
-                .iter()
-                .any(|conflict| conflict.existing.is_none())
+            if conflicts.iter().any(|conflict| conflict.existing.is_none())
                 || !resolve(&conflict_names)
             {
                 return Err(PythonError::NameConflict {

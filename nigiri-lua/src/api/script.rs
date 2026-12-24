@@ -47,10 +47,7 @@ struct PendingScriptsInner {
 
 impl PendingScripts {
     pub(crate) fn begin_load(&self) {
-        self.inner
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .loading = true;
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).loading = true;
     }
 
     pub(crate) fn drain(&self) -> Vec<ScriptSpec> {

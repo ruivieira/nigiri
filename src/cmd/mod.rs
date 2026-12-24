@@ -231,9 +231,7 @@ fn load_plugin_list_from_dir(
     let mut infos = Vec::with_capacity(plugins.len());
     for (name, path) in plugins {
         match host
-            .load_file_with_conflict_resolver(&name, &path, |tools| {
-                resolve_conflict(tools, &name)
-            })
+            .load_file_with_conflict_resolver(&name, &path, |tools| resolve_conflict(tools, &name))
         {
             Ok(tool_count) => infos.push(PluginInfo {
                 name,

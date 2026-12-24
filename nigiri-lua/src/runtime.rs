@@ -4422,10 +4422,7 @@ impl LuaRuntime {
                     for tool in script_tools {
                         tools.push((
                             tool,
-                            ToolSource::script(
-                                Arc::clone(plugin),
-                                Arc::clone(&candidate.name),
-                            ),
+                            ToolSource::script(Arc::clone(plugin), Arc::clone(&candidate.name)),
                         ));
                     }
                     entries.push(ScriptEntry {
@@ -4773,10 +4770,7 @@ impl LuaRuntime {
                     permission: t.permission.as_ref().map(DeclaredReach::kind),
                     has_describe_fn: t.describe_key.is_some(),
                 });
-                (
-                    tool,
-                    ToolSource::plugin(Arc::clone(&name)),
-                )
+                (tool, ToolSource::plugin(Arc::clone(&name)))
             })
             .collect();
         registry_entries.extend(script_tools);
@@ -4796,8 +4790,10 @@ impl LuaRuntime {
                     Err(RegistryError::NameConflict { name: tool, .. }) => break Some(tool),
                 }
             }
-            let conflict_names: Vec<String> =
-                conflicts.iter().map(|conflict| conflict.name.clone()).collect();
+            let conflict_names: Vec<String> = conflicts
+                .iter()
+                .map(|conflict| conflict.name.clone())
+                .collect();
             if conflicts
                 .iter()
                 .all(|conflict| conflict.script_source().is_some())

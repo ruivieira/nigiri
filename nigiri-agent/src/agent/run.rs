@@ -5006,10 +5006,7 @@ mod tests {
         let (mut agent, mut event_rx) = make_agent(MockProvider::new(responses), &mut history);
         let registry = ToolRegistry::new();
         registry
-            .register(
-                Arc::new(MovingTool),
-                ToolSource::plugin(MOVING_TOOL.into()),
-            )
+            .register(Arc::new(MovingTool), ToolSource::plugin(MOVING_TOOL.into()))
             .unwrap();
         agent.registry = Arc::new(registry);
         let _ = agent.run(default_input()).await;

@@ -440,7 +440,11 @@ async fn request<P: Serialize>(
 
 async fn child_watch(state: Arc<SharedState>, mut child: ChildGuard) {
     match child.status().await {
-        Ok(status) => debug!(script = state.name.as_ref(), ?status, "script process exited"),
+        Ok(status) => debug!(
+            script = state.name.as_ref(),
+            ?status,
+            "script process exited"
+        ),
         Err(err) => debug!(
             script = state.name.as_ref(),
             %err,
@@ -498,7 +502,8 @@ async fn drain_stdout(
     lines: &mut LineReader,
 ) -> DeadReason {
     loop {
-        let Some(result) = poll_once(lines.read(reader, MAX_LINE_BYTES, LineOverflow::Reject)).await
+        let Some(result) =
+            poll_once(lines.read(reader, MAX_LINE_BYTES, LineOverflow::Reject)).await
         else {
             return DeadReason::Exited;
         };
@@ -1214,7 +1219,10 @@ done
         .await
         .expect("a call after the direct child exits must not hang")
         .unwrap_err();
-        assert!(error.contains("exited") || error.contains("closed"), "{error}");
+        assert!(
+            error.contains("exited") || error.contains("closed"),
+            "{error}"
+        );
         assert_eq!(server.pending_count(), 0);
         wait_tasks_stopped(&server).await;
         server.shutdown();
