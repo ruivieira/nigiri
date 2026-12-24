@@ -454,6 +454,19 @@ impl ToolRegistry {
         self.tools.store(Arc::default());
     }
 
+    pub fn remove_tools(&self, names: &[String]) {
+        if names.is_empty() {
+            return;
+        }
+        self.tools.rcu(|current| {
+            current
+                .iter()
+                .filter(|t| !names.iter().any(|name| t.name() == name))
+                .cloned()
+                .collect::<Vec<_>>()
+        });
+    }
+
     pub fn clear_plugin(&self, plugin: &str) {
         self.tools.rcu(|current| {
             current
@@ -815,6 +828,18 @@ mod tests {
 
         assert!(!reg.has("pluginA.foo"));
         assert!(reg.has("pluginB.bar"));
+    }
+
+    #[test]
+    fn remove_tools_removes_only_named_entries() {
+        let reg = ToolRegistry::new();
+        reg.register(mock("keep"), lua_source("p1")).unwrap();
+        reg.register(mock("drop"), lua_source("p1")).unwrap();
+
+        reg.remove_tools(&["drop".to_owned()]);
+
+        assert!(reg.has("keep"));
+        assert!(!reg.has("drop"));
     }
 
     #[test]

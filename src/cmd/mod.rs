@@ -138,7 +138,7 @@ async fn load_plugins(
         if no_plugins {
             Vec::new()
         } else {
-            load_plugin_list(&mut warnings)
+            load_plugin_list(host, &mut warnings)
         }
     };
     plugin_list.extend(script_plugin_list(host.script_plugins(), &mut warnings));
@@ -183,7 +183,7 @@ fn script_plugin_list(
         .collect()
 }
 
-fn load_plugin_list(warnings: &mut Vec<String>) -> Vec<PluginInfo> {
+fn load_plugin_list(host: &PluginHost, warnings: &mut Vec<String>) -> Vec<PluginInfo> {
     let Ok(config_dir) = nigiri_storage::paths::config_dir() else {
         return Vec::new();
     };
@@ -191,6 +191,7 @@ fn load_plugin_list(warnings: &mut Vec<String>) -> Vec<PluginInfo> {
         &config_dir.join(PYTHON_PLUGIN_DIR),
         Arc::clone(ToolRegistry::global_arc()),
         warnings,
+        |tool, plugin| host.reject_script_tool(tool, plugin),
     )
 }
 
@@ -198,6 +199,7 @@ fn load_plugin_list_from_dir(
     dir: &Path,
     registry: Arc<ToolRegistry>,
     warnings: &mut Vec<String>,
+    mut resolve_conflict: impl FnMut(&str, &str) -> bool,
 ) -> Vec<PluginInfo> {
     let Ok(entries) = fs::read_dir(dir) else {
         return Vec::new();
@@ -228,7 +230,9 @@ fn load_plugin_list_from_dir(
     };
     let mut infos = Vec::with_capacity(plugins.len());
     for (name, path) in plugins {
-        match host.load_file(&name, &path) {
+        match host
+            .load_file_with_conflict_resolver(&name, &path, |tool| resolve_conflict(tool, &name))
+        {
             Ok(tool_count) => infos.push(PluginInfo {
                 name,
                 tool_count,
@@ -496,7 +500,10 @@ nigiri.api.register_tool({
         fs::write(dir.path().join("loader_test.py"), TEST_PLUGIN).unwrap();
         let registry = Arc::new(ToolRegistry::new());
         let mut warnings = Vec::new();
-        let infos = load_plugin_list_from_dir(dir.path(), Arc::clone(&registry), &mut warnings);
+        let infos =
+            load_plugin_list_from_dir(dir.path(), Arc::clone(&registry), &mut warnings, |_, _| {
+                false
+            });
         assert!(warnings.is_empty(), "{warnings:?}");
         assert!(registry.has("python_loader_test"));
         assert_eq!(
@@ -554,7 +561,10 @@ nigiri.api.register_tool({
         fs::write(dir.path().join("broken.py"), "raise RuntimeError('boom')").unwrap();
         let registry = Arc::new(ToolRegistry::new());
         let mut warnings = Vec::new();
-        let infos = load_plugin_list_from_dir(dir.path(), Arc::clone(&registry), &mut warnings);
+        let infos =
+            load_plugin_list_from_dir(dir.path(), Arc::clone(&registry), &mut warnings, |_, _| {
+                false
+            });
         assert_eq!(infos.len(), 1);
         assert_eq!(infos[0].name, "broken");
         assert_eq!(infos[0].tool_count, 0);

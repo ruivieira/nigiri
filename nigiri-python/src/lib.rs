@@ -73,15 +73,36 @@ impl PythonHost {
     }
 
     pub fn load_source(&self, plugin: &str, source: &str) -> Result<usize, PythonError> {
-        self.load(plugin, source, Path::new(&format!("{plugin}.py")), None)
+        self.load(
+            plugin,
+            source,
+            Path::new(&format!("{plugin}.py")),
+            None,
+            |_| false,
+        )
     }
 
     pub fn load_file(&self, plugin: &str, path: &Path) -> Result<usize, PythonError> {
+        self.load_file_with_conflict_resolver(plugin, path, |_| false)
+    }
+
+    /// Loads a Python plugin file, calling `resolve` with a conflicting tool
+    /// name before giving up. `resolve` returns true when it removed the
+    /// conflict, and the registration is retried.
+    pub fn load_file_with_conflict_resolver<F>(
+        &self,
+        plugin: &str,
+        path: &Path,
+        resolve: F,
+    ) -> Result<usize, PythonError>
+    where
+        F: FnMut(&str) -> bool,
+    {
         let source = fs::read_to_string(path).map_err(|source| PythonError::Io {
             path: path.to_path_buf(),
             source,
         })?;
-        self.load(plugin, &source, path, path.parent())
+        self.load(plugin, &source, path, path.parent(), resolve)
     }
 
     fn load(
@@ -90,6 +111,7 @@ impl PythonHost {
         source: &str,
         path: &Path,
         dir: Option<&Path>,
+        mut resolve: impl FnMut(&str) -> bool,
     ) -> Result<usize, PythonError> {
         PENDING.with(|pending| *pending.borrow_mut() = Some(Pending::default()));
         let executed = Python::attach(|py| -> PyResult<()> {
@@ -111,21 +133,25 @@ impl PythonHost {
             plugin: Arc::clone(&plugin),
         };
         let tool_count = tools.len();
-        let entries = tools
+        let entries: Vec<_> = tools
             .into_iter()
             .map(|tool| {
                 let tool = Arc::new(PyTool::new(tool, Arc::clone(&plugin))) as Arc<dyn Tool>;
                 (tool, source.clone())
             })
             .collect();
-        self.registry
-            .replace_plugin(&plugin, entries)
-            .map_err(|error| match error {
-                RegistryError::NameConflict { name, .. } => PythonError::NameConflict {
-                    plugin: plugin.to_string(),
-                    tool: name,
-                },
-            })?;
+        loop {
+            match self.registry.replace_plugin(&plugin, entries.clone()) {
+                Ok(()) => break,
+                Err(RegistryError::NameConflict { name, .. }) if resolve(&name) => {}
+                Err(RegistryError::NameConflict { name, .. }) => {
+                    return Err(PythonError::NameConflict {
+                        plugin: plugin.to_string(),
+                        tool: name,
+                    });
+                }
+            }
+        }
         let mut hooks = RUN_HOOKS.write().unwrap_or_else(PoisonError::into_inner);
         match run {
             Some(handler) => {
@@ -548,6 +574,33 @@ raise RuntimeError("boom")
         host.load_source("hello_plugin", HELLO_PLUGIN).unwrap();
         let error = host.load_source("other_plugin", HELLO_PLUGIN).unwrap_err();
         assert!(matches!(error, PythonError::NameConflict { tool, .. } if tool == "greet"));
+    }
+
+    #[test]
+    fn conflict_resolver_can_clear_a_conflict_and_retry() {
+        let registry = Arc::new(ToolRegistry::new());
+        let host = PythonHost::new(Arc::clone(&registry)).unwrap();
+        host.load_source("hello_plugin", HELLO_PLUGIN).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("other.py");
+        fs::write(&path, HELLO_PLUGIN).unwrap();
+        let mut seen = Vec::new();
+        let count = host
+            .load_file_with_conflict_resolver("other_plugin", &path, |tool| {
+                seen.push(tool.to_owned());
+                registry.remove_tools(&[tool.to_owned()]);
+                true
+            })
+            .unwrap();
+        assert_eq!(count, 1);
+        assert_eq!(seen, ["greet"]);
+        assert_eq!(
+            registry
+                .get("greet")
+                .map(|entry| entry.source.plugin.to_string())
+                .as_deref(),
+            Some("other_plugin")
+        );
     }
 
     const RUNNABLE_PLUGIN: &str = r#"

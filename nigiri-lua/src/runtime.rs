@@ -474,6 +474,12 @@ pub enum Request {
         name: String,
         reply: SyncSender<Result<ScriptRunOutput, String>>,
     },
+    /// Rejects a script whose tool collides with a tool from another plugin.
+    RejectScriptTool {
+        tool: String,
+        plugin: String,
+        reply: SyncSender<bool>,
+    },
     LoadSource {
         name: Arc<str>,
         chunks: Vec<LoadChunk>,
@@ -3859,6 +3865,7 @@ struct ScriptEntry {
     tool_count: usize,
     error: Option<String>,
     server: Option<Arc<ScriptServer>>,
+    tools: Vec<String>,
 }
 
 struct PluginOwner {
@@ -4411,6 +4418,10 @@ impl LuaRuntime {
                     tools: script_tools,
                 } => {
                     let tool_count = script_tools.len();
+                    let tool_names = script_tools
+                        .iter()
+                        .map(|tool| tool.name().to_owned())
+                        .collect();
                     for tool in script_tools {
                         tools.push((
                             tool,
@@ -4424,6 +4435,7 @@ impl LuaRuntime {
                         tool_count,
                         error: None,
                         server: Some(server),
+                        tools: tool_names,
                     });
                 }
                 ScriptOutcome::Failed(error) => entries.push(ScriptEntry {
@@ -4431,10 +4443,35 @@ impl LuaRuntime {
                     tool_count: 0,
                     error: Some(error),
                     server: None,
+                    tools: Vec::new(),
                 }),
             }
         }
         (entries, tools)
+    }
+
+    fn reject_script_tool(&self, tool: &str, plugin: &str) -> bool {
+        let rejected = {
+            let mut plugins = self.plugins.borrow_mut();
+            plugins
+                .values_mut()
+                .flat_map(|owner| owner.scripts.iter_mut())
+                .find(|entry| entry.server.is_some() && entry.tools.iter().any(|name| name == tool))
+                .map(|entry| {
+                    let names = std::mem::take(&mut entry.tools);
+                    entry.tool_count = 0;
+                    entry.error = Some(format!("tool '{tool}' conflicts with plugin '{plugin}'"));
+                    (names, entry.server.take())
+                })
+        };
+        let Some((names, server)) = rejected else {
+            return false;
+        };
+        if let Some(server) = server {
+            server.shutdown();
+        }
+        self.registry.remove_tools(&names);
+        true
     }
 
     fn shutdown_all_scripts(&self) {
@@ -4694,19 +4731,28 @@ impl LuaRuntime {
             .collect();
         registry_entries.extend(script_tools);
 
-        if let Err(e) = self.registry.replace_plugin(&name, registry_entries) {
-            for entry in &script_entries {
-                if let Some(server) = &entry.server {
-                    server.shutdown();
+        loop {
+            match self
+                .registry
+                .replace_plugin(&name, registry_entries.clone())
+            {
+                Ok(()) => break,
+                Err(RegistryError::NameConflict { name: tool, .. }) => {
+                    if self.reject_script_tool(&tool, &name) {
+                        continue;
+                    }
+                    for entry in &script_entries {
+                        if let Some(server) = &entry.server {
+                            server.shutdown();
+                        }
+                    }
+                    self.rollback_load(&name, pending, pack_ops_checkpoint);
+                    return Err(PluginError::NameConflict {
+                        plugin: name.to_string(),
+                        tool,
+                    });
                 }
             }
-            self.rollback_load(&name, pending, pack_ops_checkpoint);
-            return Err(match e {
-                RegistryError::NameConflict { name: n, .. } => PluginError::NameConflict {
-                    plugin: name.to_string(),
-                    tool: n,
-                },
-            });
         }
 
         // After `replace_plugin`, so a rule may name a tool this very load
@@ -6573,6 +6619,13 @@ pub fn spawn(
                                 (packs.specs.clone(), packs.active.clone())
                             });
                             let _ = reply.send(context);
+                        }
+                        Request::RejectScriptTool {
+                            tool,
+                            plugin,
+                            reply,
+                        } => {
+                            let _ = reply.send(rt.reject_script_tool(&tool, &plugin));
                         }
                         Request::CollectScripts { reply } => {
                             let mut summaries: Vec<ScriptSummary> = rt

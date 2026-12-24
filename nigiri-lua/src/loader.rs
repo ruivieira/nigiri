@@ -626,6 +626,17 @@ impl PluginHost {
         self.event_handle().run_script(name)
     }
 
+    /// Rejects the script owning `tool` when `plugin` claims the same tool
+    /// name, so the later plugin can finish loading.
+    pub fn reject_script_tool(&self, tool: &str, plugin: &str) -> bool {
+        self.ask(|reply| Request::RejectScriptTool {
+            tool: tool.to_owned(),
+            plugin: plugin.to_owned(),
+            reply,
+        })
+        .unwrap_or(false)
+    }
+
     /// Runs a source as the global `init.lua`.
     ///
     /// The one scope where `nigiri.pack.add` may declare packages, so it is its

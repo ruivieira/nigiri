@@ -10439,3 +10439,112 @@ fn script_run_covers_success_error_and_unsupported_methods() {
     let missing = handle.run_script("missing_script").unwrap_err();
     assert!(missing.contains("no script plugin named"), "got: {missing}");
 }
+
+#[cfg(unix)]
+#[test]
+fn later_lua_tool_rejects_an_earlier_script_that_owns_the_name() {
+    const TOOL: &str = "late_winner_tool";
+    const EXTRA_TOOL: &str = "earlier_extra_tool";
+    const SCRIPT: &str = "earlier_conflict_script";
+    let dir = tempfile::tempdir().unwrap();
+    let pid_path = dir.path().join("earlier.pid");
+    let script = write_script(
+        dir.path(),
+        "earlier.sh",
+        &script_body(
+            &[(TOOL, "script"), (EXTRA_TOOL, "script extra")],
+            ScriptRun::Text("script"),
+        ),
+    );
+    let reg = fresh_registry();
+    let host = PluginHost::new(Arc::clone(&reg)).unwrap();
+    host.load_source(
+        "earlier_owner",
+        &script_registration(SCRIPT, &script, Some(&pid_path)),
+    )
+    .unwrap();
+    assert!(reg.has(TOOL));
+    assert!(reg.has(EXTRA_TOOL));
+    let pid = poll_until("script did not publish its pid", || {
+        std::fs::read_to_string(&pid_path)
+            .ok()?
+            .trim()
+            .parse::<i32>()
+            .ok()
+    });
+    let pid = Pid::from_raw(pid).unwrap();
+
+    let later_owner = format!(
+        r#"nigiri.api.register_tool({{
+    name = "{TOOL}",
+    description = "later lua owner",
+    schema = {MINIMAL_SCHEMA},
+    handler = function() return "lua" end,
+}})"#
+    );
+    host.load_source("later_owner", &later_owner).unwrap();
+
+    assert_eq!(exec_tool(&reg, TOOL, json!({})).unwrap(), "lua");
+    assert!(!reg.has(EXTRA_TOOL));
+    let summaries = host.script_plugins();
+    let summary = summaries
+        .iter()
+        .find(|summary| summary.name == SCRIPT)
+        .expect("rejected script summary");
+    assert_eq!(summary.tool_count, 0);
+    let error = summary
+        .error
+        .as_deref()
+        .expect("script must record the conflict");
+    assert!(error.contains(TOOL), "got: {error}");
+    assert!(error.contains("later_owner"), "got: {error}");
+    poll_until("rejected script process survived", || {
+        test_kill_process_group(pid).is_err().then_some(())
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn init_lua_script_conflict_does_not_fail_builtin_loads() {
+    const BUILTIN_TOOL: &str = "bash";
+    const SCRIPT: &str = "builtin_clash_script";
+    let dir = tempfile::tempdir().unwrap();
+    let script = write_script(
+        dir.path(),
+        "builtin_clash.sh",
+        &script_body(&[(BUILTIN_TOOL, "script")], ScriptRun::Text("script")),
+    );
+    let reg = fresh_registry();
+    let mut host = PluginHost::new(Arc::clone(&reg)).unwrap();
+    host.load_source(
+        "global/init.lua",
+        &script_registration(SCRIPT, &script, None),
+    )
+    .unwrap();
+    assert_eq!(
+        reg.get(BUILTIN_TOOL)
+            .map(|entry| entry.source.plugin.to_string()),
+        Some("global/init.lua".to_owned())
+    );
+
+    host.load_builtins(&PluginsConfig::from_plugins(HashMap::new()))
+        .unwrap();
+
+    assert_eq!(
+        reg.get(BUILTIN_TOOL)
+            .map(|entry| entry.source.plugin.to_string()),
+        Some(BUILTIN_TOOL.to_owned())
+    );
+    let summaries = host.script_plugins();
+    let summary = summaries
+        .iter()
+        .find(|summary| summary.name == SCRIPT)
+        .expect("rejected script summary");
+    assert_eq!(summary.tool_count, 0);
+    let error = summary
+        .error
+        .as_deref()
+        .expect("script must record the conflict");
+    assert!(error.contains(BUILTIN_TOOL), "got: {error}");
+    assert!(error.contains("conflicts with plugin"), "got: {error}");
+}
