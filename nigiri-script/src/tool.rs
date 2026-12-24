@@ -11,6 +11,7 @@ use nigiri_agent::tools::{
 use nigiri_config::Permission;
 use serde_json::Value;
 
+use crate::error::ScriptError;
 use crate::protocol::{CallContext, ToolDefinition};
 use crate::server::ScriptServer;
 
@@ -108,7 +109,20 @@ impl ToolInvocation for ScriptToolInvocation {
                         Ok(ToolOutput::Plain(text.into())).into()
                     }
                 }
-                Err(error) => Err(error.tool_message(server.name(), &tool)).into(),
+                Err(error) => {
+                    let error = match error {
+                        ScriptError::Remote { script, message } => ScriptError::Remote {
+                            script,
+                            message: truncate_output(
+                                message,
+                                ctx.config.max_output_lines,
+                                ctx.config.max_output_bytes,
+                            ),
+                        },
+                        other => other,
+                    };
+                    Err(error.tool_message(server.name(), &tool)).into()
+                }
             }
         })
     }
@@ -184,6 +198,19 @@ done
     *)
       if [ -n "$MARKER" ]; then : > "$MARKER"; fi
       IFS= read -r _
+      ;;
+  esac
+done
+"##;
+
+    const REMOTE_ERROR_BODY: &str = r##"while IFS= read -r line; do
+  id=$(printf '%s\n' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+  case "$line" in
+    *'"method":"tools/list"'*)
+      printf '{"id":%s,"result":{"protocol":1,"tools":[{"name":"remote_error","description":"Remote error","schema":{"type":"object"}}]}}\n' "$id"
+      ;;
+    *'"method":"tools/call"'*)
+      printf '{"id":%s,"error":"l1\\nl2\\nl3\\nl4"}\n' "$id"
       ;;
   esac
 done
@@ -340,6 +367,24 @@ done
         let result = invocation.execute(&limited_bytes).await;
         let text = output_text(result.output.unwrap());
         assert!(text.ends_with("[truncated]"), "{text}");
+        server.shutdown();
+    }
+
+    #[tokio::test]
+    async fn truncates_remote_error_messages() {
+        let (_dir, spec, _) = fixture(REMOTE_ERROR_BODY);
+        let server = ScriptServer::spawn(spec).await.expect("script starts");
+        let tool = tool_named(&server, "remote_error");
+        let mut ctx = cli_tool_ctx();
+        ctx.config.max_output_lines = 2;
+        let invocation = tool.parse(&json!({})).unwrap();
+        let error = invocation.execute(&ctx).await.output.unwrap_err();
+        assert!(
+            error.starts_with(&format!("script {SCRIPT_NAME} tool 'remote_error': l1\nl2")),
+            "{error}"
+        );
+        assert!(error.ends_with("[truncated]"), "{error}");
+        assert!(!error.contains("l4"), "{error}");
         server.shutdown();
     }
 
