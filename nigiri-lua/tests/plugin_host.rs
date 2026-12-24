@@ -10531,7 +10531,7 @@ fn rejecting_a_stale_script_entry_keeps_the_current_tool_owner() {
     host.load_source("current_owner", &later).unwrap();
 
     assert!(
-        !host.reject_script_tool(TOOL, "conflicting_owner"),
+        !host.reject_script_tools(&[TOOL.to_owned()], "conflicting_owner"),
         "a Python or Lua tool must not evict a script"
     );
     assert_eq!(exec_tool(&reg, TOOL, json!({})).unwrap(), "current");
@@ -10595,7 +10595,109 @@ fn rejecting_a_script_keeps_sibling_tools_owned_by_another_plugin() {
     assert!(error.contains("winner_owner"), "got: {error}");
 }
 
-#[cfg(unix)]
+    #[cfg(unix)]
+    #[test]
+    fn incomplete_conflicts_do_not_evict_a_running_script() {
+        const SCRIPT_TOOL: &str = "protected_script_tool";
+        const SCRIPT_EXTRA: &str = "protected_script_extra";
+        const OTHER_TOOL: &str = "existing_lua_tool";
+        let dir = tempfile::tempdir().unwrap();
+        let script = write_script(
+            dir.path(),
+            "protected.sh",
+            &script_body(
+                &[(SCRIPT_TOOL, "script"), (SCRIPT_EXTRA, "extra")],
+                ScriptRun::Text("run"),
+            ),
+        );
+        let reg = fresh_registry();
+        let host = PluginHost::new(Arc::clone(&reg)).unwrap();
+        host.load_source(
+            "protected_script_owner",
+            &script_registration("protected_script", &script, None),
+        )
+        .unwrap();
+        let other = format!(
+            r#"nigiri.api.register_tool({{
+    name = "{OTHER_TOOL}",
+    description = "existing lua tool",
+    schema = {MINIMAL_SCHEMA},
+    handler = function() return "existing" end,
+}})"#
+        );
+        host.load_source("existing_lua_owner", &other).unwrap();
+        let later = format!(
+            r#"nigiri.api.register_tool({{
+    name = "{SCRIPT_TOOL}",
+    description = "conflicting with script",
+    schema = {MINIMAL_SCHEMA},
+    handler = function() return "new" end,
+}})
+nigiri.api.register_tool({{
+    name = "{OTHER_TOOL}",
+    description = "conflicting with lua",
+    schema = {MINIMAL_SCHEMA},
+    handler = function() return "new" end,
+}})"#
+        );
+        let err = host
+            .load_source("failing_conflict_owner", &later)
+            .expect_err("the load must fail without evicting the script");
+        assert!(
+            matches!(err, PluginError::NameConflict { .. }),
+            "got: {err}"
+        );
+
+        assert_eq!(exec_tool(&reg, SCRIPT_TOOL, json!({})).unwrap(), "script");
+        assert_eq!(
+            exec_tool(&reg, SCRIPT_EXTRA, json!({})).unwrap(),
+            "extra"
+        );
+        assert_eq!(
+            exec_tool(&reg, OTHER_TOOL, json!({})).unwrap(),
+            "existing"
+        );
+        let summaries = host.script_plugins();
+        let summary = summaries
+            .iter()
+            .find(|summary| summary.name == "protected_script")
+            .expect("script summary");
+        assert_eq!(summary.tool_count, 2);
+        assert_eq!(summary.error, None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejecting_incomplete_conflicts_keeps_the_script_running() {
+        const TOOL: &str = "batch_script_tool";
+        const OTHER: &str = "batch_other_tool";
+        let dir = tempfile::tempdir().unwrap();
+        let script = write_script(
+            dir.path(),
+            "batch.sh",
+            &script_body(&[(TOOL, "script")], ScriptRun::Text("run")),
+        );
+        let reg = fresh_registry();
+        let host = PluginHost::new(Arc::clone(&reg)).unwrap();
+        host.load_source(
+            "batch_script_owner",
+            &script_registration("batch_script", &script, None),
+        )
+        .unwrap();
+        assert!(!host.reject_script_tools(
+            &[TOOL.to_owned(), OTHER.to_owned()],
+            "conflicting_owner"
+        ));
+        assert_eq!(exec_tool(&reg, TOOL, json!({})).unwrap(), "script");
+        let summaries = host.script_plugins();
+        let summary = summaries
+            .iter()
+            .find(|summary| summary.name == "batch_script")
+            .expect("script summary");
+        assert_eq!(summary.error, None);
+    }
+
+    #[cfg(unix)]
 #[test]
 fn init_lua_script_conflict_does_not_fail_builtin_loads() {
     const BUILTIN_TOOL: &str = "bash";

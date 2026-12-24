@@ -474,9 +474,9 @@ pub enum Request {
         name: String,
         reply: SyncSender<Result<ScriptRunOutput, String>>,
     },
-    /// Rejects a script whose tool collides with a tool from another plugin.
-    RejectScriptTool {
-        tool: String,
+    /// Rejects scripts whose tools collide with tools from another plugin.
+    RejectScriptTools {
+        tools: Vec<String>,
         plugin: String,
         reply: SyncSender<bool>,
     },
@@ -4448,33 +4448,78 @@ impl LuaRuntime {
         (entries, tools)
     }
 
-    fn reject_script_tool(&self, tool: &str, plugin: &str) -> bool {
-        let Some(source) = self.registry.get(tool).map(|entry| entry.source) else {
+    fn reject_script_tools(&self, tools: &[String], plugin: &str) -> bool {
+        struct Target {
+            owner: Arc<str>,
+            script: Arc<str>,
+            tool: String,
+        }
+        if tools.is_empty() {
             return false;
-        };
-        let Some(script) = source.script else {
-            return false;
-        };
-        let owner = source.plugin;
-        let server = {
+        }
+        let mut targets: Vec<Target> = Vec::new();
+        for tool in tools {
+            let Some(entry) = self.registry.get(tool) else {
+                return false;
+            };
+            let Some(script) = entry.source.script else {
+                return false;
+            };
+            let owner = entry.source.plugin;
+            if !targets
+                .iter()
+                .any(|target| target.owner == owner && target.script == script)
+            {
+                targets.push(Target {
+                    owner,
+                    script,
+                    tool: tool.clone(),
+                });
+            }
+        }
+        {
+            let plugins = self.plugins.borrow();
+            if !targets.iter().all(|target| {
+                plugins.get(target.owner.as_ref()).is_some_and(|owner| {
+                    owner
+                        .scripts
+                        .iter()
+                        .any(|entry| entry.name == target.script && entry.server.is_some())
+                })
+            }) {
+                return false;
+            }
+        }
+        let mut servers = Vec::with_capacity(targets.len());
+        {
             let mut plugins = self.plugins.borrow_mut();
-            let Some(owner_data) = plugins.get_mut(owner.as_ref()) else {
-                return false;
-            };
-            let Some(entry) = owner_data
-                .scripts
-                .iter_mut()
-                .find(|entry| entry.name == script && entry.server.is_some())
-            else {
-                return false;
-            };
-            entry.tools.clear();
-            entry.tool_count = 0;
-            entry.error = Some(format!("tool '{tool}' conflicts with plugin '{plugin}'"));
-            entry.server.take()
-        };
-        self.registry.remove_script(owner.as_ref(), script.as_ref());
-        if let Some(server) = server {
+            for target in &targets {
+                let Some(owner) = plugins.get_mut(target.owner.as_ref()) else {
+                    continue;
+                };
+                let Some(entry) = owner
+                    .scripts
+                    .iter_mut()
+                    .find(|entry| entry.name == target.script)
+                else {
+                    continue;
+                };
+                entry.tools.clear();
+                entry.tool_count = 0;
+                entry.error = Some(format!(
+                    "tool '{}' conflicts with plugin '{plugin}'",
+                    target.tool
+                ));
+                if let Some(server) = entry.server.take() {
+                    servers.push(server);
+                }
+            }
+        }
+        for target in &targets {
+            self.registry
+                .remove_script(target.owner.as_ref(), target.script.as_ref());
+        }
+        for server in servers {
             server.shutdown();
         }
         true
@@ -4736,28 +4781,44 @@ impl LuaRuntime {
             .collect();
         registry_entries.extend(script_tools);
 
-        loop {
-            match self
-                .registry
-                .replace_plugin(&name, registry_entries.clone())
-            {
-                Ok(()) => break,
-                Err(RegistryError::NameConflict { name: tool, .. }) => {
-                    if self.reject_script_tool(&tool, &name) {
-                        continue;
-                    }
-                    for entry in &script_entries {
-                        if let Some(server) = &entry.server {
-                            server.shutdown();
-                        }
-                    }
-                    self.rollback_load(&name, pending, pack_ops_checkpoint);
-                    return Err(PluginError::NameConflict {
-                        plugin: name.to_string(),
-                        tool,
-                    });
+        let entry_names: Vec<String> = registry_entries
+            .iter()
+            .map(|(tool, _)| tool.name().to_owned())
+            .collect();
+        let conflict_tool = loop {
+            let conflicts = self.registry.replace_conflicts(&name, &entry_names);
+            if conflicts.is_empty() {
+                match self
+                    .registry
+                    .replace_plugin(&name, registry_entries.clone())
+                {
+                    Ok(()) => break None,
+                    Err(RegistryError::NameConflict { name: tool, .. }) => break Some(tool),
                 }
             }
+            let conflict_names: Vec<String> =
+                conflicts.iter().map(|conflict| conflict.name.clone()).collect();
+            if conflicts
+                .iter()
+                .all(|conflict| conflict.script_source().is_some())
+                && self.reject_script_tools(&conflict_names, &name)
+            {
+                continue;
+            }
+            let tool = conflict_names.into_iter().next().unwrap_or_default();
+            break Some(tool);
+        };
+        if let Some(tool) = conflict_tool {
+            for entry in &script_entries {
+                if let Some(server) = &entry.server {
+                    server.shutdown();
+                }
+            }
+            self.rollback_load(&name, pending, pack_ops_checkpoint);
+            return Err(PluginError::NameConflict {
+                plugin: name.to_string(),
+                tool,
+            });
         }
 
         // After `replace_plugin`, so a rule may name a tool this very load
@@ -6625,12 +6686,12 @@ pub fn spawn(
                             });
                             let _ = reply.send(context);
                         }
-                        Request::RejectScriptTool {
-                            tool,
+                        Request::RejectScriptTools {
+                            tools,
                             plugin,
                             reply,
                         } => {
-                            let _ = reply.send(rt.reject_script_tool(&tool, &plugin));
+                            let _ = reply.send(rt.reject_script_tools(&tools, &plugin));
                         }
                         Request::CollectScripts { reply } => {
                             let mut summaries: Vec<ScriptSummary> = rt

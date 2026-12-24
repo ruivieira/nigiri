@@ -2,7 +2,7 @@
 //! lists that can drift. MCP tools are not in here, they live in [`crate::mcp`].
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;
@@ -363,6 +363,19 @@ pub enum RegistryError {
     NameConflict { name: String, existing: String },
 }
 
+#[derive(Clone, Debug)]
+pub struct ToolConflict {
+    pub name: String,
+    pub existing: Option<ToolSource>,
+}
+
+impl ToolConflict {
+    pub fn script_source(&self) -> Option<(&str, &str)> {
+        let source = self.existing.as_ref()?;
+        Some((source.plugin.as_ref(), source.script.as_deref()?))
+    }
+}
+
 impl ToolRegistry {
     pub fn new() -> Self {
         Self {
@@ -435,6 +448,34 @@ impl ToolRegistry {
             return Err(RegistryError::NameConflict { name, existing });
         }
         Ok(())
+    }
+
+    pub fn replace_conflicts(&self, plugin: &str, names: &[String]) -> Vec<ToolConflict> {
+        let snapshot = self.tools.load();
+        let mut seen = HashSet::with_capacity(names.len());
+        let mut duplicates = HashSet::new();
+        let mut conflicts = Vec::new();
+        for name in names {
+            if !seen.insert(name.as_str()) {
+                if duplicates.insert(name.as_str()) {
+                    conflicts.push(ToolConflict {
+                        name: name.clone(),
+                        existing: None,
+                    });
+                }
+                continue;
+            }
+            if let Some(existing) = snapshot
+                .iter()
+                .find(|t| t.name() == name && !t.source.is_replaced_by(plugin))
+            {
+                conflicts.push(ToolConflict {
+                    name: name.clone(),
+                    existing: Some(existing.source.clone()),
+                });
+            }
+        }
+        conflicts
     }
 
     pub fn replace_plugin(

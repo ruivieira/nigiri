@@ -191,7 +191,7 @@ fn load_plugin_list(host: &PluginHost, warnings: &mut Vec<String>) -> Vec<Plugin
         &config_dir.join(PYTHON_PLUGIN_DIR),
         Arc::clone(ToolRegistry::global_arc()),
         warnings,
-        |tool, plugin| host.reject_script_tool(tool, plugin),
+        |tools, plugin| host.reject_script_tools(tools, plugin),
     )
 }
 
@@ -199,7 +199,7 @@ fn load_plugin_list_from_dir(
     dir: &Path,
     registry: Arc<ToolRegistry>,
     warnings: &mut Vec<String>,
-    mut resolve_conflict: impl FnMut(&str, &str) -> bool,
+    mut resolve_conflict: impl FnMut(&[String], &str) -> bool,
 ) -> Vec<PluginInfo> {
     let Ok(entries) = fs::read_dir(dir) else {
         return Vec::new();
@@ -231,7 +231,9 @@ fn load_plugin_list_from_dir(
     let mut infos = Vec::with_capacity(plugins.len());
     for (name, path) in plugins {
         match host
-            .load_file_with_conflict_resolver(&name, &path, |tool| resolve_conflict(tool, &name))
+            .load_file_with_conflict_resolver(&name, &path, |tools| {
+                resolve_conflict(tools, &name)
+            })
         {
             Ok(tool_count) => infos.push(PluginInfo {
                 name,

@@ -626,11 +626,12 @@ impl PluginHost {
         self.event_handle().run_script(name)
     }
 
-    /// Rejects the script owning `tool` when `plugin` claims the same tool
-    /// name, so the later plugin can finish loading.
-    pub fn reject_script_tool(&self, tool: &str, plugin: &str) -> bool {
-        self.ask(|reply| Request::RejectScriptTool {
-            tool: tool.to_owned(),
+    /// Rejects the scripts owning `tools` when `plugin` claims the same names,
+    /// so the later plugin can finish loading. Requires every tool to still
+    /// belong to a running script before evicting any.
+    pub fn reject_script_tools(&self, tools: &[String], plugin: &str) -> bool {
+        self.ask(|reply| Request::RejectScriptTools {
+            tools: tools.to_vec(),
             plugin: plugin.to_owned(),
             reply,
         })
