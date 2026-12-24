@@ -393,6 +393,12 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn fractional_timeout_preserves_seconds() {
+        let specs = register(r#"{ name = "notes", command = "sh", timeout = 0.5 }"#).await;
+        assert_eq!(specs[0].timeout, Some(Duration::from_millis(500)));
+    }
+
+    #[tokio::test]
     async fn missing_run_permission_denies_registration() {
         let err = register_with(PluginPermissions::denied(), MINIMAL_SPEC)
             .await

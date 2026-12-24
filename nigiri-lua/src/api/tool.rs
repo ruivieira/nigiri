@@ -1762,7 +1762,9 @@ pub(crate) fn parse_timeout_value(value: LuaValue) -> Result<Option<Duration>, (
         LuaValue::Nil | LuaValue::Boolean(false) => Ok(None),
         LuaValue::Integer(0) => Ok(None),
         LuaValue::Integer(n) if n > 0 => Ok(Some(Duration::from_secs(n as u64))),
-        LuaValue::Number(n) if n > 0.0 && n.is_finite() => Ok(Some(Duration::from_secs(n as u64))),
+        LuaValue::Number(n) if n > 0.0 && n.is_finite() => {
+            Duration::try_from_secs_f64(n).map(Some).map_err(|_| ())
+        }
         LuaValue::Number(0.0) => Ok(None),
         _ => Err(()),
     }
@@ -2579,7 +2581,7 @@ mod tests {
         );
         assert_eq!(
             timeout_ok(&lua, LuaValue::Number(0.5)),
-            Some(Duration::from_secs(0))
+            Some(Duration::from_millis(500))
         );
     }
 
