@@ -11,8 +11,9 @@ use crate::error::ScriptError;
 pub(crate) const PROTOCOL_VERSION: u64 = 1;
 pub(crate) const MAX_LINE_BYTES: usize = 8 * 1024 * 1024;
 pub(crate) const MAX_STDERR_LINE_BYTES: usize = 64 * 1024;
-pub(crate) const MAX_TOOL_NAME_LEN: usize = 64;
-pub(crate) const MAX_SCRIPT_NAME_LEN: usize = 64;
+pub const MAX_TOOL_NAME_LEN: usize = 64;
+pub const MAX_SCRIPT_NAME_LEN: usize = 64;
+pub const NIGIRI_ENV_PREFIX: &str = "NIGIRI_";
 
 pub(crate) const METHOD_TOOLS_LIST: &str = "tools/list";
 pub(crate) const METHOD_TOOLS_CALL: &str = "tools/call";
@@ -280,11 +281,11 @@ fn parse_run_output(value: &Value) -> Result<ScriptRunOutput, String> {
     }
 }
 
-pub(crate) fn is_valid_tool_name(name: &str) -> bool {
+pub fn is_valid_tool_name(name: &str) -> bool {
     name.len() <= MAX_TOOL_NAME_LEN && is_identifier(name)
 }
 
-pub(crate) fn is_valid_script_name(name: &str) -> bool {
+pub fn is_valid_script_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= MAX_SCRIPT_NAME_LEN
         && name
@@ -292,7 +293,7 @@ pub(crate) fn is_valid_script_name(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
 }
 
-pub(crate) fn is_valid_env_name(name: &str) -> bool {
+pub fn is_valid_env_name(name: &str) -> bool {
     is_identifier(name)
 }
 

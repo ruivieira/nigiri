@@ -6,13 +6,14 @@ use std::time::Duration;
 
 use mlua::{Lua, Result as LuaResult, Table, Value as LuaValue};
 use nigiri_lua_macro::{lua_fn, lua_table};
-use nigiri_script::ScriptSpec;
+use nigiri_script::{
+    MAX_SCRIPT_NAME_LEN, NIGIRI_ENV_PREFIX, ScriptSpec, is_valid_env_name, is_valid_script_name,
+};
 
 use crate::api::tool::parse_timeout_value;
 use crate::api::util::convert::{TableExt, reject_unknown_fields};
 use crate::plugin_permissions::{Permission, PluginReach, require};
 
-const SCRIPT_NAME_MAX: usize = 64;
 const SCRIPT_SPEC_FIELDS: &[&str] = &[
     "name",
     "command",
@@ -24,7 +25,6 @@ const SCRIPT_SPEC_FIELDS: &[&str] = &[
 ];
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
 const DEFAULT_STARTUP_TIMEOUT: Duration = Duration::from_secs(10);
-const NIGIRI_ENV_PREFIX: &str = "NIGIRI_";
 const TIMEOUT_PARSE_ERR: &str =
     "register_script_tool: 'timeout' must be a positive number, 0, or false";
 const STARTUP_TIMEOUT_PARSE_ERR: &str =
@@ -33,23 +33,6 @@ const ARGS_ERR: &str = "register_script_tool: 'args' must be an array of strings
 const ENV_ERR: &str = "register_script_tool: 'env' must be a table of string values";
 
 pub(crate) type PendingScripts = Arc<Mutex<Vec<ScriptSpec>>>;
-
-fn is_valid_script_name(name: &str) -> bool {
-    !name.is_empty()
-        && name.len() <= SCRIPT_NAME_MAX
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
-}
-
-fn is_valid_env_key(key: &str) -> bool {
-    let mut bytes = key.bytes();
-    let Some(first) = bytes.next() else {
-        return false;
-    };
-    (first.is_ascii_alphabetic() || first == b'_')
-        && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
-}
 
 fn string_field(spec: &Table, key: &str) -> LuaResult<Option<String>> {
     match spec.opt::<LuaValue>(key)? {
@@ -78,7 +61,7 @@ fn parse_name(spec: &Table) -> LuaResult<String> {
         .ok_or_else(|| mlua::Error::runtime("register_script_tool: missing 'name'"))?;
     if !is_valid_script_name(&name) {
         return Err(mlua::Error::runtime(format!(
-            "register_script_tool: invalid name '{name}' (must match [A-Za-z0-9_.-]+, at most {SCRIPT_NAME_MAX} characters)"
+            "register_script_tool: invalid name '{name}' (must match [A-Za-z0-9_.-]+, at most {MAX_SCRIPT_NAME_LEN} characters)"
         )));
     }
     Ok(name)
@@ -142,7 +125,7 @@ fn parse_env(spec: &Table) -> LuaResult<Vec<(String, String)>> {
                 "register_script_tool: env key '{key}' must not start with '{NIGIRI_ENV_PREFIX}'; nigiri sets those itself"
             )));
         }
-        if !is_valid_env_key(&key) {
+        if !is_valid_env_name(&key) {
             return Err(mlua::Error::runtime(format!(
                 "register_script_tool: invalid env key '{key}' (must match [A-Za-z_][A-Za-z0-9_]*)"
             )));

@@ -21,16 +21,16 @@ use tracing::{debug, warn};
 use crate::error::ScriptError;
 use crate::protocol::{
     CallContext, EmptyParams, LineRead, MAX_LINE_BYTES, MAX_SCRIPT_NAME_LEN, MAX_STDERR_LINE_BYTES,
-    METHOD_RUN, METHOD_TOOLS_CALL, METHOD_TOOLS_LIST, ResponseBody, RunParams, ScriptRunOutput,
-    ToolCallParams, ToolDefinition, encode_request, is_valid_env_name, is_valid_script_name,
-    parse_handshake, parse_response, parse_run_result, parse_tool_result, read_line_bounded,
+    METHOD_RUN, METHOD_TOOLS_CALL, METHOD_TOOLS_LIST, NIGIRI_ENV_PREFIX, ResponseBody, RunParams,
+    ScriptRunOutput, ToolCallParams, ToolDefinition, encode_request, is_valid_env_name,
+    is_valid_script_name, parse_handshake, parse_response, parse_run_result, parse_tool_result,
+    read_line_bounded,
 };
 use crate::tool::ScriptTool;
 
 const SCRIPT_NAME_ENV: &str = "NIGIRI_SCRIPT_NAME";
 const VERSION_ENV: &str = "NIGIRI_VERSION";
 const PROJECT_DIR_ENV: &str = "NIGIRI_PROJECT_DIR";
-const NIGIRI_ENV_PREFIX: &str = "NIGIRI_";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Debug, Clone)]
