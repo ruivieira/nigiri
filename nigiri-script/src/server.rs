@@ -104,7 +104,7 @@ impl DeadReason {
 struct SharedState {
     name: Arc<str>,
     router: Mutex<Router>,
-    writer: mpsc::UnboundedSender<Vec<u8>>,
+    writer: Mutex<Option<mpsc::UnboundedSender<Vec<u8>>>>,
     child: Mutex<Option<ChildGuard>>,
 }
 
@@ -133,6 +133,12 @@ impl SharedState {
         for sender in pending {
             let _ = sender.send(Err(effective.to_error(&self.name)));
         }
+        let writer = self
+            .writer
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        drop(writer);
         self.kill_child();
         effective.to_error(&self.name)
     }
@@ -200,7 +206,7 @@ impl ScriptServer {
                 dead: None,
                 next_id: 1,
             }),
-            writer,
+            writer: Mutex::new(Some(writer)),
             child: Mutex::new(Some(ChildGuard::new(child))),
         });
         let tasks = vec![
@@ -370,7 +376,13 @@ async fn request<P: Serialize>(
         script: state.name.to_string(),
         message: format!("failed to encode request: {err}"),
     })?;
-    if state.writer.send(line).is_err() {
+    let sent = state
+        .writer
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
+        .is_some_and(|writer| writer.send(line).is_ok());
+    if !sent {
         return Err(state.fail(DeadReason::Io(
             "request writer stopped unexpectedly".to_owned(),
         )));
@@ -868,6 +880,17 @@ done
         timeout(WAIT, reaped).await.expect("child reaped");
     }
 
+    async fn wait_tasks_stopped(server: &Arc<ScriptServer>) {
+        let stopped = async {
+            while Arc::strong_count(&server.state) > 1 {
+                yield_now().await;
+            }
+        };
+        timeout(WAIT, stopped)
+            .await
+            .expect("script tasks stopped after death");
+    }
+
     fn expect_error<T>(result: Result<T, ScriptError>, message: &str) -> ScriptError {
         match result {
             Ok(_) => panic!("{message}"),
@@ -1078,6 +1101,18 @@ done
             after.contains("exited") || after.contains("closed"),
             "{after}"
         );
+        server.shutdown();
+    }
+
+    #[tokio::test]
+    async fn dead_script_releases_io_tasks() {
+        let (_dir, server) = Fixture::script(EXIT_BODY).spawn().await;
+        let error = run_tool(&server, "die", json!({})).await.unwrap_err();
+        assert!(
+            error.contains("exited") || error.contains("closed"),
+            "{error}"
+        );
+        wait_tasks_stopped(&server).await;
         server.shutdown();
     }
 
