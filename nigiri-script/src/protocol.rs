@@ -86,6 +86,89 @@ pub(crate) enum LineRead {
     InvalidUtf8,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LineOverflow {
+    Reject,
+    Discard,
+}
+
+#[derive(Default)]
+pub(crate) struct LineReader {
+    buf: Vec<u8>,
+    oversized: bool,
+}
+
+impl LineReader {
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+
+    pub(crate) async fn read<R: AsyncBufRead + Unpin>(
+        &mut self,
+        reader: &mut R,
+        max: usize,
+        overflow: LineOverflow,
+    ) -> io::Result<LineRead> {
+        loop {
+            let chunk = reader.fill_buf().await?;
+            if chunk.is_empty() {
+                if self.oversized {
+                    self.reset();
+                    return Ok(LineRead::TooLong);
+                }
+                if self.buf.is_empty() {
+                    return Ok(LineRead::Eof);
+                }
+                return Ok(self.take_line());
+            }
+            let newline = chunk.iter().position(|&byte| byte == b'\n');
+            let take = newline.unwrap_or(chunk.len());
+            if !self.oversized {
+                if self.buf.len() + take > max {
+                    match overflow {
+                        LineOverflow::Reject => {
+                            self.reset();
+                            return Ok(LineRead::TooLong);
+                        }
+                        LineOverflow::Discard => {
+                            self.buf.clear();
+                            self.oversized = true;
+                        }
+                    }
+                } else {
+                    self.buf.extend_from_slice(&chunk[..take]);
+                }
+            }
+            reader.consume(take + usize::from(newline.is_some()));
+            if newline.is_some() {
+                if self.oversized {
+                    self.reset();
+                    return Ok(LineRead::TooLong);
+                }
+                return Ok(self.take_line());
+            }
+        }
+    }
+
+    fn reset(&mut self) {
+        self.buf.clear();
+        self.oversized = false;
+    }
+
+    fn take_line(&mut self) -> LineRead {
+        let mut end = self.buf.len();
+        if end > 0 && self.buf[end - 1] == b'\r' {
+            end -= 1;
+        }
+        let result = match std::str::from_utf8(&self.buf[..end]) {
+            Ok(line) => LineRead::Line(line.to_owned()),
+            Err(_) => LineRead::InvalidUtf8,
+        };
+        self.reset();
+        result
+    }
+}
+
 pub(crate) fn encode_request<P: Serialize>(
     id: u64,
     method: &str,
@@ -303,48 +386,6 @@ fn is_identifier(name: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-pub(crate) async fn read_line_bounded<R: AsyncBufRead + Unpin>(
-    reader: &mut R,
-    buf: &mut Vec<u8>,
-    max: usize,
-) -> io::Result<LineRead> {
-    buf.clear();
-    let mut too_long = false;
-    loop {
-        let chunk = reader.fill_buf().await?;
-        if chunk.is_empty() {
-            if buf.is_empty() && !too_long {
-                return Ok(LineRead::Eof);
-            }
-            break;
-        }
-        let newline = chunk.iter().position(|&byte| byte == b'\n');
-        let take = newline.unwrap_or(chunk.len());
-        if !too_long {
-            if buf.len() + take > max {
-                too_long = true;
-                buf.clear();
-            } else {
-                buf.extend_from_slice(&chunk[..take]);
-            }
-        }
-        reader.consume(take + usize::from(newline.is_some()));
-        if newline.is_some() {
-            break;
-        }
-    }
-    if too_long {
-        return Ok(LineRead::TooLong);
-    }
-    if buf.last() == Some(&b'\r') {
-        buf.pop();
-    }
-    Ok(match std::str::from_utf8(buf) {
-        Ok(line) => LineRead::Line(line.to_owned()),
-        Err(_) => LineRead::InvalidUtf8,
-    })
-}
-
 fn handshake_error(script: &str, message: impl Into<String>) -> ScriptError {
     ScriptError::Handshake {
         script: script.to_owned(),
@@ -373,8 +414,11 @@ fn json_kind(value: &Value) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use serde_json::json;
     use test_case::test_case;
+    use tokio::io::AsyncWriteExt;
 
     use super::*;
 
@@ -645,44 +689,83 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn reads_bounded_lines() {
+    async fn discards_oversized_stderr_lines_until_the_newline() {
         let data = b"one\r\ntwo\n123456789\n";
         let mut reader = data.as_slice();
-        let mut buf = Vec::new();
+        let mut lines = LineReader::new();
         assert_eq!(
-            read_line_bounded(&mut reader, &mut buf, 8).await.unwrap(),
+            lines
+                .read(&mut reader, 8, LineOverflow::Discard)
+                .await
+                .unwrap(),
             LineRead::Line("one".to_owned())
         );
         assert_eq!(
-            read_line_bounded(&mut reader, &mut buf, 8).await.unwrap(),
+            lines
+                .read(&mut reader, 8, LineOverflow::Discard)
+                .await
+                .unwrap(),
             LineRead::Line("two".to_owned())
         );
         assert_eq!(
-            read_line_bounded(&mut reader, &mut buf, 8).await.unwrap(),
+            lines
+                .read(&mut reader, 8, LineOverflow::Discard)
+                .await
+                .unwrap(),
             LineRead::TooLong
         );
         assert_eq!(
-            read_line_bounded(&mut reader, &mut buf, 8).await.unwrap(),
+            lines
+                .read(&mut reader, 8, LineOverflow::Discard)
+                .await
+                .unwrap(),
             LineRead::Eof
         );
     }
 
     #[tokio::test]
+    async fn rejects_oversized_stdout_without_waiting_for_a_newline() {
+        const LIMIT: usize = 8;
+        let (mut writer, reader) = tokio::io::duplex(LIMIT * 2);
+        writer.write_all(&[b'x'; LIMIT + 1]).await.unwrap();
+        let mut reader = tokio::io::BufReader::new(reader);
+        let mut lines = LineReader::new();
+        let result = tokio::time::timeout(
+            Duration::from_secs(1),
+            lines.read(&mut reader, LIMIT, LineOverflow::Reject),
+        )
+        .await
+        .expect("overflow must not wait for the newline")
+        .unwrap();
+        assert_eq!(result, LineRead::TooLong);
+        drop(writer);
+    }
+
+    #[tokio::test]
     async fn reads_final_line_without_newline_and_invalid_utf8() {
         let mut reader: &[u8] = b"tail";
-        let mut buf = Vec::new();
+        let mut lines = LineReader::new();
         assert_eq!(
-            read_line_bounded(&mut reader, &mut buf, 64).await.unwrap(),
+            lines
+                .read(&mut reader, 64, LineOverflow::Reject)
+                .await
+                .unwrap(),
             LineRead::Line("tail".to_owned())
         );
         assert_eq!(
-            read_line_bounded(&mut reader, &mut buf, 64).await.unwrap(),
+            lines
+                .read(&mut reader, 64, LineOverflow::Reject)
+                .await
+                .unwrap(),
             LineRead::Eof
         );
 
         let mut reader: &[u8] = b"\xff\n";
         assert_eq!(
-            read_line_bounded(&mut reader, &mut buf, 64).await.unwrap(),
+            lines
+                .read(&mut reader, 64, LineOverflow::Reject)
+                .await
+                .unwrap(),
             LineRead::InvalidUtf8
         );
     }

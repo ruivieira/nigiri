@@ -20,11 +20,11 @@ use tracing::{debug, warn};
 
 use crate::error::ScriptError;
 use crate::protocol::{
-    CallContext, EmptyParams, LineRead, MAX_LINE_BYTES, MAX_SCRIPT_NAME_LEN, MAX_STDERR_LINE_BYTES,
-    METHOD_RUN, METHOD_TOOLS_CALL, METHOD_TOOLS_LIST, NIGIRI_ENV_PREFIX, ResponseBody, RunParams,
-    ScriptRunOutput, ToolCallParams, ToolDefinition, encode_request, is_valid_env_name,
-    is_valid_script_name, parse_handshake, parse_response, parse_run_result, parse_tool_result,
-    read_line_bounded,
+    CallContext, EmptyParams, LineOverflow, LineRead, LineReader, MAX_LINE_BYTES,
+    MAX_SCRIPT_NAME_LEN, MAX_STDERR_LINE_BYTES, METHOD_RUN, METHOD_TOOLS_CALL, METHOD_TOOLS_LIST,
+    NIGIRI_ENV_PREFIX, ResponseBody, RunParams, ScriptRunOutput, ToolCallParams, ToolDefinition,
+    encode_request, is_valid_env_name, is_valid_script_name, parse_handshake, parse_response,
+    parse_run_result, parse_tool_result,
 };
 use crate::tool::ScriptTool;
 
@@ -425,9 +425,12 @@ async fn request<P: Serialize>(
 
 async fn reader_loop(state: Arc<SharedState>, stdout: ChildStdout) {
     let mut reader = BufReader::new(stdout);
-    let mut buf = Vec::new();
+    let mut lines = LineReader::new();
     loop {
-        let line = match read_line_bounded(&mut reader, &mut buf, MAX_LINE_BYTES).await {
+        let line = match lines
+            .read(&mut reader, MAX_LINE_BYTES, LineOverflow::Reject)
+            .await
+        {
             Ok(LineRead::Line(line)) => line,
             Ok(LineRead::Eof) => {
                 state.fail(DeadReason::Exited);
@@ -491,9 +494,12 @@ async fn writer_loop(
 
 async fn stderr_loop(state: Arc<SharedState>, stderr: ChildStderr) {
     let mut reader = BufReader::new(stderr);
-    let mut buf = Vec::new();
+    let mut lines = LineReader::new();
     loop {
-        match read_line_bounded(&mut reader, &mut buf, MAX_STDERR_LINE_BYTES).await {
+        match lines
+            .read(&mut reader, MAX_STDERR_LINE_BYTES, LineOverflow::Discard)
+            .await
+        {
             Ok(LineRead::Line(line)) => {
                 let line = line.trim();
                 if !line.is_empty() {
