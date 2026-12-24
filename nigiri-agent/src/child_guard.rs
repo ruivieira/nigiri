@@ -54,6 +54,14 @@ impl ChildGuard {
     }
 
     #[cfg(unix)]
+    pub fn kill_process_group(&self) {
+        sigkill_process_group(self.pid);
+    }
+
+    #[cfg(not(unix))]
+    pub fn kill_process_group(&self) {}
+
+    #[cfg(unix)]
     fn signal_kill(&self) {
         if self.child.is_some() {
             sigkill_process_group(self.pid);

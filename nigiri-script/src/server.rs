@@ -1,9 +1,13 @@
 use std::collections::HashMap;
+use std::future::{Future, poll_fn};
+use std::io;
 #[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
+use std::pin::pin;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::task::Poll;
 use std::time::Duration;
 
 use nigiri_agent::ChildGuard;
@@ -14,7 +18,8 @@ use serde::Serialize;
 use serde_json::Value;
 use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::process::{ChildStderr, ChildStdin, ChildStdout};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{Notify, mpsc, oneshot};
+use tokio::task::AbortHandle;
 use tokio_util::task::AbortOnDropHandle;
 use tracing::{debug, warn};
 
@@ -105,7 +110,8 @@ struct SharedState {
     name: Arc<str>,
     router: Mutex<Router>,
     writer: Mutex<Option<mpsc::UnboundedSender<Vec<u8>>>>,
-    child: Mutex<Option<ChildGuard>>,
+    child_abort: Mutex<Option<AbortHandle>>,
+    exit_notify: Notify,
 }
 
 impl SharedState {
@@ -115,11 +121,13 @@ impl SharedState {
 
     fn kill_child(&self) {
         let guard = self
-            .child
+            .child_abort
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take();
-        drop(guard);
+        if let Some(guard) = guard {
+            guard.abort();
+        }
     }
 
     fn fail(&self, reason: DeadReason) -> ScriptError {
@@ -207,9 +215,16 @@ impl ScriptServer {
                 next_id: 1,
             }),
             writer: Mutex::new(Some(writer)),
-            child: Mutex::new(Some(ChildGuard::new(child))),
+            child_abort: Mutex::new(None),
+            exit_notify: Notify::new(),
         });
+        let watcher = tokio::spawn(child_watch(Arc::clone(&state), ChildGuard::new(child)));
+        *state
+            .child_abort
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(watcher.abort_handle());
         let tasks = vec![
+            AbortOnDropHandle::new(watcher),
             AbortOnDropHandle::new(tokio::spawn(reader_loop(Arc::clone(&state), stdout))),
             AbortOnDropHandle::new(tokio::spawn(writer_loop(
                 Arc::clone(&state),
@@ -423,53 +438,108 @@ async fn request<P: Serialize>(
     }
 }
 
+async fn child_watch(state: Arc<SharedState>, mut child: ChildGuard) {
+    match child.status().await {
+        Ok(status) => debug!(script = state.name.as_ref(), ?status, "script process exited"),
+        Err(err) => debug!(
+            script = state.name.as_ref(),
+            %err,
+            "waiting for script process failed"
+        ),
+    }
+    child.kill_process_group();
+    state.exit_notify.notify_one();
+}
+
+async fn poll_once<F: Future>(future: F) -> Option<F::Output> {
+    let mut future = pin!(future);
+    poll_fn(|cx| {
+        Poll::Ready(match future.as_mut().poll(cx) {
+            Poll::Ready(output) => Some(output),
+            Poll::Pending => None,
+        })
+    })
+    .await
+}
+
+fn read_line_result(result: io::Result<LineRead>) -> Result<String, DeadReason> {
+    match result {
+        Ok(LineRead::Line(line)) => Ok(line),
+        Ok(LineRead::Eof) => Err(DeadReason::Exited),
+        Ok(LineRead::TooLong) => Err(DeadReason::Protocol(format!(
+            "response line exceeds {MAX_LINE_BYTES} bytes"
+        ))),
+        Ok(LineRead::InvalidUtf8) => Err(DeadReason::Protocol(
+            "response line is not valid UTF-8".to_owned(),
+        )),
+        Err(err) => Err(DeadReason::Io(format!("failed to read stdout: {err}"))),
+    }
+}
+
+fn handle_response_line(state: &SharedState, line: &str) -> Result<(), DeadReason> {
+    let response = parse_response(line).map_err(DeadReason::Protocol)?;
+    let sender = state.router().pending.remove(&response.id);
+    match sender {
+        Some(sender) => {
+            let _ = sender.send(Ok(response.body));
+        }
+        None => debug!(
+            script = state.name.as_ref(),
+            id = response.id,
+            "ignoring response for unknown or expired request"
+        ),
+    }
+    Ok(())
+}
+
+async fn drain_stdout(
+    state: &SharedState,
+    reader: &mut BufReader<ChildStdout>,
+    lines: &mut LineReader,
+) -> DeadReason {
+    loop {
+        let Some(result) = poll_once(lines.read(reader, MAX_LINE_BYTES, LineOverflow::Reject)).await
+        else {
+            return DeadReason::Exited;
+        };
+        match read_line_result(result) {
+            Ok(line) => {
+                if let Err(reason) = handle_response_line(state, &line) {
+                    return reason;
+                }
+            }
+            Err(reason) => return reason,
+        }
+    }
+}
+
 async fn reader_loop(state: Arc<SharedState>, stdout: ChildStdout) {
     let mut reader = BufReader::new(stdout);
     let mut lines = LineReader::new();
     loop {
-        let line = match lines
-            .read(&mut reader, MAX_LINE_BYTES, LineOverflow::Reject)
-            .await
-        {
-            Ok(LineRead::Line(line)) => line,
-            Ok(LineRead::Eof) => {
-                state.fail(DeadReason::Exited);
-                return;
+        let step = {
+            let read = lines.read(&mut reader, MAX_LINE_BYTES, LineOverflow::Reject);
+            tokio::select! {
+                biased;
+                () = state.exit_notify.notified() => None,
+                result = read => Some(result),
             }
-            Ok(LineRead::TooLong) => {
-                state.fail(DeadReason::Protocol(format!(
-                    "response line exceeds {MAX_LINE_BYTES} bytes"
-                )));
-                return;
-            }
-            Ok(LineRead::InvalidUtf8) => {
-                state.fail(DeadReason::Protocol(
-                    "response line is not valid UTF-8".to_owned(),
-                ));
-                return;
-            }
-            Err(err) => {
-                state.fail(DeadReason::Io(format!("failed to read stdout: {err}")));
+        };
+        let Some(result) = step else {
+            let reason = drain_stdout(&state, &mut reader, &mut lines).await;
+            state.fail(reason);
+            return;
+        };
+        let line = match read_line_result(result) {
+            Ok(line) => line,
+            Err(reason) => {
+                state.fail(reason);
                 return;
             }
         };
-        let response = match parse_response(&line) {
-            Ok(response) => response,
-            Err(message) => {
-                state.fail(DeadReason::Protocol(message));
-                return;
-            }
-        };
-        let sender = state.router().pending.remove(&response.id);
-        match sender {
-            Some(sender) => {
-                let _ = sender.send(Ok(response.body));
-            }
-            None => debug!(
-                script = state.name.as_ref(),
-                id = response.id,
-                "ignoring response for unknown or expired request"
-            ),
+        if let Err(reason) = handle_response_line(&state, &line) {
+            state.fail(reason);
+            return;
         }
     }
 }
@@ -732,6 +802,21 @@ while IFS= read -r _; do :; done
       printf '{"id":%s,"result":{"protocol":1,"tools":[{"name":"die","description":"Exits","schema":{"type":"object"}}]}}\n' "$id"
       ;;
     *'"method":"tools/call"'*)
+      exit 0
+      ;;
+  esac
+done
+"##;
+
+    const HELPER_EXIT_BODY: &str = r##"sleep 60 &
+while IFS= read -r line; do
+  id=$(printf '%s\n' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+  case "$line" in
+    *'"method":"tools/list"'*)
+      printf '{"id":%s,"result":{"protocol":1,"tools":[{"name":"exit_with_helper","description":"Exits with a helper","schema":{"type":"object"}}]}}\n' "$id"
+      ;;
+    *'"method":"tools/call"'*)
+      printf '{"id":%s,"result":"final reply"}\n' "$id"
       exit 0
       ;;
   esac
@@ -1107,6 +1192,31 @@ done
             after.contains("exited") || after.contains("closed"),
             "{after}"
         );
+        server.shutdown();
+    }
+
+    #[tokio::test]
+    async fn direct_child_exit_keeps_buffered_reply_and_fails_with_helper_alive() {
+        let (_dir, server) = Fixture::script(HELPER_EXIT_BODY)
+            .timeout(None)
+            .spawn()
+            .await;
+        let ctx = nigiri_agent::tools::cli_tool_ctx();
+        let output = run_tool_with(&server, "exit_with_helper", json!({}), &ctx)
+            .await
+            .unwrap();
+        assert_eq!(output, "final reply");
+
+        let error = tokio::time::timeout(
+            WAIT,
+            run_tool_with(&server, "exit_with_helper", json!({}), &ctx),
+        )
+        .await
+        .expect("a call after the direct child exits must not hang")
+        .unwrap_err();
+        assert!(error.contains("exited") || error.contains("closed"), "{error}");
+        assert_eq!(server.pending_count(), 0);
+        wait_tasks_stopped(&server).await;
         server.shutdown();
     }
 
