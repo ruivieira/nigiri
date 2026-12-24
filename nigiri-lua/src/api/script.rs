@@ -31,8 +31,47 @@ const STARTUP_TIMEOUT_PARSE_ERR: &str =
     "register_script_tool: 'startup_timeout' must be a positive integer";
 const ARGS_ERR: &str = "register_script_tool: 'args' must be an array of strings";
 const ENV_ERR: &str = "register_script_tool: 'env' must be a table of string values";
+const LOAD_ONLY_ERR: &str =
+    "register_script_tool: script tools can only be registered while the plugin is loading";
 
-pub(crate) type PendingScripts = Arc<Mutex<Vec<ScriptSpec>>>;
+#[derive(Clone, Default)]
+pub(crate) struct PendingScripts {
+    inner: Arc<Mutex<PendingScriptsInner>>,
+}
+
+#[derive(Default)]
+struct PendingScriptsInner {
+    loading: bool,
+    specs: Vec<ScriptSpec>,
+}
+
+impl PendingScripts {
+    pub(crate) fn begin_load(&self) {
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .loading = true;
+    }
+
+    pub(crate) fn drain(&self) -> Vec<ScriptSpec> {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.loading = false;
+        std::mem::take(&mut inner.specs)
+    }
+
+    pub(crate) fn discard(&self) {
+        self.drain();
+    }
+
+    fn push(&self, spec: ScriptSpec) -> bool {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if !inner.loading {
+            return false;
+        }
+        inner.specs.push(spec);
+        true
+    }
+}
 
 fn string_field(spec: &Table, key: &str) -> LuaResult<Option<String>> {
     match spec.opt::<LuaValue>(key)? {
@@ -251,18 +290,17 @@ async fn register_script_tool(
     let env = parse_env(&spec)?;
     let timeout = parse_script_timeout(&spec)?;
     let startup_timeout = parse_startup_timeout(&spec)?;
-    pending
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .push(ScriptSpec {
-            name: Arc::from(name),
-            command,
-            args,
-            cwd,
-            env,
-            timeout,
-            startup_timeout,
-        });
+    if !pending.push(ScriptSpec {
+        name: Arc::from(name),
+        command,
+        args,
+        cwd,
+        env,
+        timeout,
+        startup_timeout,
+    }) {
+        return Err(mlua::Error::runtime(LOAD_ONLY_ERR));
+    }
     Ok(())
 }
 
@@ -285,6 +323,7 @@ mod tests {
     use test_case::test_case;
 
     use super::PendingScripts;
+    use crate::api::script::LOAD_ONLY_ERR;
     use crate::plugin_permissions::{
         MANIFEST_FILE, PERMISSION_DENIED, Permission, PluginPermissions, PluginReach,
     };
@@ -297,7 +336,7 @@ mod tests {
 
     fn setup(permissions: PluginPermissions) -> (Lua, PendingScripts) {
         let lua = Lua::new();
-        let pending: PendingScripts = Arc::default();
+        let pending = PendingScripts::default();
         let reach = PluginReach::new(permissions).owned_by(Arc::from(TEST_PLUGIN));
         let api = lua.create_table().unwrap();
         super::add_script_methods(&api, &lua, pending.clone(), reach).unwrap();
@@ -310,11 +349,11 @@ mod tests {
         spec: &str,
     ) -> mlua::Result<Vec<ScriptSpec>> {
         let (lua, pending) = setup(permissions);
+        pending.begin_load();
         lua.load(format!("return api.register_script_tool({spec})"))
             .eval_async::<()>()
             .await?;
-        let mut guard = pending.lock().unwrap();
-        Ok(std::mem::take(&mut *guard))
+        Ok(pending.drain())
     }
 
     async fn register(spec: &str) -> Vec<ScriptSpec> {
@@ -396,6 +435,18 @@ mod tests {
     async fn fractional_timeout_preserves_seconds() {
         let specs = register(r#"{ name = "notes", command = "sh", timeout = 0.5 }"#).await;
         assert_eq!(specs[0].timeout, Some(Duration::from_millis(500)));
+    }
+
+    #[tokio::test]
+    async fn registration_outside_a_load_is_rejected() {
+        let (lua, _pending) = setup(PluginPermissions::trusted());
+        let err = lua
+            .load(format!("return api.register_script_tool({MINIMAL_SPEC})"))
+            .eval_async::<()>()
+            .await
+            .expect_err("registering after the load must fail")
+            .to_string();
+        assert!(err.contains(LOAD_ONLY_ERR), "got: {err}");
     }
 
     #[tokio::test]

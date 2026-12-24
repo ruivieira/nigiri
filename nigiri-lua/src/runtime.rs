@@ -3973,7 +3973,7 @@ impl LuaRuntime {
                 source: e,
             })?;
         let pending: PendingTools = Arc::new(Mutex::new(Vec::new()));
-        let pending_scripts: PendingScripts = Arc::default();
+        let pending_scripts = PendingScripts::default();
 
         let watchdog = Watchdog::spawn(&lua, Arc::clone(&shutdown));
 
@@ -4324,15 +4324,11 @@ impl LuaRuntime {
     }
 
     fn drain_pending_scripts(&self) -> Vec<ScriptSpec> {
-        self.pending_scripts
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .drain(..)
-            .collect()
+        self.pending_scripts.drain()
     }
 
     fn discard_pending_scripts(&self) {
-        self.drain_pending_scripts();
+        self.pending_scripts.discard();
     }
 
     fn apply_scripts(
@@ -4597,7 +4593,7 @@ impl LuaRuntime {
             &self.lua,
             Arc::clone(&self.pending),
             Arc::clone(&pending_rules),
-            Arc::clone(&self.pending_scripts),
+            self.pending_scripts.clone(),
             Owner {
                 name: Arc::clone(&name),
                 authority,
@@ -4659,6 +4655,7 @@ impl LuaRuntime {
         }
         // Chunks run in order against one environment, so a later file sees
         // what an earlier one registered. The first failure stops the rest.
+        self.pending_scripts.begin_load();
         let exec_result = match load {
             PluginLoad::Chunks(chunks) => {
                 let mut result = Ok(());

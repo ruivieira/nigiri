@@ -122,6 +122,7 @@ mod tests {
     use tokio::sync::mpsc::unbounded_channel;
 
     use super::{DocKind, api_docs};
+    use crate::api::script::PendingScripts;
     use crate::api::{Owner, create_nigiri_global};
     use crate::plugin_permissions::{PluginPermissions, PluginReach};
     use nigiri_providers::plugin::DeclAuthority;
@@ -158,7 +159,7 @@ mod tests {
             lua,
             Arc::default(),
             Arc::default(),
-            Arc::default(),
+            PendingScripts::default(),
             Owner {
                 name: Arc::from("docs-test"),
                 authority: DeclAuthority::ThirdParty,
