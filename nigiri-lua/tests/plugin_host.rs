@@ -10503,6 +10503,100 @@ fn later_lua_tool_rejects_an_earlier_script_that_owns_the_name() {
 
 #[cfg(unix)]
 #[test]
+fn rejecting_a_stale_script_entry_keeps_the_current_tool_owner() {
+    const TOOL: &str = "stale_script_tool";
+    const EXTRA: &str = "stale_script_extra";
+    let dir = tempfile::tempdir().unwrap();
+    let script = write_script(
+        dir.path(),
+        "stale.sh",
+        &script_body(&[(TOOL, "script"), (EXTRA, "extra")], ScriptRun::Text("run")),
+    );
+    let reg = fresh_registry();
+    let host = PluginHost::new(Arc::clone(&reg)).unwrap();
+    host.load_source(
+        "stale_owner",
+        &script_registration("stale_script", &script, None),
+    )
+    .unwrap();
+    reg.remove_tools(&[TOOL.to_owned()]);
+    let later = format!(
+        r#"nigiri.api.register_tool({{
+    name = "{TOOL}",
+    description = "current owner",
+    schema = {MINIMAL_SCHEMA},
+    handler = function() return "current" end,
+}})"#
+    );
+    host.load_source("current_owner", &later).unwrap();
+
+    assert!(
+        !host.reject_script_tool(TOOL, "conflicting_owner"),
+        "a Python or Lua tool must not evict a script"
+    );
+    assert_eq!(exec_tool(&reg, TOOL, json!({})).unwrap(), "current");
+    assert_eq!(exec_tool(&reg, EXTRA, json!({})).unwrap(), "extra");
+    let summaries = host.script_plugins();
+    let summary = summaries
+        .iter()
+        .find(|summary| summary.name == "stale_script")
+        .expect("script summary");
+    assert_eq!(summary.error, None);
+}
+
+#[cfg(unix)]
+#[test]
+fn rejecting_a_script_keeps_sibling_tools_owned_by_another_plugin() {
+    const TOOL: &str = "script_reject_tool";
+    const EXTRA: &str = "script_reject_extra";
+    let dir = tempfile::tempdir().unwrap();
+    let script = write_script(
+        dir.path(),
+        "reject.sh",
+        &script_body(&[(TOOL, "script"), (EXTRA, "script extra")], ScriptRun::Text("run")),
+    );
+    let reg = fresh_registry();
+    let host = PluginHost::new(Arc::clone(&reg)).unwrap();
+    host.load_source(
+        "script_owner",
+        &script_registration("reject_script", &script, None),
+    )
+    .unwrap();
+    reg.remove_tools(&[EXTRA.to_owned()]);
+    let other = format!(
+        r#"nigiri.api.register_tool({{
+    name = "{EXTRA}",
+    description = "other owner",
+    schema = {MINIMAL_SCHEMA},
+    handler = function() return "other" end,
+}})"#
+    );
+    host.load_source("other_tool_owner", &other).unwrap();
+    let winner = format!(
+        r#"nigiri.api.register_tool({{
+    name = "{TOOL}",
+    description = "winner",
+    schema = {MINIMAL_SCHEMA},
+    handler = function() return "winner" end,
+}})"#
+    );
+    host.load_source("winner_owner", &winner).unwrap();
+
+    assert_eq!(exec_tool(&reg, TOOL, json!({})).unwrap(), "winner");
+    assert_eq!(exec_tool(&reg, EXTRA, json!({})).unwrap(), "other");
+    let summaries = host.script_plugins();
+    let summary = summaries
+        .iter()
+        .find(|summary| summary.name == "reject_script")
+        .expect("rejected script summary");
+    assert_eq!(summary.tool_count, 0);
+    let error = summary.error.as_deref().expect("script must record conflict");
+    assert!(error.contains(TOOL), "got: {error}");
+    assert!(error.contains("winner_owner"), "got: {error}");
+}
+
+#[cfg(unix)]
+#[test]
 fn init_lua_script_conflict_does_not_fail_builtin_loads() {
     const BUILTIN_TOOL: &str = "bash";
     const SCRIPT: &str = "builtin_clash_script";

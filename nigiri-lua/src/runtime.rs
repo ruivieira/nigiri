@@ -4449,26 +4449,34 @@ impl LuaRuntime {
     }
 
     fn reject_script_tool(&self, tool: &str, plugin: &str) -> bool {
-        let rejected = {
-            let mut plugins = self.plugins.borrow_mut();
-            plugins
-                .values_mut()
-                .flat_map(|owner| owner.scripts.iter_mut())
-                .find(|entry| entry.server.is_some() && entry.tools.iter().any(|name| name == tool))
-                .map(|entry| {
-                    let names = std::mem::take(&mut entry.tools);
-                    entry.tool_count = 0;
-                    entry.error = Some(format!("tool '{tool}' conflicts with plugin '{plugin}'"));
-                    (names, entry.server.take())
-                })
-        };
-        let Some((names, server)) = rejected else {
+        let Some(source) = self.registry.get(tool).map(|entry| entry.source) else {
             return false;
         };
+        let Some(script) = source.script else {
+            return false;
+        };
+        let owner = source.plugin;
+        let server = {
+            let mut plugins = self.plugins.borrow_mut();
+            let Some(owner_data) = plugins.get_mut(owner.as_ref()) else {
+                return false;
+            };
+            let Some(entry) = owner_data
+                .scripts
+                .iter_mut()
+                .find(|entry| entry.name == script && entry.server.is_some())
+            else {
+                return false;
+            };
+            entry.tools.clear();
+            entry.tool_count = 0;
+            entry.error = Some(format!("tool '{tool}' conflicts with plugin '{plugin}'"));
+            entry.server.take()
+        };
+        self.registry.remove_script(owner.as_ref(), script.as_ref());
         if let Some(server) = server {
             server.shutdown();
         }
-        self.registry.remove_tools(&names);
         true
     }
 
