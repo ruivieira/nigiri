@@ -81,6 +81,14 @@ Sensitive APIs are gated per plugin file, and a plugin without a
 in [the reference](/docs/lua-api/#plugin-permissions). Set
 `min_nigiri_version` there when a plugin needs a newer Nigiri Lua API.
 
+## Script plugins
+
+A plugin can also run a persistent external script in any language and offer
+its tools to the model. Register it with `nigiri.api.register_script_tool` in
+`init.lua` or a Lua plugin. The script speaks NDJSON on stdin and stdout.
+See [Script plugins](/docs/script-plugins/) for the protocol, permissions and
+examples.
+
 ## Development loop
 
 `/reload` rebuilds plugins and config in place, no restart needed. Until it

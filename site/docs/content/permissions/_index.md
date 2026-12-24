@@ -73,6 +73,7 @@ The memory plugin uses a plugin rule to pre-allow the file-write tools inside it
 These tools have no builtin allow rule, so they prompt (or follow your `default`) every time unless you add rules:
 
 - `bash` - Shell commands (scopes come from tree-sitter parsing)
+- Script tools - [Script plugins](/docs/script-plugins/) prompt with the script command line as the scope
 - `websearch` - Web search queries
 - `webfetch` - URL fetching
 

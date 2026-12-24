@@ -53,6 +53,7 @@ pub use loader::{
     EventHandle, InitFiles, PERMISSION_NAME_WARNING, PluginHost, SKIPPED_PLUGIN_WARNING,
 };
 pub use nigiri_agent::SessionEndReason;
+pub use nigiri_script::{ScriptRunOutput, ScriptServer, ScriptSummary};
 pub use pack::{
     DeleteTarget, DiscoveredPackage, Discovery, InstallReport, Interaction, MANAGED_GROUP, Origin,
     PackCommand, PackContext, PackPlan, PackPreparation, PackReport, PlannedOp, UpdateOptions,

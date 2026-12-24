@@ -59,6 +59,7 @@ pub fn api_docs() -> Vec<&'static ModuleDoc> {
         &api::util::setup::DOCS,
         &api::pack::DOCS,
         &api::tool::DOCS,
+        &api::script::DOCS,
         &api::autocmd::DOCS,
         &api::action::DOCS,
         &api::plan::DOCS,
@@ -155,6 +156,7 @@ mod tests {
         let (ui_tx, _ui_rx) = unbounded_channel();
         create_nigiri_global(
             lua,
+            Arc::default(),
             Arc::default(),
             Arc::default(),
             Owner {

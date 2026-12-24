@@ -48,6 +48,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
 use crate::OpenSession;
+use crate::components::plugin_list::PluginLanguage;
 
 pub(crate) use nigiri_providers::IMAGE_PLACEHOLDER;
 
@@ -332,6 +333,7 @@ pub enum Action {
     PreparePack(PackCommand),
     RunPlugin {
         plugin: String,
+        language: PluginLanguage,
     },
     Suspend,
 }

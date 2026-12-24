@@ -20,6 +20,7 @@ pub(crate) mod options;
 pub(crate) mod pack;
 pub(crate) mod plan;
 pub(crate) mod provider;
+pub(crate) mod script;
 pub(crate) mod session;
 pub(crate) mod slot;
 pub(crate) mod split;
@@ -40,6 +41,7 @@ use mlua::{Lua, Result as LuaResult, Table, Value};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::api::options::PluginOpts;
+use crate::api::script::PendingScripts;
 use crate::api::tool::{PendingRules, PendingTools};
 use crate::api::util::command::UiAction;
 use crate::plugin_permissions::{Permission, PluginReach, warn_invalid_net_hosts};
@@ -56,10 +58,12 @@ pub(crate) struct Owner {
     pub granted_providers: Arc<[String]>,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn create_nigiri_global(
     lua: &Lua,
     pending: PendingTools,
     pending_rules: PendingRules,
+    pending_scripts: PendingScripts,
     owner: Owner,
     ui_action_tx: Option<UnboundedSender<UiAction>>,
     reach: &PluginReach,
@@ -79,6 +83,7 @@ pub(crate) fn create_nigiri_global(
         opts,
         ui_action_tx.clone(),
     )?;
+    script::add_script_methods(&api, lua, pending_scripts, reach.clone())?;
     autocmd::add_autocmd_methods(
         &api,
         lua,

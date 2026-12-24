@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use futures::future::join_all;
 use mlua::chunk::{Chunk, ChunkMode, Compiler};
 use mlua::{Function, Lua, MaybeSend, MultiValue, RegistryKey, Table, Value as LuaValue, ffi};
 use nigiri_agent::agent::CompactAnswer;
@@ -49,6 +50,7 @@ use nigiri_config::RawConfig;
 use nigiri_highlight::pool::{self, Lane};
 use nigiri_providers::Message;
 use nigiri_providers::plugin::DeclAuthority;
+use nigiri_script::{ScriptRunOutput, ScriptServer, ScriptSpec, ScriptSummary};
 use nigiri_storage::id::{NigiriId, SessionRef};
 use nigiri_storage::now_epoch;
 
@@ -65,6 +67,7 @@ use crate::api::plan::{
     PlanRowHandlers, RowHandler, RowOwners, clear_plugin_rows, clear_session_rows,
     install_row_handlers, row_handler_opts, rows_from_table, rows_to_table,
 };
+use crate::api::script::PendingScripts;
 use crate::api::slot::{
     ChainPolicy, LayerCost, LayeredTools, Observer, PERMISSION_PROMPT_SLOT, PLAN_FORM_ACTIONS_SLOT,
     PLAN_FORM_SLOT, SlotLayer, SlotStore, layer_plugins, run_host_chain, run_host_chain_with,
@@ -461,6 +464,15 @@ pub enum Request {
     /// taking would strand it in a queue nobody reads again.
     SealPackOps {
         reply: SyncSender<Vec<crate::api::pack::PackOp>>,
+    },
+    /// Script plugins loaded across every owner, sorted by name.
+    CollectScripts {
+        reply: SyncSender<Vec<ScriptSummary>>,
+    },
+    /// Runs a script plugin's optional `run` method with empty input.
+    RunScript {
+        name: String,
+        reply: SyncSender<Result<ScriptRunOutput, String>>,
     },
     LoadSource {
         name: Arc<str>,
@@ -3842,8 +3854,16 @@ impl ToolKeys {
     }
 }
 
+struct ScriptEntry {
+    name: Arc<str>,
+    tool_count: usize,
+    error: Option<String>,
+    server: Option<Arc<ScriptServer>>,
+}
+
 struct PluginOwner {
     tools: HashMap<Arc<str>, ToolKeys>,
+    scripts: Vec<ScriptEntry>,
     revision_guard: Option<Arc<nigiri_pack::lock::Lock>>,
     /// What this load granted the plugin. Kept past the load so a slot layer
     /// can be weighed against the authority of each call it filters.
@@ -3853,6 +3873,53 @@ struct PluginOwner {
 }
 
 type PluginMap = Rc<RefCell<HashMap<Arc<str>, PluginOwner>>>;
+type ToolEntries = Vec<(Arc<dyn Tool>, ToolSource)>;
+
+struct ScriptCandidate {
+    name: Arc<str>,
+    outcome: ScriptOutcome,
+}
+
+enum ScriptOutcome {
+    Started {
+        server: Arc<ScriptServer>,
+        tools: Vec<Arc<dyn Tool>>,
+    },
+    Failed(String),
+}
+
+impl ScriptCandidate {
+    fn reject(&mut self, error: String) {
+        if matches!(self.outcome, ScriptOutcome::Started { .. }) {
+            let old = std::mem::replace(&mut self.outcome, ScriptOutcome::Failed(error));
+            if let ScriptOutcome::Started { server, .. } = old {
+                server.shutdown();
+            }
+        }
+    }
+}
+
+async fn spawn_scripts(specs: Vec<ScriptSpec>) -> Vec<ScriptCandidate> {
+    join_all(specs.into_iter().map(|spec| {
+        let name = Arc::clone(&spec.name);
+        async move {
+            match ScriptServer::spawn(spec).await {
+                Ok(server) => {
+                    let tools = server.tools();
+                    ScriptCandidate {
+                        name,
+                        outcome: ScriptOutcome::Started { server, tools },
+                    }
+                }
+                Err(error) => ScriptCandidate {
+                    name,
+                    outcome: ScriptOutcome::Failed(format!("failed to start: {error}")),
+                },
+            }
+        }
+    }))
+    .await
+}
 
 struct LuaRuntime {
     /// Held for its Drop (joins the poker thread). Declared before `lua`, so
@@ -3861,6 +3928,7 @@ struct LuaRuntime {
     _watchdog: Watchdog,
     lua: Lua,
     pending: PendingTools,
+    pending_scripts: PendingScripts,
     plugin_rules: Arc<PluginRuleStore>,
     plugins: PluginMap,
     live_tasks: LiveTasks,
@@ -3898,6 +3966,7 @@ impl LuaRuntime {
                 source: e,
             })?;
         let pending: PendingTools = Arc::new(Mutex::new(Vec::new()));
+        let pending_scripts: PendingScripts = Arc::default();
 
         let watchdog = Watchdog::spawn(&lua, Arc::clone(&shutdown));
 
@@ -3988,6 +4057,7 @@ impl LuaRuntime {
             _watchdog: watchdog,
             lua,
             pending,
+            pending_scripts,
             plugin_rules,
             plugins,
             live_tasks,
@@ -4050,6 +4120,11 @@ impl LuaRuntime {
         if let Some(owner) = self.plugins.borrow_mut().remove(name) {
             unload_ui(&self.lua, name);
             revision_guard = owner.revision_guard;
+            for script in owner.scripts {
+                if let Some(server) = script.server {
+                    server.shutdown();
+                }
+            }
             for tk in owner.tools.into_values() {
                 tk.release(&self.lua, name);
             }
@@ -4241,6 +4316,137 @@ impl LuaRuntime {
         }
     }
 
+    fn drain_pending_scripts(&self) -> Vec<ScriptSpec> {
+        self.pending_scripts
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .drain(..)
+            .collect()
+    }
+
+    fn discard_pending_scripts(&self) {
+        self.drain_pending_scripts();
+    }
+
+    fn apply_scripts(
+        &self,
+        plugin: &Arc<str>,
+        mut candidates: Vec<ScriptCandidate>,
+        lua_tools: &[PendingTool],
+    ) -> (Vec<ScriptEntry>, ToolEntries) {
+        let mut script_owners: HashMap<String, String> = {
+            let plugins = self.plugins.borrow();
+            plugins
+                .iter()
+                .flat_map(|(owner, data)| {
+                    data.scripts
+                        .iter()
+                        .map(move |entry| (entry.name.to_string(), owner.to_string()))
+                })
+                .collect()
+        };
+        for candidate in &mut candidates {
+            let name = candidate.name.to_string();
+            match script_owners.get(&name) {
+                Some(owner) => candidate.reject(format!(
+                    "script name '{name}' is already registered by plugin '{owner}'"
+                )),
+                None => {
+                    script_owners.insert(name, plugin.to_string());
+                }
+            }
+        }
+
+        let lua_tool_names: HashSet<String> = lua_tools
+            .iter()
+            .map(|tool| tool.meta.name.to_string())
+            .collect();
+        let mut registry_tools: HashMap<String, String> = HashMap::new();
+        for entry in self.registry.iter().iter() {
+            if entry.source.plugin.as_ref() != plugin.as_ref() {
+                registry_tools
+                    .entry(entry.name().to_owned())
+                    .or_insert_with(|| entry.source.plugin.to_string());
+            }
+        }
+
+        let mut accepted_tools: HashMap<String, Arc<str>> = HashMap::new();
+        for candidate in &mut candidates {
+            let tool_names: Vec<String> = match &candidate.outcome {
+                ScriptOutcome::Started { tools, .. } => {
+                    tools.iter().map(|tool| tool.name().to_owned()).collect()
+                }
+                ScriptOutcome::Failed(_) => continue,
+            };
+            let conflict = tool_names.iter().find_map(|tool_name| {
+                if lua_tool_names.contains(tool_name) {
+                    Some(format!(
+                        "tool '{tool_name}' conflicts with the Lua tool '{tool_name}' from plugin '{plugin}'"
+                    ))
+                } else if let Some(owner) = registry_tools.get(tool_name) {
+                    Some(format!(
+                        "tool '{tool_name}' conflicts with an existing tool from plugin '{owner}'"
+                    ))
+                } else {
+                    accepted_tools.get(tool_name).map(|other| {
+                        format!("tool '{tool_name}' conflicts with script '{other}'")
+                    })
+                }
+            });
+            if let Some(error) = conflict {
+                candidate.reject(error);
+                continue;
+            }
+            for tool_name in tool_names {
+                accepted_tools.insert(tool_name, Arc::clone(&candidate.name));
+            }
+        }
+
+        let mut entries = Vec::with_capacity(candidates.len());
+        let mut tools = Vec::new();
+        for candidate in candidates {
+            match candidate.outcome {
+                ScriptOutcome::Started {
+                    server,
+                    tools: script_tools,
+                } => {
+                    let tool_count = script_tools.len();
+                    for tool in script_tools {
+                        tools.push((
+                            tool,
+                            ToolSource {
+                                plugin: Arc::clone(plugin),
+                            },
+                        ));
+                    }
+                    entries.push(ScriptEntry {
+                        name: candidate.name,
+                        tool_count,
+                        error: None,
+                        server: Some(server),
+                    });
+                }
+                ScriptOutcome::Failed(error) => entries.push(ScriptEntry {
+                    name: candidate.name,
+                    tool_count: 0,
+                    error: Some(error),
+                    server: None,
+                }),
+            }
+        }
+        (entries, tools)
+    }
+
+    fn shutdown_all_scripts(&self) {
+        for owner in self.plugins.borrow().values() {
+            for entry in &owner.scripts {
+                if let Some(server) = &entry.server {
+                    server.shutdown();
+                }
+            }
+        }
+    }
+
     fn build_env(
         &self,
         nigiri: mlua::Table,
@@ -4333,6 +4539,7 @@ impl LuaRuntime {
             "leftover pending tools from previous load"
         );
         self.discard_pending(stale);
+        self.discard_pending_scripts();
 
         // Scoped to this load so a failed load simply drops its rules; only a
         // successful load commits them to the store.
@@ -4353,6 +4560,7 @@ impl LuaRuntime {
             &self.lua,
             Arc::clone(&self.pending),
             Arc::clone(&pending_rules),
+            Arc::clone(&self.pending_scripts),
             Owner {
                 name: Arc::clone(&name),
                 authority,
@@ -4454,13 +4662,17 @@ impl LuaRuntime {
         let exec_result = exec_result.and_then(|()| self.check_opts_consumed(&name, &opts));
         if let Err(e) = exec_result {
             let stale = self.drain_pending();
+            self.discard_pending_scripts();
             self.rollback_load(&name, stale, pack_ops_checkpoint);
             return Err(map_err(e));
         }
 
         let pending = self.drain_pending();
+        let pending_scripts = self.drain_pending_scripts();
+        let candidates = spawn_scripts(pending_scripts).await;
+        let (script_entries, script_tools) = self.apply_scripts(&name, candidates, &pending);
 
-        let registry_entries: Vec<(Arc<dyn Tool>, ToolSource)> = pending
+        let mut registry_entries: Vec<(Arc<dyn Tool>, ToolSource)> = pending
             .iter()
             .map(|t| {
                 let tool: Arc<dyn Tool> = Arc::new(LuaTool {
@@ -4480,8 +4692,14 @@ impl LuaRuntime {
                 )
             })
             .collect();
+        registry_entries.extend(script_tools);
 
         if let Err(e) = self.registry.replace_plugin(&name, registry_entries) {
+            for entry in &script_entries {
+                if let Some(server) = &entry.server {
+                    server.shutdown();
+                }
+            }
             self.rollback_load(&name, pending, pack_ops_checkpoint);
             return Err(match e {
                 RegistryError::NameConflict { name: n, .. } => PluginError::NameConflict {
@@ -4521,6 +4739,7 @@ impl LuaRuntime {
             Arc::clone(&name),
             PluginOwner {
                 tools: keys,
+                scripts: script_entries,
                 revision_guard,
                 permissions,
                 counted: config.is_none(),
@@ -6355,6 +6574,61 @@ pub fn spawn(
                             });
                             let _ = reply.send(context);
                         }
+                        Request::CollectScripts { reply } => {
+                            let mut summaries: Vec<ScriptSummary> = rt
+                                .plugins
+                                .borrow()
+                                .values()
+                                .flat_map(|owner| owner.scripts.iter())
+                                .map(|entry| ScriptSummary {
+                                    name: entry.name.to_string(),
+                                    tool_count: entry.tool_count,
+                                    error: entry.error.clone(),
+                                })
+                                .collect();
+                            summaries.sort_by(|left, right| left.name.cmp(&right.name));
+                            let _ = reply.send(summaries);
+                        }
+                        Request::RunScript { name, reply } => {
+                            let mut matches = Vec::new();
+                            for owner in rt.plugins.borrow().values() {
+                                for entry in &owner.scripts {
+                                    if entry.name.as_ref() == name {
+                                        matches.push((entry.error.clone(), entry.server.clone()));
+                                    }
+                                }
+                            }
+                            match matches.len() {
+                                0 => {
+                                    let _ = reply.send(Err(format!(
+                                        "no script plugin named '{name}'"
+                                    )));
+                                }
+                                1 => match matches.pop() {
+                                    Some((Some(error), _)) => {
+                                        let _ = reply.send(Err(error));
+                                    }
+                                    Some((None, Some(server))) => {
+                                        spawn_local(async move {
+                                            let result =
+                                                server.run(Value::Object(Default::default())).await;
+                                            let _ = reply
+                                                .send(result.map_err(|error| error.to_string()));
+                                        });
+                                    }
+                                    _ => {
+                                        let _ = reply.send(Err(format!(
+                                            "script plugin '{name}' is not running"
+                                        )));
+                                    }
+                                },
+                                _ => {
+                                    let _ = reply.send(Err(format!(
+                                        "script plugin '{name}' is registered more than once"
+                                    )));
+                                }
+                            }
+                        }
                         Request::RunPackLoader {
                             declared,
                             context,
@@ -6442,6 +6716,7 @@ pub fn spawn(
                     }
                 }
             }));
+            rt.shutdown_all_scripts();
             BackgroundTasks::of(&rt.lua).lose_all();
             // Clones of the host (`EventHandle`, `LuaTool`) can still hold
             // a live sender. Dropping the receivers frees the queued

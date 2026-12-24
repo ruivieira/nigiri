@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::iter;
 use std::net::TcpListener;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel, sync_channel};
@@ -9915,4 +9915,527 @@ fn bash_note_names_only_tools_the_model_can_call(
         config.allowed_tools = owned(allowed);
     });
     assert_eq!(file_tool_note(&reply), expected, "got: {reply}");
+}
+
+#[cfg(unix)]
+#[derive(Clone, Copy)]
+enum ScriptRun {
+    Text(&'static str),
+    Error(&'static str),
+    Unsupported,
+}
+
+#[cfg(unix)]
+fn script_body(tools: &[(&str, &str)], run: ScriptRun) -> String {
+    let list = json!({
+        "protocol": 1,
+        "tools": tools
+            .iter()
+            .map(|(name, _)| json!({
+                "name": name,
+                "description": format!("Tool {name} from script"),
+                "schema": {
+                    "type": "object",
+                    "properties": { "msg": { "type": "string" } }
+                }
+            }))
+            .collect::<Vec<_>>()
+    });
+    let list_json = serde_json::to_string(&list).unwrap();
+    let mut calls = String::new();
+    for (name, output) in tools {
+        let result = serde_json::to_string(&json!(output)).unwrap();
+        calls.push_str(&format!(
+            "    *'\"method\":\"tools/call\"'*'\"name\":\"{name}\"'*)\n      printf '{{\"id\":%s,\"result\":%s}}\\n' \"$id\" '{result}'\n      ;;\n"
+        ));
+    }
+    let run_arm = match run {
+        ScriptRun::Text(text) => {
+            let result = serde_json::to_string(&json!(text)).unwrap();
+            format!("printf '{{\"id\":%s,\"result\":%s}}\\n' \"$id\" '{result}'")
+        }
+        ScriptRun::Error(text) => {
+            let error = serde_json::to_string(&json!(text)).unwrap();
+            format!("printf '{{\"id\":%s,\"error\":%s}}\\n' \"$id\" '{error}'")
+        }
+        ScriptRun::Unsupported => {
+            r#"printf '{"id":%s,"error":"run is not supported"}\n' "$id""#.to_owned()
+        }
+    };
+    format!(
+        r#"#!/bin/sh
+if [ -n "$1" ]; then printf %s $$ > "$1"; fi
+while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+  case "$line" in
+    *'"method":"tools/list"'*)
+      printf '{{"id":%s,"result":%s}}\n' "$id" '{list_json}'
+      ;;
+{calls}    *'"method":"run"'*)
+      {run_arm}
+      ;;
+  esac
+done
+"#
+    )
+}
+
+#[cfg(unix)]
+fn write_script(dir: &Path, file_name: &str, body: &str) -> PathBuf {
+    let path = dir.join(file_name);
+    std::fs::write(&path, body).unwrap();
+    path
+}
+
+#[cfg(unix)]
+fn script_registration(name: &str, script: &Path, pid: Option<&Path>) -> String {
+    let mut args = vec![format!("{:?}", script.display().to_string())];
+    if let Some(pid) = pid {
+        args.push(format!("{:?}", pid.display().to_string()));
+    }
+    format!(
+        "nigiri.api.register_script_tool({{ name = {name:?}, command = \"/bin/sh\", args = {{ {} }} }})\n",
+        args.join(", ")
+    )
+}
+
+#[cfg(unix)]
+fn script_probe_source(tool: &str) -> String {
+    format!(
+        r#"
+nigiri.api.register_tool({{
+    name = "script_probe",
+    description = "inspects a script tool",
+    schema = {MINIMAL_SCHEMA},
+    handler = function()
+        local t = nigiri.api.get_tool("{tool}")
+        local listed = false
+        for _, entry in ipairs(nigiri.api.get_tools()) do
+            if entry.name == "{tool}" then
+                listed = true
+            end
+        end
+        return table.concat({{
+            tostring(t ~= nil),
+            tostring(listed),
+            t and t.name or "",
+            t and t.permission and table.concat(t.permission, ",") or "",
+            t and type(t.schema) or "",
+        }}, "|")
+    end,
+}})
+"#
+    )
+}
+
+#[cfg(unix)]
+#[test]
+fn script_tool_is_visible_to_get_tools_and_callable() {
+    const SCRIPT: &str = "echo_script";
+    const TOOL: &str = "script_echo";
+    const OUTPUT: &str = "script says hi";
+    let dir = tempfile::tempdir().unwrap();
+    let script = write_script(
+        dir.path(),
+        "echo.sh",
+        &script_body(&[(TOOL, OUTPUT)], ScriptRun::Text("ran ok")),
+    );
+    let reg = fresh_registry();
+    let host = PluginHost::new(Arc::clone(&reg)).unwrap();
+    let src = format!(
+        "{}{}",
+        script_registration(SCRIPT, &script, None),
+        script_probe_source(TOOL)
+    );
+    host.load_source("script_owner", &src).unwrap();
+
+    assert!(reg.has(TOOL));
+    assert_eq!(exec_tool(&reg, TOOL, json!({})).unwrap(), OUTPUT);
+    assert_eq!(
+        exec_tool(&reg, "script_probe", json!({})).unwrap(),
+        format!("true|true|{TOOL}|{}|table", Permission::Run.manifest_key())
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn script_registration_requires_the_run_permission() {
+    let dir = tempfile::tempdir().unwrap();
+    let script = write_script(
+        dir.path(),
+        "denied.sh",
+        &script_body(&[("denied_tool", "never")], ScriptRun::Text("never")),
+    );
+    let reg = fresh_registry();
+    let host = PluginHost::new(Arc::clone(&reg)).unwrap();
+    let err = host
+        .load_source_with_permissions(
+            "denied_script_owner",
+            &script_registration("denied_script", &script, None),
+            PluginPermissions::denied(),
+        )
+        .expect_err("a plugin without run must not register a script");
+    let msg = err.to_string();
+    assert!(msg.contains(PERMISSION_DENIED_MSG), "got: {msg}");
+    assert!(msg.contains(Permission::Run.manifest_key()), "got: {msg}");
+    assert!(msg.contains("plugin.toml"), "got: {msg}");
+    assert!(host.script_plugins().is_empty());
+}
+
+#[test]
+fn script_startup_failure_keeps_lua_tools_and_records_the_error() {
+    let reg = fresh_registry();
+    let host = PluginHost::new(Arc::clone(&reg)).unwrap();
+    let src = format!(
+        r#"
+nigiri.api.register_script_tool({{
+    name = "broken_script",
+    command = "/nonexistent/nigiri-script-test-binary",
+}})
+nigiri.api.register_tool({{
+    name = "lua_survivor",
+    description = "still loads beside a failed script",
+    schema = {MINIMAL_SCHEMA},
+    handler = function() return "ok" end,
+}})
+"#
+    );
+    host.load_source("broken_script_owner", &src).unwrap();
+
+    assert_eq!(exec_tool(&reg, "lua_survivor", json!({})).unwrap(), "ok");
+    let summaries = host.script_plugins();
+    assert_eq!(summaries.len(), 1);
+    assert_eq!(summaries[0].name, "broken_script");
+    assert_eq!(summaries[0].tool_count, 0);
+    let error = summaries[0]
+        .error
+        .as_deref()
+        .expect("failed script must record an error");
+    assert!(error.contains("failed to start"), "got: {error}");
+    assert_eq!(host.run_script("broken_script").unwrap_err(), error);
+}
+
+#[cfg(unix)]
+#[test]
+fn duplicate_script_names_keep_the_first_and_fail_the_later() {
+    const NAME: &str = "duplicate_script";
+    let dir = tempfile::tempdir().unwrap();
+    let first = write_script(
+        dir.path(),
+        "first.sh",
+        &script_body(&[("first_script_tool", "first")], ScriptRun::Text("first")),
+    );
+    let second = write_script(
+        dir.path(),
+        "second.sh",
+        &script_body(
+            &[("second_script_tool", "second")],
+            ScriptRun::Text("second"),
+        ),
+    );
+    let reg = fresh_registry();
+    let host = PluginHost::new(Arc::clone(&reg)).unwrap();
+    let src = format!(
+        "{}{}",
+        script_registration(NAME, &first, None),
+        script_registration(NAME, &second, None)
+    );
+    host.load_source("duplicate_owner", &src).unwrap();
+
+    assert!(reg.has("first_script_tool"));
+    assert!(!reg.has("second_script_tool"));
+    let summaries = host.script_plugins();
+    assert_eq!(summaries.len(), 2);
+    let failed: Vec<_> = summaries.iter().filter(|s| s.error.is_some()).collect();
+    assert_eq!(failed.len(), 1);
+    let error = failed[0].error.as_deref().unwrap();
+    assert!(
+        error.contains("already registered by plugin"),
+        "got: {error}"
+    );
+    assert!(error.contains("duplicate_owner"), "got: {error}");
+    let err = host.run_script(NAME).unwrap_err();
+    assert!(err.contains("more than once"), "got: {err}");
+}
+
+#[cfg(unix)]
+#[test]
+fn second_script_sharing_a_tool_name_fails_and_keeps_the_first() {
+    const TOOL: &str = "shared_script_tool";
+    let dir = tempfile::tempdir().unwrap();
+    let first = write_script(
+        dir.path(),
+        "first.sh",
+        &script_body(&[(TOOL, "first")], ScriptRun::Text("first")),
+    );
+    let second = write_script(
+        dir.path(),
+        "second.sh",
+        &script_body(&[(TOOL, "second")], ScriptRun::Text("second")),
+    );
+    let reg = fresh_registry();
+    let host = PluginHost::new(Arc::clone(&reg)).unwrap();
+    let src = format!(
+        "{}{}",
+        script_registration("first_script", &first, None),
+        script_registration("second_script", &second, None)
+    );
+    host.load_source("shared_tool_owner", &src).unwrap();
+
+    assert_eq!(exec_tool(&reg, TOOL, json!({})).unwrap(), "first");
+    let summaries = host.script_plugins();
+    assert_eq!(summaries.len(), 2);
+    let failed: Vec<_> = summaries.iter().filter(|s| s.error.is_some()).collect();
+    assert_eq!(failed.len(), 1);
+    assert_eq!(failed[0].name, "second_script");
+    let error = failed[0].error.as_deref().unwrap();
+    assert!(error.contains(TOOL), "got: {error}");
+    assert!(error.contains("conflicts"), "got: {error}");
+}
+
+#[cfg(unix)]
+#[test]
+fn script_tool_conflicts_with_lua_and_other_plugin_tools() {
+    const LUA_TOOL: &str = "script_lua_clash";
+    const OTHER_TOOL: &str = "script_other_clash";
+    let dir = tempfile::tempdir().unwrap();
+    let lua_clash_script = write_script(
+        dir.path(),
+        "lua_clash.sh",
+        &script_body(&[(LUA_TOOL, "script")], ScriptRun::Text("script")),
+    );
+    let other_clash_script = write_script(
+        dir.path(),
+        "other_clash.sh",
+        &script_body(&[(OTHER_TOOL, "script")], ScriptRun::Text("script")),
+    );
+    let reg = fresh_registry();
+    let host = PluginHost::new(Arc::clone(&reg)).unwrap();
+    let first_owner = format!(
+        r#"
+{script}
+nigiri.api.register_tool({{
+    name = "{LUA_TOOL}",
+    description = "lua owner",
+    schema = {MINIMAL_SCHEMA},
+    handler = function() return "lua" end,
+}})
+nigiri.api.register_tool({{
+    name = "{OTHER_TOOL}",
+    description = "existing owner",
+    schema = {MINIMAL_SCHEMA},
+    handler = function() return "existing" end,
+}})
+"#,
+        script = script_registration("lua_clash_script", &lua_clash_script, None)
+    );
+    host.load_source("first_script_owner", &first_owner)
+        .unwrap();
+    assert_eq!(exec_tool(&reg, LUA_TOOL, json!({})).unwrap(), "lua");
+    assert_eq!(exec_tool(&reg, OTHER_TOOL, json!({})).unwrap(), "existing");
+    let first_summary = &host.script_plugins()[0];
+    let error = first_summary
+        .error
+        .as_deref()
+        .expect("script must conflict");
+    assert!(error.contains(LUA_TOOL), "got: {error}");
+    assert!(error.contains("Lua tool"), "got: {error}");
+
+    host.load_source(
+        "second_script_owner",
+        &script_registration("other_clash_script", &other_clash_script, None),
+    )
+    .unwrap();
+    let summaries = host.script_plugins();
+    let second = summaries
+        .iter()
+        .find(|summary| summary.name == "other_clash_script")
+        .expect("second script summary");
+    let error = second.error.as_deref().expect("script must conflict");
+    assert!(error.contains(OTHER_TOOL), "got: {error}");
+    assert!(error.contains("first_script_owner"), "got: {error}");
+    assert_eq!(exec_tool(&reg, OTHER_TOOL, json!({})).unwrap(), "existing");
+}
+
+#[cfg(unix)]
+#[test]
+fn reload_removes_script_tools_and_stops_the_process() {
+    const SCRIPT: &str = "reload_script";
+    const TOOL: &str = "reload_script_tool";
+    let dir = tempfile::tempdir().unwrap();
+    let pid_path = dir.path().join("script.pid");
+    let script = write_script(
+        dir.path(),
+        "reload.sh",
+        &script_body(&[(TOOL, "alive")], ScriptRun::Text("ran")),
+    );
+    let reg = fresh_registry();
+    let host = PluginHost::new(Arc::clone(&reg)).unwrap();
+    host.load_source(
+        "reload_script_owner",
+        &script_registration(SCRIPT, &script, Some(&pid_path)),
+    )
+    .unwrap();
+    assert!(reg.has(TOOL));
+    let pid = poll_until("script did not publish its pid", || {
+        std::fs::read_to_string(&pid_path)
+            .ok()?
+            .trim()
+            .parse::<i32>()
+            .ok()
+    });
+    let pid = Pid::from_raw(pid).unwrap();
+    assert!(test_kill_process_group(pid).is_ok());
+
+    host.load_source("reload_script_owner", "").unwrap();
+
+    assert!(!reg.has(TOOL));
+    assert!(host.script_plugins().is_empty());
+    poll_until("script process survived reload", || {
+        test_kill_process_group(pid).is_err().then_some(())
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn package_failure_before_spawn_discards_pending_scripts() {
+    const TOOL: &str = "rollback_script_tool";
+    let dir = tempfile::tempdir().unwrap();
+    let pid_path = dir.path().join("rollback.pid");
+    let script = write_script(
+        dir.path(),
+        "rollback.sh",
+        &script_body(&[(TOOL, "never")], ScriptRun::Text("never")),
+    );
+    let pkg = package_dir(&[
+        (
+            "01_script.lua",
+            &script_registration("rollback_script", &script, Some(&pid_path)),
+        ),
+        ("02_fail.lua", "error(\"boom\")"),
+    ]);
+    let reg = fresh_registry();
+    let host = PluginHost::new(Arc::clone(&reg)).unwrap();
+    let err = host
+        .load_package(
+            "rollback_script_owner",
+            pkg.path(),
+            PluginPermissions::trusted(),
+            Default::default(),
+        )
+        .expect_err("the later chunk must fail the package");
+    assert!(err.to_string().contains("boom"), "got: {err}");
+    assert!(host.script_plugins().is_empty());
+    assert!(!reg.has(TOOL));
+    assert!(
+        !pid_path.exists(),
+        "a script from a failed chunk load must never spawn"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn failed_publish_stops_a_newly_spawned_script() {
+    const CLASH: &str = "publish_clash_tool";
+    const TOOL: &str = "orphan_script_tool";
+    let dir = tempfile::tempdir().unwrap();
+    let pid_path = dir.path().join("orphan.pid");
+    let script = write_script(
+        dir.path(),
+        "orphan.sh",
+        &script_body(&[(TOOL, "never")], ScriptRun::Text("never")),
+    );
+    let reg = fresh_registry();
+    let host = PluginHost::new(Arc::clone(&reg)).unwrap();
+    let owner_a = format!(
+        r#"nigiri.api.register_tool({{
+    name = "{CLASH}",
+    description = "existing owner",
+    schema = {MINIMAL_SCHEMA},
+    handler = function() return "existing" end,
+}})"#
+    );
+    host.load_source("publish_owner_a", &owner_a).unwrap();
+    let owner_b = format!(
+        r#"{script}nigiri.api.register_tool({{
+    name = "{CLASH}",
+    description = "clashing owner",
+    schema = {MINIMAL_SCHEMA},
+    handler = function() return "clash" end,
+}})"#,
+        script = script_registration("orphan_script", &script, Some(&pid_path))
+    );
+    let err = host
+        .load_source("publish_owner_b", &owner_b)
+        .expect_err("the Lua tool must clash with the existing owner");
+    assert!(
+        matches!(err, PluginError::NameConflict { .. }),
+        "got: {err}"
+    );
+    assert!(host.script_plugins().is_empty());
+    assert!(!reg.has(TOOL));
+    assert_eq!(exec_tool(&reg, CLASH, json!({})).unwrap(), "existing");
+    let pid = poll_until("script did not publish its pid", || {
+        std::fs::read_to_string(&pid_path)
+            .ok()?
+            .trim()
+            .parse::<i32>()
+            .ok()
+    });
+    let pid = Pid::from_raw(pid).unwrap();
+    poll_until("spawned script survived a failed publish", || {
+        test_kill_process_group(pid).is_err().then_some(())
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn script_run_covers_success_error_and_unsupported_methods() {
+    let dir = tempfile::tempdir().unwrap();
+    let ok = write_script(
+        dir.path(),
+        "run_ok.sh",
+        &script_body(&[("run_ok_tool", "ok")], ScriptRun::Text("ran ok")),
+    );
+    let err = write_script(
+        dir.path(),
+        "run_err.sh",
+        &script_body(&[("run_err_tool", "err")], ScriptRun::Error("run broke")),
+    );
+    let unsupported = write_script(
+        dir.path(),
+        "run_unsupported.sh",
+        &script_body(&[("run_unsupported_tool", "no")], ScriptRun::Unsupported),
+    );
+    let reg = fresh_registry();
+    let host = PluginHost::new(Arc::clone(&reg)).unwrap();
+    let src = format!(
+        "{}{}{}",
+        script_registration("run_ok_script", &ok, None),
+        script_registration("run_err_script", &err, None),
+        script_registration("run_unsupported_script", &unsupported, None)
+    );
+    host.load_source("run_script_owner", &src).unwrap();
+    let handle = host.event_handle();
+
+    let summaries = handle.script_plugins();
+    let names: Vec<&str> = summaries.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(
+        names,
+        vec!["run_err_script", "run_ok_script", "run_unsupported_script"]
+    );
+    for summary in &summaries {
+        assert_eq!(summary.tool_count, 1);
+        assert_eq!(summary.error, None);
+    }
+
+    let ran = handle.run_script("run_ok_script").unwrap();
+    assert_eq!(ran.text, "ran ok");
+    assert!(!ran.is_error);
+    let error = handle.run_script("run_err_script").unwrap_err();
+    assert!(error.contains("run broke"), "got: {error}");
+    let error = handle.run_script("run_unsupported_script").unwrap_err();
+    assert!(error.contains("run is not supported"), "got: {error}");
+    let missing = handle.run_script("missing_script").unwrap_err();
+    assert!(missing.contains("no script plugin named"), "got: {missing}");
 }

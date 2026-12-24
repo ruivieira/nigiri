@@ -19,6 +19,7 @@ nigiri-interpreter = { workspace = true }
 nigiri-lua-macro = { workspace = true }
 nigiri-markdown = { workspace = true }
 nigiri-pack = { workspace = true }
+nigiri-script = { workspace = true }
 nigiri-providers = { workspace = true }
 mlua = { workspace = true }
 nucleo-matcher = { workspace = true }

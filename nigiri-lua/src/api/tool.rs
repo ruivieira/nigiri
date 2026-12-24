@@ -1766,16 +1766,23 @@ pub(crate) fn parse_audience(
     Ok(flags)
 }
 
-fn parse_timeout(spec: &Table) -> LuaResult<Option<Duration>> {
-    let value: LuaValue = spec.get("timeout").unwrap_or(LuaValue::Nil);
+/// Shared timeout value rule: missing, `false` and `0` disable the timeout,
+/// positive numbers are seconds, and anything else can be given the caller's
+/// own error wording.
+pub(crate) fn parse_timeout_value(value: LuaValue) -> Result<Option<Duration>, ()> {
     match value {
         LuaValue::Nil | LuaValue::Boolean(false) => Ok(None),
         LuaValue::Integer(0) => Ok(None),
         LuaValue::Integer(n) if n > 0 => Ok(Some(Duration::from_secs(n as u64))),
         LuaValue::Number(n) if n > 0.0 && n.is_finite() => Ok(Some(Duration::from_secs(n as u64))),
         LuaValue::Number(0.0) => Ok(None),
-        _ => Err(mlua::Error::runtime(TIMEOUT_PARSE_ERR)),
+        _ => Err(()),
     }
+}
+
+fn parse_timeout(spec: &Table) -> LuaResult<Option<Duration>> {
+    let value: LuaValue = spec.get("timeout").unwrap_or(LuaValue::Nil);
+    parse_timeout_value(value).map_err(|()| mlua::Error::runtime(TIMEOUT_PARSE_ERR))
 }
 
 fn spec_opt<T: mlua::FromLua>(spec: &Table, key: &str, expected: &str) -> LuaResult<Option<T>> {

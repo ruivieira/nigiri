@@ -138,7 +138,7 @@ pub const BUILTIN_COMMANDS: &[BuiltinCommand] = &[
     },
     BuiltinCommand {
         name: "/plugin",
-        description: "List installed Python plugins",
+        description: "List installed plugins",
         max_args: 0,
         bang: false,
         plugin_access: PluginAccess::Open,
