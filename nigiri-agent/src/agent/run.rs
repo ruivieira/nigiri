@@ -5008,9 +5008,7 @@ mod tests {
         registry
             .register(
                 Arc::new(MovingTool),
-                ToolSource {
-                    plugin: MOVING_TOOL.into(),
-                },
+                ToolSource::plugin(MOVING_TOOL.into()),
             )
             .unwrap();
         agent.registry = Arc::new(registry);

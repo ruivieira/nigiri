@@ -3077,9 +3077,7 @@ mod tests {
     ) {
         let lua = Lua::new();
         let registry = ToolRegistry::new();
-        let source = ToolSource {
-            plugin: PLUGIN.into(),
-        };
+        let source = ToolSource::plugin(PLUGIN.into());
         registry
             .register(mock_tool(HINTED_TOOL, ToolAudience::all()), source)
             .unwrap();

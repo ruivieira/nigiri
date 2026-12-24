@@ -129,9 +129,7 @@ impl PythonHost {
         })?;
 
         let plugin: Arc<str> = Arc::from(plugin);
-        let source = ToolSource {
-            plugin: Arc::clone(&plugin),
-        };
+        let source = ToolSource::plugin(Arc::clone(&plugin));
         let tool_count = tools.len();
         let entries: Vec<_> = tools
             .into_iter()

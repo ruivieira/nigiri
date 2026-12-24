@@ -94,11 +94,33 @@ impl ToolAudience {
 #[derive(Clone, Debug)]
 pub struct ToolSource {
     pub plugin: Arc<str>,
+    pub script: Option<Arc<str>>,
 }
 
 impl ToolSource {
+    pub fn plugin(plugin: Arc<str>) -> Self {
+        Self {
+            plugin,
+            script: None,
+        }
+    }
+
+    pub fn script(plugin: Arc<str>, script: Arc<str>) -> Self {
+        Self {
+            plugin,
+            script: Some(script),
+        }
+    }
+
+    pub fn is_replaced_by(&self, plugin: &str) -> bool {
+        self.plugin.as_ref() == plugin && self.script.is_none()
+    }
+
     pub fn as_log_field(&self) -> Cow<'static, str> {
-        Cow::Owned(format!("lua:{}", self.plugin))
+        match &self.script {
+            Some(script) => Cow::Owned(format!("script:{}:{script}", self.plugin)),
+            None => Cow::Owned(format!("lua:{}", self.plugin)),
+        }
     }
 }
 
@@ -425,7 +447,7 @@ impl ToolRegistry {
             conflict = None;
             let mut next: Vec<RegisteredTool> = current
                 .iter()
-                .filter(|t| t.source.plugin.as_ref() != plugin)
+                .filter(|t| !t.source.is_replaced_by(plugin))
                 .cloned()
                 .collect();
             for (tool, source) in &new_entries {
@@ -462,6 +484,19 @@ impl ToolRegistry {
             current
                 .iter()
                 .filter(|t| !names.iter().any(|name| t.name() == name))
+                .cloned()
+                .collect::<Vec<_>>()
+        });
+    }
+
+    pub fn remove_script(&self, plugin: &str, script: &str) {
+        self.tools.rcu(|current| {
+            current
+                .iter()
+                .filter(|t| {
+                    !(t.source.plugin.as_ref() == plugin
+                        && t.source.script.as_deref() == Some(script))
+                })
                 .cloned()
                 .collect::<Vec<_>>()
         });
@@ -679,9 +714,7 @@ mod tests {
     }
 
     fn lua_source(plugin: &str) -> ToolSource {
-        ToolSource {
-            plugin: plugin.into(),
-        }
+        ToolSource::plugin(plugin.into())
     }
 
     #[test]
@@ -867,6 +900,42 @@ mod tests {
             .replace_plugin("myplugin", vec![(mock("shared"), lua_source("myplugin"))])
             .unwrap_err();
         assert!(matches!(err, RegistryError::NameConflict { .. }));
+    }
+
+    #[test]
+    fn replace_plugin_keeps_script_tools_under_the_same_lua_owner() {
+        let reg = ToolRegistry::new();
+        reg.register(
+            mock("script_tool"),
+            ToolSource::script("myplugin".into(), "my_script".into()),
+        )
+        .unwrap();
+        reg.register(mock("python_tool"), lua_source("myplugin"))
+            .unwrap();
+
+        reg.replace_plugin(
+            "myplugin",
+            vec![(mock("replacement"), lua_source("myplugin"))],
+        )
+        .unwrap();
+
+        assert!(reg.has("script_tool"));
+        assert!(reg.has("replacement"));
+        assert!(!reg.has("python_tool"));
+    }
+
+    #[test]
+    fn remove_script_removes_only_that_script() {
+        let reg = ToolRegistry::new();
+        let first = ToolSource::script("owner".into(), "first".into());
+        let second = ToolSource::script("owner".into(), "second".into());
+        reg.register(mock("a"), first).unwrap();
+        reg.register(mock("b"), second).unwrap();
+
+        reg.remove_script("owner", "first");
+
+        assert!(!reg.has("a"));
+        assert!(reg.has("b"));
     }
 
     #[test]

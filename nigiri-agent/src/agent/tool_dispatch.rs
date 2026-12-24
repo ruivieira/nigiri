@@ -1719,9 +1719,7 @@ mod tests {
         registry
             .register(
                 tool,
-                ToolSource {
-                    plugin: TEST_PLUGIN.into(),
-                },
+                ToolSource::plugin(TEST_PLUGIN.into()),
             )
             .unwrap();
     }

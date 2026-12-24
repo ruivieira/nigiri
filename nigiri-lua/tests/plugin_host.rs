@@ -2885,9 +2885,7 @@ fn call_tool_streams_live_buf_and_annotations() {
     let reg = fresh_registry();
     reg.register(
         Arc::new(UsageTool),
-        ToolSource {
-            plugin: Arc::from("usage_fixture"),
-        },
+        ToolSource::plugin(Arc::from("usage_fixture")),
     )
     .unwrap();
     let host = PluginHost::new(Arc::clone(&reg)).unwrap();

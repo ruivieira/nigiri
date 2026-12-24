@@ -4128,6 +4128,7 @@ impl LuaRuntime {
             unload_ui(&self.lua, name);
             revision_guard = owner.revision_guard;
             for script in owner.scripts {
+                self.registry.remove_script(name, &script.name);
                 if let Some(server) = script.server {
                     server.shutdown();
                 }
@@ -4421,9 +4422,10 @@ impl LuaRuntime {
                     for tool in script_tools {
                         tools.push((
                             tool,
-                            ToolSource {
-                                plugin: Arc::clone(plugin),
-                            },
+                            ToolSource::script(
+                                Arc::clone(plugin),
+                                Arc::clone(&candidate.name),
+                            ),
                         ));
                     }
                     entries.push(ScriptEntry {
@@ -4720,9 +4722,7 @@ impl LuaRuntime {
                 });
                 (
                     tool,
-                    ToolSource {
-                        plugin: Arc::clone(&name),
-                    },
+                    ToolSource::plugin(Arc::clone(&name)),
                 )
             })
             .collect();
