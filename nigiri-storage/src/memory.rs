@@ -42,6 +42,13 @@ const UNBOUNDED_SEARCH_LIMIT: usize = i64::MAX as usize;
 const LEGACY_DIR: &str = "memories";
 const PROJECTS_DIR: &str = "projects";
 const LEGACY_FACTS_TABLE: &str = "facts";
+const LEGACY_FACTS_GUARD_MESSAGE: &str =
+    "memory store migrated to event-memory views; upgrade nigiri";
+const LEGACY_FACTS_GUARD_TRIGGERS: [(&str, &str); 3] = [
+    ("facts_guard_insert", "INSERT"),
+    ("facts_guard_update", "UPDATE"),
+    ("facts_guard_delete", "DELETE"),
+];
 const LEGACY_FACT_MIGRATIONS_TABLE: &str = "
 CREATE TABLE IF NOT EXISTS legacy_fact_migrations (
   id          TEXT PRIMARY KEY,
@@ -820,6 +827,7 @@ fn migrate_legacy_facts(db_path: &Path, system: &StoreSystem) -> Result<(), Memo
     };
     let conn = open_connection(db_path)?;
     conn.execute_batch(LEGACY_FACT_MIGRATIONS_TABLE)?;
+    install_legacy_facts_guard(&conn)?;
     for row in rows {
         if legacy_fact_migrated(&conn, &row.id)? {
             continue;
@@ -861,6 +869,16 @@ fn migrate_legacy_facts(db_path: &Path, system: &StoreSystem) -> Result<(), Memo
             }
             Err(error) => return Err(error.into()),
         }
+    }
+    Ok(())
+}
+
+fn install_legacy_facts_guard(conn: &Connection) -> Result<(), MemoryError> {
+    for (name, event) in LEGACY_FACTS_GUARD_TRIGGERS {
+        conn.execute_batch(&format!(
+            "CREATE TRIGGER IF NOT EXISTS {name} BEFORE {event} ON {LEGACY_FACTS_TABLE} \
+             BEGIN SELECT RAISE(ABORT, '{LEGACY_FACTS_GUARD_MESSAGE}'); END;"
+        ))?;
     }
     Ok(())
 }
@@ -1918,6 +1936,18 @@ mod tests {
             )
             .unwrap();
         assert_eq!(old_version, 7);
+
+        for sql in [
+            "INSERT INTO facts (id, scope, project_id, title, content, tags, source, created_at, updated_at, version) VALUES ('old-write', 'user', NULL, 'Title', 'Body', '[]', 'agent', '2024-01-01T00:00:00Z', '2024-01-01T00:00:00Z', 1)",
+            "UPDATE facts SET title = 'changed' WHERE id = 'legacy-user'",
+            "DELETE FROM facts WHERE id = 'legacy-user'",
+        ] {
+            let error = conn.execute(sql, []).unwrap_err().to_string();
+            assert!(
+                error.contains(LEGACY_FACTS_GUARD_MESSAGE),
+                "expected guard error for `{sql}`, got: {error}"
+            );
+        }
 
         reopened.delete("legacy-project").unwrap();
         drop(reopened);
