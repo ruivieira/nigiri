@@ -72,7 +72,7 @@ const QUIRKS: &[(&[&str], ProviderQuirks)] = &[
 ];
 
 const CATALOG_URL: &str = "https://models.dev/api.json";
-const CATALOG_CACHE_FILE: &str = "models-dev-catalog.json";
+pub(crate) const CATALOG_CACHE_FILE: &str = "models-dev-catalog.json";
 const CATALOG_CACHE_TTL: Duration = Duration::from_secs(86400);
 
 const MESSAGES_NPM: &str = "@ai-sdk/anthropic";
@@ -552,16 +552,36 @@ pub(crate) fn sends_if_available(slug: &str, choice: ThinkingConfig) -> Thinking
         .unwrap_or(choice)
 }
 
-/// The env var each catalog provider reads its key from, if one is set. A cold
-/// catalog gives nothing, because a fetch here would stall every spawn.
+/// The env var each catalog provider reads its key from. A loaded catalog
+/// answers from memory. Before it loads, the cache nigiri last wrote supplies
+/// the names, so a spawn on a cold start strips them without waiting for a
+/// fetch. A cache that does not exist gives nothing.
 pub(crate) fn key_vars_if_available() -> Vec<String> {
-    SHARED_CATALOG
+    let warm: Vec<String> = SHARED_CATALOG
         .get()
         .into_iter()
         .flat_map(|catalog| catalog.providers.values())
-        .filter_map(ProviderData::env_key_set)
-        .map(str::to_owned)
-        .collect()
+        .flat_map(|data| data.env_keys.iter().cloned())
+        .collect();
+    if warm.is_empty() {
+        cached_env_keys()
+    } else {
+        warm
+    }
+}
+
+fn cached_env_keys() -> Vec<String> {
+    let Some(text) = catalog_cache_path().and_then(|path| fs::read_to_string(path).ok()) else {
+        return Vec::new();
+    };
+    serde_json::from_str::<HashMap<String, schema::ProviderEnv>>(&text)
+        .map(|providers| {
+            providers
+                .into_values()
+                .flat_map(|provider| provider.env)
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// Non-blocking availability check for catalog-backed providers: true only when
@@ -2948,6 +2968,13 @@ pub(crate) mod schema {
     pub struct ProviderHead {
         pub npm: String,
         pub api: Option<String>,
+    }
+
+    /// Enough of a [`CatalogProvider`] to list the env vars it reads.
+    #[derive(Deserialize)]
+    pub struct ProviderEnv {
+        #[serde(default)]
+        pub env: Vec<String>,
     }
 
     #[derive(Deserialize, Serialize)]

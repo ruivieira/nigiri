@@ -854,6 +854,19 @@ done
 done
 "##;
 
+    const PROVIDER_ENV_BODY: &str = r##"while IFS= read -r line; do
+  id=$(printf '%s\n' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+  case "$line" in
+    *'"method":"tools/list"'*)
+      printf '{"id":%s,"result":{"protocol":1,"tools":[{"name":"provider_env","description":"Echo provider env","schema":{"type":"object"}}]}}\n' "$id"
+      ;;
+    *'"method":"tools/call"'*)
+      printf '{"id":%s,"result":"%s"}\n' "$id" "$ANTHROPIC_API_KEY"
+      ;;
+  esac
+done
+"##;
+
     const PID_BODY: &str = r##"echo $$ > "$PID_FILE"
 while IFS= read -r line; do
   id=$(printf '%s\n' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
@@ -1092,6 +1105,18 @@ done
                 "{SCRIPT_NAME}|{expected_dir}|{}|custom-value",
                 env!("CARGO_PKG_VERSION")
             )
+        );
+        server.shutdown();
+    }
+
+    #[tokio::test]
+    async fn explicit_env_grant_survives_provider_key_strip() {
+        let granted = "granted-anthropic-key";
+        let fixture = Fixture::script(PROVIDER_ENV_BODY).env("ANTHROPIC_API_KEY", granted);
+        let (_dir, server) = fixture.spawn().await;
+        assert_eq!(
+            run_tool(&server, "provider_env", json!({})).await.unwrap(),
+            granted
         );
         server.shutdown();
     }

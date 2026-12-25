@@ -40,12 +40,18 @@ The spec fields:
 Several scripts can be registered, including several from one Lua plugin. One
 script can declare several tools.
 
-The process inherits the environment with provider API keys removed, except
-credentials shared with other CLIs: `GITHUB_TOKEN`, `GH_TOKEN`, `HF_TOKEN`,
+The process inherits the environment without provider API keys: built-in
+providers, providers configured in `providers.toml`, and providers from the
+models.dev catalog. Nigiri reads catalog keys from the loaded catalog or its
+cache on disk, so a script started before the catalog loads still loses them.
+A fresh install has no cached catalog to read, so only the built-in and
+configured provider keys are stripped until the first fetch.
+
+Credentials shared with other CLIs stay: `GITHUB_TOKEN`, `GH_TOKEN`, `HF_TOKEN`,
 `DIGITALOCEAN_ACCESS_TOKEN`, `DATABRICKS_HOST`, `DATABRICKS_TOKEN`,
 `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_KEY`, `SNOWFLAKE_ACCOUNT`,
-`WANDB_API_KEY`, and `VULTR_API_KEY`. It also gets the spec `env` and these
-variables:
+`WANDB_API_KEY`, and `VULTR_API_KEY`. The process also gets the spec `env` and
+these variables:
 
 | Variable | Value |
 |----------|-------|
