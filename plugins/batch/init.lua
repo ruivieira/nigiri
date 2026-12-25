@@ -11,7 +11,7 @@
 --      host: a broken child degrades to plain rendering, never sinks the
 --      batch.
 
-local ToolView = require("maki.tool_view")
+local ToolView = require("nigiri.tool_view")
 
 local MAX_BATCH_SIZE = 25
 local BODY_INDENT = "  "
@@ -75,7 +75,7 @@ local INDICATOR = {
   [STATUS.ERROR] = { "● ", "tool_error" },
 }
 local CANCELLED_INDICATOR = { "● ", "tool_cancelled" }
--- Matches maki-ui's header_prefix: an empty header drops the trailing space.
+-- Matches nigiri-ui's header_prefix: an empty header drops the trailing space.
 local TOOL_PREFIX_FMT = "%s> "
 local TOOL_PREFIX_BARE_FMT = "%s>"
 
@@ -172,7 +172,7 @@ local function wants_background(tool, params)
   if params[BACKGROUND_PARAM] ~= true then
     return false
   end
-  local t = maki.api.get_tool(tool)
+  local t = nigiri.api.get_tool(tool)
   return t ~= nil and table.find(t.background_params or {}, BACKGROUND_PARAM) ~= nil
 end
 
@@ -181,7 +181,7 @@ end
 -- Let the child tool draw its own header. A tool with none, or a broken
 -- one, comes back nil; either way the plain tool name is enough.
 local function header_spans(tool, params)
-  local t = maki.api.get_tool(tool)
+  local t = nigiri.api.get_tool(tool)
   local spans = t and t.header and t.header(params)
   return spans or { { tool, "tool" } }
 end
@@ -209,7 +209,7 @@ end
 local function child_body_buf(c, cctx)
   local output = c.output or ""
   local is_error = c.status == STATUS.ERROR
-  local t = maki.api.get_tool(c.tool)
+  local t = nigiri.api.get_tool(c.tool)
   if t and t.restore then
     local ok, buf = pcall(t.restore, c.params, output, is_error, cctx)
     if ok and buf then
@@ -297,17 +297,17 @@ end
 local function clipped(line, cols)
   local width = 0
   for _, s in ipairs(line) do
-    width = width + maki.ui.display_width(s[1] or "")
+    width = width + nigiri.ui.display_width(s[1] or "")
   end
   if width <= cols then
     return line
   end
-  local out, room = {}, cols - maki.ui.display_width(ELLIPSIS)
+  local out, room = {}, cols - nigiri.ui.display_width(ELLIPSIS)
   for _, s in ipairs(line) do
     local text = s[1] or ""
-    local w = maki.ui.display_width(text)
+    local w = nigiri.ui.display_width(text)
     if w > room then
-      out[#out + 1] = { maki.ui.truncate_text(text, room).head .. ELLIPSIS, s[2] }
+      out[#out + 1] = { nigiri.ui.truncate_text(text, room).head .. ELLIPSIS, s[2] }
       return out
     end
     out[#out + 1] = s
@@ -407,7 +407,7 @@ end
 -- reader's eye. It lies outside every range, so a click on it does nothing.
 local function render_children(children, moved)
   local board = moved or any_running(children)
-  local cols = math.max(maki.ui.terminal_size().cols - ROW_CHROME_COLS, MIN_ROW_COLS)
+  local cols = math.max(nigiri.ui.terminal_size().cols - ROW_CHROME_COLS, MIN_ROW_COLS)
   local rule = { { RULE_CHAR:rep(cols), "dim" } }
   local lines, ranges = {}, {}
   for i, c in ipairs(children) do
@@ -489,7 +489,7 @@ local function children_from_llm(children, output)
   end
   local sections = {}
   local body, prev
-  for _, line in ipairs(maki.split(output, "\n")) do
+  for _, line in ipairs(nigiri.split(output, "\n")) do
     local tool = line:match(SECTION_PAT)
     local nxt = children[#sections + 1]
     -- render_llm puts a blank line before every header except the first;
@@ -537,7 +537,7 @@ Batch.__index = Batch
 
 function Batch.new(children, cctx, moved)
   local self = setmetatable({ children = children, cctx = cctx, moved = moved }, Batch)
-  self.buf = maki.ui.buf()
+  self.buf = nigiri.ui.buf()
   -- A click fans out to child bufs, and every child change event would
   -- recompose the whole batch; mute them and recompose once at the end.
   -- pcall keeps a child handler error from leaking the mute, which would
@@ -659,7 +659,7 @@ function Batch:run_child(c, ctx)
   end
   c.status = STATUS.RUNNING
   self:rerender()
-  local text, err, format = maki.agent.call_tool(ctx, c.tool, c.params, {
+  local text, err, format = nigiri.agent.call_tool(ctx, c.tool, c.params, {
     output_mode = ctx:output_mode(),
     on_live_buf = function(b)
       self:watch(c, b)
@@ -763,7 +763,7 @@ function Batch:background_if_due()
     return
   end
   self.move_tried = true
-  maki.async.run(function()
+  nigiri.async.run(function()
     local moved, err = self.ctx:background()
     -- Everything finished in the meantime, so there is nothing to explain.
     if not moved and err ~= NOTHING_RUNNING then
@@ -904,13 +904,13 @@ function Batch:run(ctx)
   -- rather than a bare "cancelled".
   -- The reason is the model's only clue why the children stopped: a
   -- deadline must not read as an Esc it can never retry its way out of.
-  maki.async.on_cancel(function(reason)
+  nigiri.async.on_cancel(function(reason)
     self.cancelled = true
     self.cut_reason = reason
     self:sweep_cancelled(reason)
     ctx:finish(self:reply())
   end)
-  maki.async.gather(funs)
+  nigiri.async.gather(funs)
   self:sweep_cancelled(self.cut_reason or CANCELLED_ERROR)
 end
 
@@ -955,10 +955,10 @@ end
 
 -- Last resort: no state, output isn't section-formatted.
 local function fallback_restore(children, output, tol)
-  local buf = maki.ui.buf()
+  local buf = nigiri.ui.buf()
   local view = ToolView.new(buf, { max_lines = tol.other, keep = "head" })
   view:set_header(render_children(children))
-  for _, line in ipairs(maki.split(output, "\n")) do
+  for _, line in ipairs(nigiri.split(output, "\n")) do
     view:append(BODY_INDENT .. line)
   end
   view:finish()
@@ -995,7 +995,7 @@ local function restore(input, output, _is_error, rctx)
   return fallback_restore(children, output, tol)
 end
 
-maki.api.register_tool({
+nigiri.api.register_tool({
   name = "batch",
   description = description,
   kind = "execute",

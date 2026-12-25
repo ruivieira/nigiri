@@ -1,6 +1,6 @@
-local ToolView = require("maki.tool_view")
-local output_limits = require("maki.output_limits")
-local partial = require("maki.partial")
+local ToolView = require("nigiri.tool_view")
+local output_limits = require("nigiri.output_limits")
+local partial = require("nigiri.partial")
 local bash_log = require("bash_log")
 
 local RTK_REWRITE_TIMEOUT_MS = 2000
@@ -144,7 +144,7 @@ end
 
 local function relative_path(p)
   local np = normalize_sep(p)
-  local cwd = maki.uv.cwd()
+  local cwd = nigiri.uv.cwd()
   if cwd then
     cwd = normalize_sep(cwd)
     if np:sub(1, #cwd + 1) == cwd .. "/" then
@@ -155,7 +155,7 @@ local function relative_path(p)
       return "."
     end
   end
-  local home = maki.uv.os_homedir()
+  local home = nigiri.uv.os_homedir()
   if home then
     home = normalize_sep(home)
     if np:sub(1, #home + 1) == home .. "/" then
@@ -179,13 +179,13 @@ local function rtk_find_unsupported(cmd)
 end
 
 local function run_rtk(cmd)
-  local id = maki.fn.jobstart(cmd)
+  local id = nigiri.fn.jobstart(cmd)
   if not id then
     return nil
   end
-  local result = maki.fn.jobwait(id, RTK_REWRITE_TIMEOUT_MS)
+  local result = nigiri.fn.jobwait(id, RTK_REWRITE_TIMEOUT_MS)
   if not result then
-    maki.fn.jobstop(id)
+    nigiri.fn.jobstop(id)
   end
   return result
 end
@@ -239,11 +239,11 @@ local function log_path(ctx, session)
     fallback_log_seq = fallback_log_seq + 1
     call_id = ("bash-%d-%d"):format(os.time(), fallback_log_seq)
   end
-  local dir, dir_err = maki.session.data_dir({ session = session })
+  local dir, dir_err = nigiri.session.data_dir({ session = session })
   if not dir then
     return nil, dir_err
   end
-  return maki.fs.joinpath(dir, call_id:gsub("[^%w_%-]", "_") .. LOG_EXT)
+  return nigiri.fs.joinpath(dir, call_id:gsub("[^%w_%-]", "_") .. LOG_EXT)
 end
 
 -- Says where the lines the tail pushed out can still be found.
@@ -285,15 +285,15 @@ end
 
 local function create_bash_view(command, ctx)
   local tol = ctx:tool_output_lines()
-  local buf = maki.ui.buf()
+  local buf = nigiri.ui.buf()
   local view = ToolView.new(buf, {
     max_lines = (tol and tol.bash) or 3,
     keep = "tail",
     max_line_bytes = output_limits.DEFAULT_MAX_LINE_BYTES,
   })
-  view:set_header(maki.split(command, "\n"))
-  maki.async.run(function()
-    local highlighted = maki.ui.highlight(command, "bash")
+  view:set_header(nigiri.split(command, "\n"))
+  nigiri.async.run(function()
+    local highlighted = nigiri.ui.highlight(command, "bash")
     if highlighted then
       view:set_header(highlighted)
     end
@@ -398,14 +398,14 @@ local function is_quoted_heredoc_body(node, source)
   end
   for child in redirect:iter_children() do
     if child:type() == "heredoc_start" then
-      return maki.treesitter.get_node_text(child, source):find("['\"\\]") ~= nil
+      return nigiri.treesitter.get_node_text(child, source):find("['\"\\]") ~= nil
     end
   end
   return false
 end
 
 local function is_text_misread(node, kind, source)
-  local text = maki.treesitter.get_node_text(node, source)
+  local text = nigiri.treesitter.get_node_text(node, source)
   if kind == "ansi_c_string" then
     return text:find("'", 3, true) ~= #text
   end
@@ -463,7 +463,7 @@ local WALK_THROUGH_TYPES = {
 }
 
 local function node_text(node, source)
-  return maki.treesitter.get_node_text(node, source):match("^%s*(.-)%s*$")
+  return nigiri.treesitter.get_node_text(node, source):match("^%s*(.-)%s*$")
 end
 
 local STDIN_REDIRECT_TYPES = {
@@ -588,7 +588,7 @@ local function collect_file_tool_uses(node, source, uses)
 end
 
 local function file_tool_note(command, ctx)
-  local parser = maki.treesitter.get_parser(command, "bash")
+  local parser = nigiri.treesitter.get_parser(command, "bash")
   if not parser then
     return nil
   end
@@ -597,7 +597,7 @@ local function file_tool_note(command, ctx)
     return nil
   end
   local callable = {}
-  for _, tool in ipairs(maki.agent.callable_tools(ctx) or {}) do
+  for _, tool in ipairs(nigiri.agent.callable_tools(ctx) or {}) do
     callable[tool.name] = true
   end
   local items, seen = {}, {}
@@ -660,12 +660,12 @@ Commands run in the session's working directory (see Environment) by default.
 - Output sent to the model is cut beyond 2000 lines or 50KB; the reply then names a log with the full output.
 - Interactive commands (sudo, ssh prompts) fail immediately.]]
 
-maki.api.register_prompt_hint({
+nigiri.api.register_prompt_hint({
   slot = "tool_usage",
   content = "- Read, list, search, and edit files with dedicated tools, even outside cwd. Bash is for git, builds, tests, and file management (mv, cp, rm, mkdir).",
 })
 
-local opts = maki.api.register_options(output_limits.extend({
+local opts = nigiri.api.register_options(output_limits.extend({
   timeout_secs = {
     default = 120,
     min = 5,
@@ -686,7 +686,7 @@ local opts = maki.api.register_options(output_limits.extend({
   },
 }))
 
-maki.api.register_tool({
+nigiri.api.register_tool({
   name = "bash",
   kind = "execute",
   description = description,
@@ -712,7 +712,7 @@ maki.api.register_tool({
       return nil
     end
 
-    local parser = maki.treesitter.get_parser(command, "bash")
+    local parser = nigiri.treesitter.get_parser(command, "bash")
     if not parser then
       return { scopes = { command }, force_prompt = true }
     end
@@ -806,7 +806,7 @@ maki.api.register_tool({
     -- output outgrows the reply or the call moves, and gets every line.
     local collected = output_limits.collector(max_lines, max_bytes)
     local tail, log, log_err
-    local log_gate = maki.async.semaphore(1)
+    local log_gate = nigiri.async.semaphore(1)
     local has_output = false
     local finishing, finished = false, false
 
@@ -889,7 +889,7 @@ maki.api.register_tool({
       if collected and ctx:backgrounded() then
         local entered, enter_err = enter_background()
         if not entered then
-          maki.log.warn("bash: moved without an output log: " .. enter_err)
+          nigiri.log.warn("bash: moved without an output log: " .. enter_err)
           use_tail()
         end
       end
@@ -950,7 +950,7 @@ maki.api.register_tool({
       finished = true
       local output = final_output()
       -- Full mode promises the whole output, so a cut there is an error, the
-      -- way a `maki.fs` read past its limit is one.
+      -- way a `nigiri.fs` read past its limit is one.
       local over_full_limit = collected ~= nil and not max_bytes and collected:truncated()
 
       local is_error = exit_code ~= 0 or over_full_limit
@@ -992,7 +992,7 @@ maki.api.register_tool({
 
     view:append({ { "Waiting for output...", "dim" } })
 
-    local job, err = maki.fn.jobstart(command, {
+    local job, err = nigiri.fn.jobstart(command, {
       cwd = workdir,
       env = { GIT_TERMINAL_PROMPT = "0" },
       max_line_bytes = max_bytes and math.max(max_bytes, LOG_LINE_BYTES),
@@ -1020,7 +1020,7 @@ maki.api.register_tool({
 
     -- Esc or deadline: hand back the lines streamed so far, so the model
     -- keeps what the user just watched instead of a bare error.
-    maki.async.on_cancel(function(reason)
+    nigiri.async.on_cancel(function(reason)
       if finished then
         return
       end

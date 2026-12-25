@@ -59,7 +59,7 @@ local warned = {}
 local function warn_once(msg)
   if not warned[msg] then
     warned[msg] = true
-    maki.log.warn(INVALID .. msg)
+    nigiri.log.warn(INVALID .. msg)
   end
 end
 
@@ -67,7 +67,7 @@ end
 -- user is typing as its `query`. Each `complete` runs as the plugin that wrote
 -- it, with that plugin's own permissions.
 function Sources.declare()
-  collect = maki.api.declare_slot(Sources.SLOT, function(list)
+  collect = nigiri.api.declare_slot(Sources.SLOT, function(list)
     return list
   end, { capability = { "session_read" } })
 end
@@ -228,10 +228,10 @@ end
 -- raises or answers `nil, err` is logged and gives no rows. It is one opinion
 -- among several and never a reason for the popup to stop.
 function Sources.ask(source, query, ctx, on_rows)
-  maki.async.run(function()
+  nigiri.async.run(function()
     local ok, items, err = pcall(source.complete, query, ctx)
     if not ok or err ~= nil then
-      maki.log.warn(FAILED .. source.name .. ": " .. tostring(ok and err or items))
+      nigiri.log.warn(FAILED .. source.name .. ": " .. tostring(ok and err or items))
       items = nil
     end
     on_rows(rows_of(items))

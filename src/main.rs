@@ -19,10 +19,10 @@ use clap::Parser;
 
 use cli::Cli;
 
-/// Every tool maki starts would inherit this secret, and could use it to leave
+/// Every tool nigiri starts would inherit this secret, and could use it to leave
 /// the terminal a command to run after a restart (OSC 7577).
 const RESUME_TOKEN_VAR: &str = "OSC7577_TOKEN";
-/// How long a final telemetry export may take before maki stops waiting.
+/// How long a final telemetry export may take before nigiri stops waiting.
 const TELEMETRY_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
 /// A command that returned an error, or a `--print` run that ended in one.
 const FAILURE_EXIT_CODE: i32 = 1;
@@ -66,7 +66,7 @@ async fn run() {
 /// Detached export tasks die with the process, and exiting skips every
 /// destructor, so they are drained first.
 fn exit(code: i32) -> ! {
-    maki_otel::shutdown(TELEMETRY_SHUTDOWN_TIMEOUT);
+    nigiri_otel::shutdown(TELEMETRY_SHUTDOWN_TIMEOUT);
     std::process::exit(code)
 }
 

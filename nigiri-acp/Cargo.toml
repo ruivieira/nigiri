@@ -1,0 +1,29 @@
+[package]
+name = "nigiri-acp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+nigiri-agent = { workspace = true }
+nigiri-config = { workspace = true }
+nigiri-otel = { workspace = true }
+nigiri-providers = { workspace = true }
+nigiri-storage = { workspace = true }
+agent-client-protocol-schema = { workspace = true }
+jiff = { workspace = true }
+tokio = { workspace = true }
+futures = { workspace = true }
+tokio-util = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+color-eyre = { workspace = true }
+
+[dev-dependencies]
+insta = { workspace = true }
+test-case = { workspace = true }
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

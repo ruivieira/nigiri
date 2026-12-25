@@ -40,7 +40,7 @@
     {
       customType: 'regex',
       description: "Copilot's API version has no listing, so follow the one opencode pins",
-      managerFilePatterns: ['/^maki-providers/src/providers/copilot/mod\\.rs$/'],
+      managerFilePatterns: ['/^nigiri-providers/src/providers/copilot/mod\\.rs$/'],
       matchStrings: ['const API_VERSION_HEADER: &str = "(?<currentValue>\\d{4}-\\d{2}-\\d{2})";'],
       depNameTemplate: 'copilot-api-version',
       datasourceTemplate: 'custom.copilot-api-version',
@@ -49,7 +49,7 @@
     {
       customType: 'regex',
       description: 'The CLI that builds the Wasm grammars, pinned to the tree-sitter crate version',
-      managerFilePatterns: ['/^plugins/languages/build\\.sh$/', '/^maki-lua/tests/fixtures/grammar/build\\.sh$/'],
+      managerFilePatterns: ['/^plugins/languages/build\\.sh$/', '/^nigiri-lua/tests/fixtures/grammar/build\\.sh$/'],
       matchStrings: ['tree-sitter-cli@(?<currentValue>\\d+\\.\\d+\\.\\d+)'],
       depNameTemplate: 'tree-sitter-cli',
       datasourceTemplate: 'npm',

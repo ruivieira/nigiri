@@ -5,7 +5,7 @@ local PARSE_ERROR_NOTE = "[no entries: file has syntax errors - use the read too
 local NO_ENTRIES_NOTE = "[no entries: nothing to index in this file - use the read tool instead]"
 local LANGUAGES_SLOT = "index.languages"
 local UNSUPPORTED_FMT =
-  "Unsupported file type: %s. Use the read tool instead. More types: https://maki.sh/docs/language-packs/"
+  "Unsupported file type: %s. Use the read tool instead. More types: https://nigiri.sh/docs/language-packs/"
 local NO_EXTENSION = "(no extension)"
 local SPEC_VERSION = 1
 local BAD_VERSION_FMT = LANGUAGES_SLOT .. ": unsupported spec version %s (supported: %d)"
@@ -92,7 +92,7 @@ local function parser_name(lang)
 end
 
 local function get_text(node, source)
-  return maki.treesitter.get_node_text(node, source)
+  return nigiri.treesitter.get_node_text(node, source)
 end
 
 local function line_start(node)
@@ -480,7 +480,7 @@ end
 local function emit_body_with_range(body, range, out, meta)
   if body:find("\n", 1, true) then
     local leading = body:match("^(%s*)") or ""
-    local lines = maki.split(body, "\n")
+    local lines = nigiri.split(body, "\n")
     for i, line in ipairs(lines) do
       if i == 1 then
         out[#out + 1] = line .. " " .. range
@@ -915,7 +915,7 @@ local QUERIES = {}
 local function compiled_query(spec)
   local by_text = QUERIES[spec.parser] or {}
   QUERIES[spec.parser] = by_text
-  local query = by_text[spec.query] or maki.treesitter.query.parse(spec.parser, spec.query)
+  local query = by_text[spec.query] or nigiri.treesitter.query.parse(spec.parser, spec.query)
   by_text[spec.query] = query
   return query
 end
@@ -1179,7 +1179,7 @@ local function spec_for(name)
 end
 
 local function file_of(path)
-  local name = maki.fs.basename(path) or ""
+  local name = nigiri.fs.basename(path) or ""
   return { path = path, name = name, ext = name:match("%.([^%.]+)$") }
 end
 
@@ -1232,7 +1232,7 @@ end
 local function parsed_root(name, source, trees)
   local parsed = trees[name]
   if not parsed then
-    local parser, err = maki.treesitter.get_parser(source, name)
+    local parser, err = nigiri.treesitter.get_parser(source, name)
     local roots
     if parser then
       roots, err = parser:parse()

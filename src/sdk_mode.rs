@@ -1,11 +1,11 @@
-//! SDK streaming mode: `maki --print --input-format stream-json`.
+//! SDK streaming mode: `nigiri --print --input-format stream-json`.
 //!
 //! Wire protocol matches Claude Code's SDK interface so tools like Conductor, Windsurf, and custom
 //! orchestrators work without adaptation.
 //!
 //! Per-message wire ids (`uuid`, assistant `message.id`) use `uuid::Uuid::now_v7()` to emit the
-//! hyphenated-hex UUIDv7 shape that Claude Code SDK consumers expect, rather than maki's base58
-//! `MakiId` canonical form.
+//! hyphenated-hex UUIDv7 shape that Claude Code SDK consumers expect, rather than nigiri's base58
+//! `NigiriId` canonical form.
 
 use std::collections::HashMap;
 use std::mem;
@@ -15,26 +15,26 @@ use std::time::Instant;
 
 use color_eyre::Result;
 use color_eyre::eyre::{Context, eyre};
-use maki_agent::headless::{self, BackgroundMode, InteractiveHandle, InteractiveParams};
-use maki_agent::mcp;
-use maki_agent::permissions::{PermissionAnswer, PluginRuleStore, TaggedAnswer};
-use maki_agent::prompt::ResolvedPrompts;
-use maki_agent::session::Resumed;
-use maki_agent::tools::{QUESTION_TOOL_NAME, ToolRegistry};
-use maki_agent::{
+use nigiri_agent::headless::{self, BackgroundMode, InteractiveHandle, InteractiveParams};
+use nigiri_agent::mcp;
+use nigiri_agent::permissions::{PermissionAnswer, PluginRuleStore, TaggedAnswer};
+use nigiri_agent::prompt::ResolvedPrompts;
+use nigiri_agent::session::Resumed;
+use nigiri_agent::tools::{QUESTION_TOOL_NAME, ToolRegistry};
+use nigiri_agent::{
     AgentConfig, AgentEvent, AgentInput, AgentMode, DoneReason, Envelope, InputId, InputSource,
     PermissionsConfig, RunOrigin, RunTotals, RunTracker, SessionEndReason, SessionEvents,
     SteerKind,
 };
-use maki_config::{ModelPolicy, ProjectConfig, SessionDefaults};
-use maki_lua::EventHandle;
-use maki_lua::session_snapshot::{HeadlessMeta, HeadlessSnapshot, MODE_BUILD, MODE_PLAN};
-use maki_providers::model::Model;
-use maki_providers::{ImageSource, StopReason, Timeouts, TokenUsage};
-use maki_storage::StateDir;
-use maki_storage::id::SessionRef;
-use maki_storage::sessions::SessionClaim;
-use maki_storage::stdin;
+use nigiri_config::{ModelPolicy, ProjectConfig, SessionDefaults};
+use nigiri_lua::EventHandle;
+use nigiri_lua::session_snapshot::{HeadlessMeta, HeadlessSnapshot, MODE_BUILD, MODE_PLAN};
+use nigiri_providers::model::Model;
+use nigiri_providers::{ImageSource, StopReason, Timeouts, TokenUsage};
+use nigiri_storage::StateDir;
+use nigiri_storage::id::SessionRef;
+use nigiri_storage::sessions::SessionClaim;
+use nigiri_storage::stdin;
 use serde::Serialize;
 use serde_json::Value;
 use tokio::io::{AsyncWriteExt, stdout};
@@ -406,7 +406,7 @@ impl StreamSynth {
     }
 }
 
-fn maki_to_claude_tool_name(name: &str) -> &str {
+fn nigiri_to_claude_tool_name(name: &str) -> &str {
     TOOL_NAME_MAP
         .iter()
         .find(|(m, _)| *m == name)
@@ -422,7 +422,7 @@ fn init_payload(
 ) -> SystemPayload {
     let tools: Vec<&str> = tool_names
         .iter()
-        .map(|name| maki_to_claude_tool_name(name))
+        .map(|name| nigiri_to_claude_tool_name(name))
         .collect();
     SystemPayload {
         subtype: "init",
@@ -496,7 +496,7 @@ pub struct SdkParams {
     pub model_policy: Arc<ModelPolicy>,
     pub plugin_rules: Arc<PluginRuleStore>,
     /// Plugins loaded here still want turn events, and this is what fires
-    /// them the way `maki-ui` does.
+    /// them the way `nigiri-ui` does.
     pub lua_handle: EventHandle,
     pub project_config: ProjectConfig,
 }
@@ -689,7 +689,7 @@ pub async fn run(params: SdkParams) -> Result<Interrupt> {
         synth: StreamSynth::new(),
         subagent_synths: HashMap::new(),
         tool_inputs: HashMap::new(),
-        tasks: SubagentTasks::new(maki_to_claude_tool_name),
+        tasks: SubagentTasks::new(nigiri_to_claude_tool_name),
         result_text: String::new(),
         reported: RunTotals::default(),
         carried: RunTotals::default(),
@@ -820,7 +820,7 @@ pub async fn run(params: SdkParams) -> Result<Interrupt> {
     let track = headless::await_shutdown(task).await;
     // Reaps session-owned plugin jobs before the writer task ends: an
     // orphan inheriting stdout would keep an orchestrator's read blocked
-    // after maki exits.
+    // after nigiri exits.
     lua_handle
         .end_sessions([session_id.id()], SessionEndReason::Completed)
         .await;
@@ -1106,10 +1106,10 @@ impl EventPump {
 
     fn handle(&mut self, envelope: Envelope) -> Result<()> {
         // Folded in first, so a plugin handling `TurnEnd` finds the finished
-        // totals when it calls `maki.session.read()`.
+        // totals when it calls `nigiri.session.read()`.
         self.snapshot.observe(&envelope);
         let origin = self.runs.observe(&envelope);
-        maki_lua::agent_autocmd::dispatch(&self.lua_handle, &self.session_id, &envelope, origin);
+        nigiri_lua::agent_autocmd::dispatch(&self.lua_handle, &self.session_id, &envelope, origin);
         if let Some(input) = envelope.answered_input(origin) {
             self.answered.send_replace(input);
         }
@@ -1190,7 +1190,7 @@ impl EventPump {
                     let events = self.synth_for(&parent_tool_use_id).tool_use(
                         &model,
                         &ts.id,
-                        maki_to_claude_tool_name(&name),
+                        nigiri_to_claude_tool_name(&name),
                         &input_json,
                     );
                     self.emit_stream(&parent_tool_use_id, events)?;
@@ -1341,7 +1341,7 @@ impl EventPump {
                         request_id: req_id,
                         request: ControlRequestInner {
                             subtype: "can_use_tool",
-                            tool_name: maki_to_claude_tool_name(&tool_name).into(),
+                            tool_name: nigiri_to_claude_tool_name(&tool_name).into(),
                             input,
                             tool_use_id: id.clone(),
                         },
@@ -1394,7 +1394,7 @@ fn map_tool_names_in_content(content: &Value) -> Value {
                         && let Some(name) = block.get("name").and_then(Value::as_str)
                     {
                         let mut b = block.clone();
-                        b["name"] = Value::String(maki_to_claude_tool_name(name).to_string());
+                        b["name"] = Value::String(nigiri_to_claude_tool_name(name).to_string());
                         return b;
                     }
                     block.clone()
@@ -1411,15 +1411,15 @@ mod tests {
     use std::iter;
     use std::time::Duration;
 
-    use maki_agent::{SubagentInfo, TurnCompleteEvent};
-    use maki_config::ToolKey;
-    use maki_providers::Message;
+    use nigiri_agent::{SubagentInfo, TurnCompleteEvent};
+    use nigiri_config::ToolKey;
+    use nigiri_providers::Message;
     use test_case::test_case;
     use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
     use super::*;
 
-    fn claude_to_maki_tool_name(name: &str) -> &str {
+    fn claude_to_nigiri_tool_name(name: &str) -> &str {
         TOOL_NAME_MAP
             .iter()
             .find(|(_, c)| *c == name)
@@ -1442,15 +1442,15 @@ mod tests {
     #[test_case("index", "Index")]
     #[test_case("memory", "Memory")]
     #[test_case("question", "Question")]
-    fn maki_to_claude_roundtrip(maki: &str, claude: &str) {
-        assert_eq!(maki_to_claude_tool_name(maki), claude);
-        assert_eq!(claude_to_maki_tool_name(claude), maki);
+    fn nigiri_to_claude_roundtrip(nigiri: &str, claude: &str) {
+        assert_eq!(nigiri_to_claude_tool_name(nigiri), claude);
+        assert_eq!(claude_to_nigiri_tool_name(claude), nigiri);
     }
 
     #[test]
     fn unknown_tool_name_passthrough() {
-        assert_eq!(maki_to_claude_tool_name("unknown_tool"), "unknown_tool");
-        assert_eq!(claude_to_maki_tool_name("UnknownTool"), "UnknownTool");
+        assert_eq!(nigiri_to_claude_tool_name("unknown_tool"), "unknown_tool");
+        assert_eq!(claude_to_nigiri_tool_name("UnknownTool"), "UnknownTool");
     }
 
     const MODEL: &str = "test-model";
@@ -1752,7 +1752,7 @@ mod tests {
         let result = resolve_set_model(
             Some(&Value::Null),
             &startup,
-            &maki_config::ModelPolicy::default(),
+            &nigiri_config::ModelPolicy::default(),
         )
         .await
         .unwrap();
@@ -1762,7 +1762,7 @@ mod tests {
     #[tokio::test]
     async fn resolve_set_model_rejects_disallowed_exact_spec() {
         let startup = Model::from_spec("anthropic/claude-sonnet-4-20250514").unwrap();
-        let raw: maki_config::RawConfig = serde_json::from_value(serde_json::json!({
+        let raw: nigiri_config::RawConfig = serde_json::from_value(serde_json::json!({
             "provider": {"allowed_models": [startup.spec()]}
         }))
         .unwrap();
@@ -1852,7 +1852,7 @@ mod tests {
         answer_tx: UnboundedSender<String>,
     ) -> (EventPump, UnboundedReceiver<String>) {
         let (out_tx, out_rx) = unbounded_channel();
-        let session_id = SessionRef::from(maki_storage::id::MakiId::generate());
+        let session_id = SessionRef::from(nigiri_storage::id::NigiriId::generate());
         let pump = EventPump {
             writer: SdkWriter {
                 session_id: session_id.clone(),
@@ -1868,7 +1868,7 @@ mod tests {
             synth: StreamSynth::new(),
             subagent_synths: HashMap::new(),
             tool_inputs: HashMap::new(),
-            tasks: SubagentTasks::new(maki_to_claude_tool_name),
+            tasks: SubagentTasks::new(nigiri_to_claude_tool_name),
             result_text: String::new(),
             reported: RunTotals::default(),
             carried: RunTotals::default(),
@@ -1900,7 +1900,7 @@ mod tests {
     /// still report everything queued ahead of it.
     #[tokio::test]
     async fn pump_ends_at_stream_close_with_a_retained_sender() {
-        let (guard, events) = maki_agent::event_stream();
+        let (guard, events) = nigiri_agent::event_stream();
         let retained = guard.sender(0);
         let (pump, mut out_rx) = test_pump(PermissionMode::Default, unbounded_channel().0);
         let pump = pump.spawn(events);

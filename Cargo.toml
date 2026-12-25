@@ -1,12 +1,12 @@
 [package]
-name = "maki"
+name = "nigiri"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
 description = "AI coding agent. Native Rust TUI. Immediate startup, 60 FPS, low memory."
 license.workspace = true
 repository.workspace = true
-homepage = "https://maki.sh"
+homepage = "https://nigiri.sh"
 readme = "README.md"
 keywords = ["ai", "agent", "cli", "tui", "coding"]
 categories = ["command-line-utilities", "development-tools"]
@@ -16,14 +16,15 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
-maki-ui = { workspace = true }
-maki-agent = { workspace = true }
-maki-acp = { workspace = true }
-maki-config = { workspace = true }
-maki-providers = { workspace = true }
-maki-storage = { workspace = true }
-maki-lua = { workspace = true }
-maki-otel = { workspace = true }
+nigiri-ui = { workspace = true }
+nigiri-agent = { workspace = true }
+nigiri-acp = { workspace = true }
+nigiri-config = { workspace = true }
+nigiri-providers = { workspace = true }
+nigiri-storage = { workspace = true }
+nigiri-lua = { workspace = true }
+nigiri-otel = { workspace = true }
+nigiri-python = { workspace = true }
 clap = { workspace = true }
 color-eyre = { workspace = true }
 serde = { workspace = true }
@@ -52,30 +53,32 @@ tui-test-rs = { workspace = true }
 
 [workspace]
 members = [
-  "maki-acp",
-  "maki-agent",
-  "maki-config",
-  "maki-config-macro",
-  "maki-docgen",
-  "maki-highlight",
-  "maki-interpreter",
-  "maki-lua",
-  "maki-lua-macro",
-  "maki-markdown",
-  "maki-otel",
-  "maki-pack",
-  "maki-providers",
-  "maki-storage",
-  "maki-ui",
+  "nigiri-acp",
+  "nigiri-agent",
+  "nigiri-config",
+  "nigiri-config-macro",
+  "nigiri-docgen",
+  "nigiri-highlight",
+  "nigiri-interpreter",
+  "nigiri-lua",
+  "nigiri-lua-macro",
+  "nigiri-markdown",
+  "nigiri-otel",
+  "nigiri-pack",
+  "nigiri-providers",
+  "nigiri-python",
+  "nigiri-script",
+  "nigiri-storage",
+  "nigiri-ui",
 ]
 resolver = "3"
 
 [workspace.package]
-version = "0.8.2"
+version = "0.0.1"
 edition = "2024"
 authors = ["Tony Solomonik <tony.solomonik@gmail.com>"]
 license = "MIT"
-repository = "https://github.com/tontinton/maki"
+repository = "https://github.com/ruivieira/nigiri"
 rust-version = "1.99"
 
 [workspace.lints.rust]
@@ -113,20 +116,23 @@ unnecessary_self_imports = "warn"
 wildcard_imports = "warn"
 
 [workspace.dependencies]
-maki-agent = { path = "maki-agent" }
-maki-acp = { path = "maki-acp" }
-maki-config = { path = "maki-config" }
-maki-interpreter = { path = "maki-interpreter" }
-maki-providers = { path = "maki-providers" }
-maki-storage = { path = "maki-storage" }
-maki-ui = { path = "maki-ui" }
-maki-lua = { path = "maki-lua" }
-maki-config-macro = { path = "maki-config-macro" }
-maki-lua-macro = { path = "maki-lua-macro" }
-maki-highlight = { path = "maki-highlight" }
-maki-markdown = { path = "maki-markdown" }
-maki-otel = { path = "maki-otel" }
-maki-pack = { path = "maki-pack" }
+nigiri-agent = { path = "nigiri-agent" }
+nigiri-acp = { path = "nigiri-acp" }
+nigiri-config = { path = "nigiri-config" }
+nigiri-interpreter = { path = "nigiri-interpreter" }
+nigiri-providers = { path = "nigiri-providers" }
+nigiri-script = { path = "nigiri-script" }
+nigiri-storage = { path = "nigiri-storage" }
+nigiri-ui = { path = "nigiri-ui" }
+nigiri-lua = { path = "nigiri-lua" }
+nigiri-config-macro = { path = "nigiri-config-macro" }
+nigiri-lua-macro = { path = "nigiri-lua-macro" }
+nigiri-highlight = { path = "nigiri-highlight" }
+nigiri-markdown = { path = "nigiri-markdown" }
+nigiri-otel = { path = "nigiri-otel" }
+nigiri-pack = { path = "nigiri-pack" }
+nigiri-python = { path = "nigiri-python" }
+pyo3 = { version = "0.30", features = ["auto-initialize"] }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 bs58 = "0.5"
@@ -137,6 +143,7 @@ crossterm = { version = "0.29", features = ["osc52", "event-stream"] }
 color-eyre = { version = "0.6", default-features = false, features = ["track-caller"] }
 termini = "1"
 thiserror = "2"
+event-memory = "0.1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["std", "fmt", "env-filter", "json"] }
 clap = { version = "4", features = ["derive"] }
@@ -238,6 +245,7 @@ serde-value = "0.7"
 serde_path_to_error = "0.1"
 indexmap = { version = "2", features = ["serde"] }
 shell-words = "1"
+rusqlite = { version = "0.41", features = ["bundled"] }
 agent-client-protocol-schema = "1"
 inventory = "0.3"
 

@@ -1,11 +1,11 @@
 -- Policy for the Python interpreter: which tools it may call, what the model
 -- sees (via the `describe(dctx)` callback), and the preamble. The sandbox and
--- dispatch live in Rust, which exposes primitives only (`maki.api.get_tools`,
--- `maki.agent.call_tool`); orchestration policy is here.
+-- dispatch live in Rust, which exposes primitives only (`nigiri.api.get_tools`,
+-- `nigiri.agent.call_tool`); orchestration policy is here.
 
-local ToolView = require("maki.tool_view")
-local output_limits = require("maki.output_limits")
-local partial = require("maki.partial")
+local ToolView = require("nigiri.tool_view")
+local output_limits = require("nigiri.output_limits")
+local partial = require("nigiri.partial")
 
 local MAX_SCRIPT_LINES = 2000
 local OPEN_READ_CHECK_LINES = 1
@@ -126,7 +126,7 @@ local CALLABLE_TOOLS_ERR = "cannot list callable tools: "
 local PY_IDENTIFIER = "^[%a_][%w_]*$"
 local PY_TYPES = { string = "str", integer = "int", boolean = "bool", array = "list" }
 
-local opts = maki.api.register_options(output_limits.extend({
+local opts = nigiri.api.register_options(output_limits.extend({
   timeout_secs = {
     default = 30,
     min = 5,
@@ -143,9 +143,9 @@ end
 -- script renders the same no matter which lifecycle callbacks ran. The
 -- header is always rebuilt from scratch; nothing mutates existing lines.
 local function build_body(ctx, code)
-  local lines = maki.split(code:gsub("\n+$", ""), "\n")
+  local lines = nigiri.split(code:gsub("\n+$", ""), "\n")
   local hl
-  local buf = maki.ui.buf()
+  local buf = nigiri.ui.buf()
   local view = new_view(ctx, buf)
 
   local function header()
@@ -175,7 +175,7 @@ local function build_body(ctx, code)
   end)
 
   local function highlight()
-    local highlighted = maki.ui.highlight(table.concat(lines, "\n"), "py")
+    local highlighted = nigiri.ui.highlight(table.concat(lines, "\n"), "py")
     if highlighted then
       hl = highlighted
       view:set_header(header())
@@ -301,7 +301,7 @@ local function describe(dctx)
   local has_workflow_only, gated = false, {}
   -- Ask as if workflow were on, then hold back what it would unlock: those
   -- names are listed as not callable, so the model stops trying them.
-  for _, t in ipairs(interpreter_tools(maki.api.get_tools(), dctx.audience, true)) do
+  for _, t in ipairs(interpreter_tools(nigiri.api.get_tools(), dctx.audience, true)) do
     if matches_filter(t.name, dctx) then
       if t.workflow_only and not dctx.workflow then
         gated[#gated + 1] = t.name
@@ -333,7 +333,7 @@ local function start(input, ctx)
 end
 
 local function hooked(slot_names)
-  local slots = maki.api.get_slots()
+  local slots = nigiri.api.get_slots()
   for _, name in ipairs(slot_names) do
     if slots[name] and #slots[name].fillers > 0 then
       return true
@@ -366,7 +366,7 @@ local function file_access(tools, schemas, ctx)
       if err then
         return nil, err
       end
-      return maki.fs.read(maki.fs.abspath(path))
+      return nigiri.fs.read(nigiri.fs.abspath(path))
     end
   end
   if tools.write then
@@ -382,7 +382,7 @@ local function file_access(tools, schemas, ctx)
       if err then
         return nil, err .. MKDIR_BASH_HINT
       end
-      return maki.fs.mkdir(path, { parents = parents })
+      return nigiri.fs.mkdir(path, { parents = parents })
     end
   end
   if tools.list then
@@ -402,7 +402,7 @@ local function handler(input, ctx)
 
   local buf, view, highlight = build_body(ctx, input.code)
   ctx:live_buf(buf)
-  maki.async.run(highlight)
+  nigiri.async.run(highlight)
 
   view:append({ { "Waiting for output...", "dim" } })
 
@@ -429,14 +429,14 @@ local function handler(input, ctx)
 
   -- Only for a handler still parked when the host gives up on it: normally
   -- the interpreter sees the cancel and we return the partial reply below.
-  maki.async.on_cancel(function(reason)
+  nigiri.async.on_cancel(function(reason)
     ctx:finish(cut(reason))
   end)
 
   -- Registry, MCP and host tools in one list, already filtered by
   -- `disabled_tools`, each entry carrying the audience of the tool a call to
   -- that name would really reach.
-  local callable, callable_err = maki.agent.callable_tools(ctx)
+  local callable, callable_err = nigiri.agent.callable_tools(ctx)
   if callable_err then
     return { llm_output = CALLABLE_TOOLS_ERR .. callable_err, is_error = true }
   end
@@ -448,18 +448,18 @@ local function handler(input, ctx)
       schemas[bind] = t.schema or {}
       tools[bind] = function(tool_input)
         if t.workflow_only then
-          return maki.agent.call_tool(ctx, name, tool_input)
+          return nigiri.agent.call_tool(ctx, name, tool_input)
         end
         -- The script clock stops while a tool call is awaited, so an explicit
         -- longer timeout on the call has to win over the script budget.
         local explicit = type(tool_input) == "table" and tonumber(tool_input.timeout) or nil
         local deadline = math.max(timeout, explicit or 0)
-        return maki.agent.call_tool(ctx, name, tool_input, { timeout = deadline })
+        return nigiri.agent.call_tool(ctx, name, tool_input, { timeout = deadline })
       end
     end
   end
 
-  local result, err = maki.interpreter.run(input.code, {
+  local result, err = nigiri.interpreter.run(input.code, {
     timeout = timeout,
     max_memory_mb = opts.max_memory_mb,
     preamble = PREAMBLE,
@@ -533,7 +533,7 @@ local function restore(input, output, is_error, ctx)
   return buf
 end
 
-maki.api.register_tool({
+nigiri.api.register_tool({
   name = "code_execution",
   description = description,
   describe = describe,

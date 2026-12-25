@@ -1,6 +1,6 @@
 -- Synthetic, as a declaration plus the one hook the openai codec cannot spell.
 
-local parse = require("maki.provider_parse")
+local parse = require("nigiri.provider_parse")
 
 local MODELS_PATH = "/models"
 local REASONING_FEATURE = "reasoning"
@@ -47,7 +47,7 @@ local function model_row(m)
   }
 end
 
-maki.provider.register({
+nigiri.provider.register({
   slug = "synthetic",
   display_name = "Synthetic",
   codec = "openai",
