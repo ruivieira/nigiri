@@ -6491,6 +6491,29 @@ fn bash_permission_scopes_split_per_command(command: &str, expected: &[&str]) {
     assert_eq!(scopes.scopes, expected, "command: {command}");
 }
 
+/// A deny rule like `rm *` has to find its command in a line that is prompted
+/// for as a whole.
+#[test]
+fn bash_permission_scopes_whole_line_keeps_deny_scopes() {
+    let (reg, _host) = builtins_host();
+
+    let command = "cd x && rm -rf y && echo \"${A:-'z'}\"";
+    let input = serde_json::json!({ "command": command });
+    let entry = reg.get("bash").expect("bash registered");
+    let inv = entry.tool.parse(&input).expect("parse failed");
+    let scopes = runtime()
+        .block_on(inv.permission_scopes())
+        .expect("permission_scopes returned None");
+
+    assert!(scopes.force_prompt);
+    assert_eq!(scopes.scopes, [command]);
+    assert!(
+        scopes.deny_scopes.iter().any(|s| s == "rm -rf y"),
+        "deny scopes: {:?}",
+        scopes.deny_scopes
+    );
+}
+
 /// A command the tree hides must still force a prompt, or an allow rule like
 /// `cat *` runs it. Bash runs `touch m` in every one of these, while the tree
 /// has it as plain text, or inside a string, comment or heredoc that bash ends
@@ -7696,15 +7719,30 @@ fn job_callbacks_fire_while_command_handler_parked() {
     assert!(matches!(action, nigiri_lua::UiAction::Flash(msg) if msg == "job:hi"));
 }
 
-/// The read tool requires limit. offset defaults to the first line.
+/// The read tool requires offset and limit, so that the model states where
+/// to start: with offset optional, it read from line 1 again and again.
 mod read_tool_params {
     use super::*;
 
     const MISSING_LIMIT_ERR: &str = "invalid parameter 'limit': required";
+    const OFFSET_HINT: &str = "Use offset=1 for the top of the file";
     const MAX_OUTPUT_LINES: i32 = 2000;
 
+    #[test_case::test_case(serde_json::json!({ "path": "/tmp/foo.txt", "limit": 2 }) ; "left_out")]
+    #[test_case::test_case(serde_json::json!({ "path": "/tmp/foo.txt", "offset": null, "limit": 2 }) ; "null")]
+    fn missing_offset_says_how_to_read_from_the_top(input: Value) {
+        let (reg, _host) = builtins_host();
+        let entry = reg.get("read").expect("read registered");
+        let err = entry
+            .tool
+            .parse(&input)
+            .err()
+            .expect("missing offset should fail");
+        assert!(err.to_string().contains(OFFSET_HINT), "got: {err}");
+    }
+
     #[test]
-    fn missing_offset_reads_from_the_first_line() {
+    fn offset_one_reads_from_the_first_line() {
         let (reg, _host) = builtins_host();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("log.txt");
@@ -7713,7 +7751,7 @@ mod read_tool_params {
         let out = exec_tool(
             &reg,
             "read",
-            serde_json::json!({ "path": path.to_str().unwrap(), "limit": 2 }),
+            serde_json::json!({ "path": path.to_str().unwrap(), "offset": 1, "limit": 2 }),
         );
         assert_eq!(out.as_deref(), Ok("1: line 1\n2: line 2"));
     }
@@ -11016,7 +11054,6 @@ fn init_lua_script_conflict_does_not_fail_builtin_loads() {
     assert!(error.contains("conflicts with plugin"), "got: {error}");
 }
 
-/// Timers wait for the UI, and a headless host never gets one.
 #[test]
 fn a_timer_fires_on_a_headless_host() {
     let dir = tempfile::tempdir().unwrap();

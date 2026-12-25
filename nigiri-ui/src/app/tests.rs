@@ -5067,6 +5067,37 @@ fn a_tab_stays_blank_until_the_user_touches_it() {
         .session_mut()
         .push_message(Message::user("hello".into()));
     assert!(!chatted.is_blank());
+
+    let mut shelled = test_app();
+    shelled.checkpoint();
+    assert!(shelled.is_blank());
+    let id = shelled.shell.reserve_id();
+    assert!(!shelled.is_blank());
+    shelled.handle_shell_event(shell_done(&id));
+    assert!(!shelled.is_blank());
+}
+
+fn shell_done(id: &str) -> shell::ShellEvent {
+    shell::ShellEvent::Done {
+        id: id.to_owned(),
+        command: "true".into(),
+        output: String::new(),
+        is_error: false,
+        visible: true,
+    }
+}
+
+#[test]
+fn shell_output_does_not_follow_into_a_new_session() {
+    let mut app = test_app();
+    let finished = app.shell.reserve_id();
+    let running = app.shell.reserve_id();
+    app.handle_shell_event(shell_done(&finished));
+
+    app.reset_session();
+    app.handle_shell_event(shell_done(&running));
+
+    assert!(app.shell.drain_results().is_empty());
 }
 
 #[test]
@@ -8780,8 +8811,7 @@ fn a_command_runs_into_history() {
 
 /// The palette matches loosely, so what was typed can run another row the next
 /// time. History gets the command that ran.
-#[test_case("/", "/workflow", "/workflow" ; "bare_slash")]
-#[test_case("/ workflow", "/workflow", "/workflow" ; "space_after_the_slash")]
+#[test_case("/bt why", "/btw", "/btw why" ; "args")]
 #[test_case("/pack! demo", "/packdel", "/packdel! demo" ; "bang_and_args")]
 fn a_row_picked_with_the_arrows_comes_back_by_its_full_name(
     typed: &str,
@@ -8802,6 +8832,18 @@ fn a_row_picked_with_the_arrows_comes_back_by_its_full_name(
 
     app.update(Msg::Key(key(KeyCode::Up)));
     assert_eq!(app.input_box.buffer.value(), recalled);
+}
+
+/// Without arguments there is nothing to get back, and `/exit` on top of the
+/// history would be the first thing ↑ shows in the next session.
+#[test]
+fn a_command_without_arguments_stays_out_of_history() {
+    let mut app = test_app();
+    app.input_box.set_history(InputHistory::default());
+    type_keys(&mut app, "/exit");
+    press_enter(&mut app).unwrap();
+    assert_eq!(app.input_box.buffer.value(), "");
+    assert!(app.input_box.history().is_empty());
 }
 
 /// A command a plugin wrote stays out of the history, as on a submit.
