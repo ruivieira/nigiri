@@ -54,6 +54,13 @@ CREATE TABLE IF NOT EXISTS migrations (
   done_at    TEXT NOT NULL
 );
 ";
+const LEGACY_IMPORT_PENDING_TABLE: &str = "
+CREATE TABLE IF NOT EXISTS legacy_import_pending (
+  project_id TEXT NOT NULL,
+  view_id    TEXT NOT NULL,
+  PRIMARY KEY (project_id, view_id)
+);
+";
 const TITLE_BODY_SEPARATOR: &str = ": ";
 const LINE_TERMINATOR: &str = "\n";
 
@@ -365,39 +372,47 @@ impl MemoryStore {
     /// Imports `*.md` notes from `dir` into the project scope once. The source
     /// files are left untouched.
     pub fn import_legacy(&self, project_id: &str, dir: &Path) -> Result<usize, MemoryError> {
-        let conn = self.raw_connection()?;
-        conn.execute_batch(MIGRATIONS_TABLE)?;
-        let claimed = conn.execute(
-            "INSERT OR IGNORE INTO migrations (project_id, done_at) VALUES (?1, ?2)",
-            params![project_id, now_rfc3339()],
-        )?;
-        if claimed == 0 {
-            return Ok(0);
-        }
-        let mut created: Vec<ViewId> = Vec::new();
-        match self.import_legacy_files(project_id, dir, &mut created) {
-            Ok(imported) => Ok(imported),
-            Err(error) => {
-                for id in &created {
-                    if let Err(cleanup) = self.system.delete_view(id) {
-                        tracing::warn!(%id, error = %cleanup, "memory: failed to remove partially imported legacy fact");
-                    }
-                }
-                if let Err(cleanup) = conn.execute(
-                    "DELETE FROM migrations WHERE project_id = ?1",
-                    params![project_id],
-                ) {
-                    tracing::warn!(project_id, error = %cleanup, "memory: failed to clear legacy import marker");
-                }
-                Err(error)
+        with_db_lock(&self.db_path, || {
+            let conn = self.raw_connection()?;
+            conn.execute_batch(MIGRATIONS_TABLE)?;
+            conn.execute_batch(LEGACY_IMPORT_PENDING_TABLE)?;
+            if legacy_import_completed(&conn, project_id)? {
+                clear_pending_imports(&conn, project_id)?;
+                return Ok(0);
             }
-        }
+            for id in pending_import_ids(&conn, project_id)? {
+                if let Err(error) = self.system.delete_view(&ViewId::new(id.as_str())) {
+                    tracing::warn!(%id, error = %error, "memory: failed to remove partially imported legacy fact");
+                }
+            }
+            clear_pending_imports(&conn, project_id)?;
+            let mut created: Vec<ViewId> = Vec::new();
+            match self.import_legacy_files(project_id, dir, &conn, &mut created) {
+                Ok(imported) => {
+                    conn.execute(
+                        "INSERT OR REPLACE INTO migrations (project_id, done_at) VALUES (?1, ?2)",
+                        params![project_id, now_rfc3339()],
+                    )?;
+                    clear_pending_imports(&conn, project_id)?;
+                    Ok(imported)
+                }
+                Err(error) => {
+                    for id in &created {
+                        if let Err(cleanup) = self.system.delete_view(id) {
+                            tracing::warn!(%id, error = %cleanup, "memory: failed to remove partially imported legacy fact");
+                        }
+                    }
+                    Err(error)
+                }
+            }
+        })
     }
 
     fn import_legacy_files(
         &self,
         project_id: &str,
         dir: &Path,
+        conn: &Connection,
         created: &mut Vec<ViewId>,
     ) -> Result<usize, MemoryError> {
         let mut files: Vec<PathBuf> = match fs::read_dir(dir) {
@@ -427,8 +442,13 @@ impl MemoryStore {
             let (tags, body) = parse_legacy_note(stem, &content);
             let title = stem.to_owned();
             let id = self.unique_id()?;
+            conn.execute(
+                "INSERT OR IGNORE INTO legacy_import_pending (project_id, view_id) VALUES (?1, ?2)",
+                params![project_id, &id],
+            )?;
+            created.push(ViewId::new(id.as_str()));
             let now = next_timestamp_ms();
-            let view = self.system.put_view(fact_new_view(NewFactView {
+            self.system.put_view(fact_new_view(NewFactView {
                 id: &id,
                 scope: Scope::Project,
                 project_id: Some(project_id),
@@ -439,7 +459,6 @@ impl MemoryStore {
                 created_at_ms: now,
                 updated_at_ms: now,
             }))?;
-            created.push(view.id);
             imported += 1;
         }
         Ok(imported)
@@ -706,6 +725,37 @@ impl MemoryStore {
     fn raw_connection(&self) -> Result<Connection, MemoryError> {
         open_connection(&self.db_path)
     }
+}
+
+fn legacy_import_completed(conn: &Connection, project_id: &str) -> Result<bool, MemoryError> {
+    let done = conn
+        .query_row(
+            "SELECT 1 FROM migrations WHERE project_id = ?1",
+            params![project_id],
+            |_| Ok(()),
+        )
+        .optional()?;
+    Ok(done.is_some())
+}
+
+fn pending_import_ids(conn: &Connection, project_id: &str) -> Result<Vec<String>, MemoryError> {
+    let mut stmt = conn.prepare(
+        "SELECT view_id FROM legacy_import_pending WHERE project_id = ?1 ORDER BY view_id",
+    )?;
+    let rows = stmt.query_map(params![project_id], |row| row.get(0))?;
+    let mut ids = Vec::new();
+    for row in rows {
+        ids.push(row?);
+    }
+    Ok(ids)
+}
+
+fn clear_pending_imports(conn: &Connection, project_id: &str) -> Result<(), MemoryError> {
+    conn.execute(
+        "DELETE FROM legacy_import_pending WHERE project_id = ?1",
+        params![project_id],
+    )?;
+    Ok(())
 }
 
 fn open_connection(db_path: &Path) -> Result<Connection, MemoryError> {
@@ -1478,6 +1528,62 @@ mod tests {
         let block = roomy.recall(PROJECT).unwrap();
         assert!(block.contains(&format!("- {}: {}", fact.title, fact.content)));
         assert!(!block.contains("more (use memory search)"), "{block}");
+    }
+
+    #[test]
+    fn legacy_import_recovers_partial_attempt_before_completion() {
+        let state = tempfile::tempdir().unwrap();
+        let notes = tempfile::tempdir().unwrap();
+        fs::write(notes.path().join("Note.md"), "Fresh note").unwrap();
+        let store = MemoryStore::open(state.path()).unwrap();
+        let conn = store.raw_connection().unwrap();
+        conn.execute_batch(MIGRATIONS_TABLE).unwrap();
+        conn.execute_batch(LEGACY_IMPORT_PENDING_TABLE).unwrap();
+        conn.execute(
+            "INSERT INTO legacy_import_pending (project_id, view_id) VALUES (?1, ?2)",
+            params![PROJECT, "partial-fact"],
+        )
+        .unwrap();
+        store
+            .system
+            .put_view(fact_new_view(NewFactView {
+                id: "partial-fact",
+                scope: Scope::Project,
+                project_id: Some(PROJECT),
+                title: "Partial",
+                content: "stale",
+                tags: Vec::new(),
+                source: SOURCE_MIGRATED,
+                created_at_ms: 1,
+                updated_at_ms: 1,
+            }))
+            .unwrap();
+        drop(conn);
+
+        assert_eq!(store.import_legacy(PROJECT, notes.path()).unwrap(), 1);
+        assert_eq!(store.import_legacy(PROJECT, notes.path()).unwrap(), 0);
+        assert!(store.get("partial-fact").unwrap().is_none());
+        let facts = store.list(Some(Scope::Project), Some(PROJECT)).unwrap();
+        assert_eq!(facts.len(), 1);
+        assert_eq!(facts[0].title, "Note");
+
+        let conn = store.raw_connection().unwrap();
+        let markers: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM migrations WHERE project_id = ?1",
+                params![PROJECT],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(markers, 1);
+        let pending: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM legacy_import_pending WHERE project_id = ?1",
+                params![PROJECT],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(pending, 0);
     }
 
     #[test]
