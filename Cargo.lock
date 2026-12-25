@@ -4190,7 +4190,7 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
 name = "nigiri"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "clap",
  "color-eyre",
@@ -4224,7 +4224,7 @@ dependencies = [
 
 [[package]]
 name = "nigiri-acp"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "agent-client-protocol-schema",
  "color-eyre",
@@ -4247,7 +4247,7 @@ dependencies = [
 
 [[package]]
 name = "nigiri-agent"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "arc-swap",
  "async-trait",
@@ -4290,7 +4290,7 @@ dependencies = [
 
 [[package]]
 name = "nigiri-config"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "arc-swap",
  "dotenvy",
@@ -4311,7 +4311,7 @@ dependencies = [
 
 [[package]]
 name = "nigiri-config-macro"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4320,7 +4320,7 @@ dependencies = [
 
 [[package]]
 name = "nigiri-docgen"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "nigiri-agent",
  "nigiri-config",
@@ -4335,7 +4335,7 @@ dependencies = [
 
 [[package]]
 name = "nigiri-highlight"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "arc-swap",
  "serde_json",
@@ -4348,7 +4348,7 @@ dependencies = [
 
 [[package]]
 name = "nigiri-interpreter"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "getrandom 0.4.3",
  "monty",
@@ -4362,7 +4362,7 @@ dependencies = [
 
 [[package]]
 name = "nigiri-lua"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "arc-swap",
  "base64 0.23.1",
@@ -4436,7 +4436,7 @@ dependencies = [
 
 [[package]]
 name = "nigiri-lua-macro"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4445,7 +4445,7 @@ dependencies = [
 
 [[package]]
 name = "nigiri-markdown"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "fastrand",
  "nigiri-highlight",
@@ -4457,7 +4457,7 @@ dependencies = [
 
 [[package]]
 name = "nigiri-otel"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "http",
  "nigiri-config",
@@ -4475,7 +4475,7 @@ dependencies = [
 
 [[package]]
 name = "nigiri-pack"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "nigiri-storage",
  "serde",
@@ -4489,7 +4489,7 @@ dependencies = [
 
 [[package]]
 name = "nigiri-providers"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "arc-swap",
  "aws-config",
@@ -4534,7 +4534,7 @@ dependencies = [
 
 [[package]]
 name = "nigiri-python"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "nigiri-agent",
  "pyo3",
@@ -4547,7 +4547,7 @@ dependencies = [
 
 [[package]]
 name = "nigiri-script"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "nigiri-agent",
  "nigiri-config",
@@ -4566,7 +4566,7 @@ dependencies = [
 
 [[package]]
 name = "nigiri-storage"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "arc-swap",
  "bs58",
@@ -4591,7 +4591,7 @@ dependencies = [
 
 [[package]]
 name = "nigiri-ui"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "arboard",
  "arc-swap",
