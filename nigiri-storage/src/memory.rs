@@ -452,22 +452,22 @@ impl MemoryStore {
         } else {
             fact.source.trim()
         };
-        let existing = self.load_scope_views(fact.scope, project_id)?;
-        let used = existing
-            .iter()
-            .map(|view| fact_chars(&view.title, &view.body))
-            .sum::<usize>();
-        let new_chars = fact_chars(title, content);
-        let limit = self.limits.for_scope(fact.scope);
-        if used + new_chars > limit {
-            return Err(MemoryError::OverBudget(Box::new(BudgetError::new(
-                fact.scope,
-                used + new_chars,
-                limit,
-                render_fact_list(&existing),
-            ))));
-        }
         with_db_lock(&self.db_path, || {
+            let existing = self.load_scope_views(fact.scope, project_id)?;
+            let used = existing
+                .iter()
+                .map(|view| fact_chars(&view.title, &view.body))
+                .sum::<usize>();
+            let new_chars = fact_chars(title, content);
+            let limit = self.limits.for_scope(fact.scope);
+            if used + new_chars > limit {
+                return Err(MemoryError::OverBudget(Box::new(BudgetError::new(
+                    fact.scope,
+                    used + new_chars,
+                    limit,
+                    render_fact_list(&existing),
+                ))));
+            }
             let id = self.unique_id()?;
             let now = next_timestamp_ms();
             let view = self.system.put_view(fact_new_view(NewFactView {
