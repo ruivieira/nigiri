@@ -1,9 +1,10 @@
-//! `nigiri.memory`: the SQLite-backed durable fact store.
+//! `nigiri.memory`: the event-memory-backed durable fact store.
 //!
-//! Every call opens the store for the active project, applies the configured
-//! budgets, and runs the blocking rusqlite work off the async runtime. Writes
-//! go through this API, the memory tool, the review pass, and the CLI, so
-//! there is one write funnel.
+//! Facts are event-memory `fact` views in a SQLite database. Every call opens
+//! the configured backend for the active project, applies the configured
+//! budgets, and runs the blocking work off the async runtime. Writes go
+//! through this API, the memory tool, the review pass, and the CLI, so there
+//! is one write funnel.
 
 use std::path::{Path, PathBuf};
 
@@ -11,7 +12,8 @@ use mlua::{Lua, Result as LuaResult, Table};
 use nigiri_config::memory_config;
 use nigiri_lua_macro::{lua_fn, lua_table};
 use nigiri_storage::memory::{
-    Fact, FactPatch, MemoryLimits, MemoryStore, NewFact, RecallScopes, SOURCE_AGENT, Scope,
+    Fact, FactPatch, MemoryLimits, MemoryStore, MemoryStoreOptions, NewFact, RecallScopes,
+    SOURCE_AGENT, Scope,
 };
 use nigiri_storage::paths;
 
@@ -51,9 +53,16 @@ fn open_store(cwd: &Path) -> Result<StoreContext, String> {
     let config = memory_config();
     let state_dir = paths::state_dir().map_err(format_error)?;
     let limits: MemoryLimits = config.limits();
-    let store =
-        MemoryStore::open_for_project_with_db(state_dir, config.path.as_deref(), cwd, limits)
-            .map_err(format_error)?;
+    let store = MemoryStore::open_for_project_with_options(
+        state_dir,
+        cwd,
+        MemoryStoreOptions {
+            db_path: config.path.clone(),
+            limits,
+            backend: config.backend,
+        },
+    )
+    .map_err(format_error)?;
     Ok(StoreContext {
         store,
         project_id: paths::project_id_for(cwd),
@@ -97,7 +106,7 @@ fn string_list(value: Option<Table>) -> LuaResult<Vec<String>> {
 /// Reads the module-level `memory` configuration.
 ///
 /// @return (table) `{enabled, project_enabled, user_enabled, project_char_limit,
-///   user_char_limit, path, review = {enabled, interval, max_chars, model}}`.
+///   user_char_limit, backend, path, review = {enabled, interval, max_chars, model}}`.
 /// @example
 /// local cfg = nigiri.memory.config()
 /// if cfg.review.enabled then print(cfg.review.interval) end
@@ -110,6 +119,7 @@ fn config(lua: &Lua) -> LuaResult<Table> {
     tbl.set("user_enabled", cfg.user_enabled)?;
     tbl.set("project_char_limit", cfg.project_char_limit)?;
     tbl.set("user_char_limit", cfg.user_char_limit)?;
+    tbl.set("backend", cfg.backend.as_str())?;
     tbl.set(
         "path",
         cfg.path.as_ref().map(|path| path.display().to_string()),

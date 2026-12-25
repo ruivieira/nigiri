@@ -9,7 +9,9 @@ use std::time::Duration;
 use arc_swap::ArcSwap;
 use globset::{GlobBuilder, GlobMatcher, GlobSet, GlobSetBuilder};
 use nigiri_config_macro::{ConfigSection, Merge};
-use nigiri_storage::memory::{self, DEFAULT_PROJECT_CHAR_LIMIT, DEFAULT_USER_CHAR_LIMIT};
+use nigiri_storage::memory::{
+    self, DEFAULT_PROJECT_CHAR_LIMIT, DEFAULT_USER_CHAR_LIMIT, MemoryBackend,
+};
 use nigiri_storage::paths;
 use nigiri_storage::sessions::{SessionMeta, StoredThinking, ThinkingParseError};
 use serde::de::Error as DeError;
@@ -1029,6 +1031,7 @@ pub struct MemoryFileConfig {
     pub user_enabled: Option<bool>,
     pub project_char_limit: Option<usize>,
     pub user_char_limit: Option<usize>,
+    pub backend: Option<MemoryBackend>,
     pub path: Option<String>,
     #[merge(nested)]
     pub review: MemoryReviewFileConfig,
@@ -1073,6 +1076,14 @@ pub struct MemoryConfig {
     pub user_char_limit: usize,
 
     #[config(
+        default = MemoryBackend::Sqlite,
+        ty = "string",
+        default_doc = "sqlite",
+        desc = "Memory backend: `sqlite` (event-memory fact views in SQLite)"
+    )]
+    pub backend: MemoryBackend,
+
+    #[config(
         default = None,
         ty = "string",
         default_doc = "none",
@@ -1092,6 +1103,7 @@ impl MemoryConfig {
             user_enabled: f.user_enabled.unwrap_or(true),
             project_char_limit: f.project_char_limit.unwrap_or(DEFAULT_PROJECT_CHAR_LIMIT),
             user_char_limit: f.user_char_limit.unwrap_or(DEFAULT_USER_CHAR_LIMIT),
+            backend: f.backend.unwrap_or_default(),
             path: f
                 .path
                 .filter(|path| !path.is_empty())
@@ -5608,9 +5620,10 @@ mod tests {
         );
         assert_eq!(defaults.memory.review.model, "");
         assert_eq!(defaults.memory.path, None);
+        assert_eq!(defaults.memory.backend, MemoryBackend::Sqlite);
 
         let raw: RawConfig = toml::from_str(
-            "[memory]\nenabled = false\nproject_char_limit = 100\npath = \"/tmp/mem.db\"\n[memory.review]\nenabled = true\ninterval = 3\nmax_chars = 512\nmodel = \"weak/model\"\n",
+            "[memory]\nenabled = false\nproject_char_limit = 100\nbackend = \"sqlite\"\npath = \"/tmp/mem.db\"\n[memory.review]\nenabled = true\ninterval = 3\nmax_chars = 512\nmodel = \"weak/model\"\n",
         )
         .unwrap();
         let config = raw.into_config(&[]).unwrap();
@@ -5618,11 +5631,18 @@ mod tests {
         assert!(config.memory.project_enabled);
         assert_eq!(config.memory.project_char_limit, 100);
         assert_eq!(config.memory.limits().project_chars, 100);
+        assert_eq!(config.memory.backend, MemoryBackend::Sqlite);
         assert_eq!(config.memory.path, Some(PathBuf::from("/tmp/mem.db")));
         assert!(config.memory.review.enabled);
         assert_eq!(config.memory.review.interval, 3);
         assert_eq!(config.memory.review.max_chars, 512);
         assert_eq!(config.memory.review.model, "weak/model");
+    }
+
+    #[test]
+    fn memory_backend_rejects_invalid_value() {
+        let error = toml::from_str::<RawConfig>("[memory]\nbackend = \"postgres\"\n").unwrap_err();
+        assert!(error.to_string().contains("postgres"), "{error}");
     }
 
     #[test]

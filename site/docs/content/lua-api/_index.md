@@ -4783,7 +4783,7 @@ nigiri.memory.config()
 Reads the module-level `memory` configuration.
 
 **Returns:** (`table`) `{enabled, project_enabled, user_enabled, project_char_limit,
-  user_char_limit, path, review = {enabled, interval, max_chars, model}}`.
+  user_char_limit, backend, path, review = {enabled, interval, max_chars, model}}`.
 
 **Example:**
 
