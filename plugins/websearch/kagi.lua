@@ -37,13 +37,13 @@ local function clean(text)
 end
 
 function M.request_body(query, num_results)
-  return maki.json.encode({ query = query, limit = num_results })
+  return nigiri.json.encode({ query = query, limit = num_results })
 end
 
 -- Error envelope -> its messages and trace id, or nil when the body is not
 -- one. The spec names the array `error`, the server sends `errors`.
 function M.error_text(body)
-  local parsed = maki.json.decode(body, DECODE_OPTS)
+  local parsed = nigiri.json.decode(body, DECODE_OPTS)
   local errors = type(parsed) == "table" and (parsed.errors or parsed.error)
   if type(errors) ~= "table" then
     return nil
@@ -65,7 +65,7 @@ end
 -- /search body -> model-facing text. `limit` caps each category on its own,
 -- and every result Kagi sent is kept.
 function M.format_results(body)
-  local parsed, decode_err = maki.json.decode(body, DECODE_OPTS)
+  local parsed, decode_err = nigiri.json.decode(body, DECODE_OPTS)
   local preview = body:sub(1, BODY_PREVIEW_BYTES)
   if type(parsed) ~= "table" then
     return nil, "Kagi returned invalid JSON: " .. (decode_err or NOT_AN_OBJECT_MSG) .. " (body: " .. preview .. ")"

@@ -1,9 +1,9 @@
 #!/bin/sh
-# The suite-wide counterpart of `isolated_home` in maki-providers/src/test_support.rs:
+# The suite-wide counterpart of `isolated_home` in nigiri-providers/src/test_support.rs:
 # keep the directories and the base URL suffix in step with it.
 set -eu
 
-home=$(mktemp -d "${TMPDIR:-/tmp}/maki-test-home.XXXXXX")
+home=$(mktemp -d "${TMPDIR:-/tmp}/nigiri-test-home.XXXXXX")
 {
     echo "HOME=$home"
     echo "XDG_CONFIG_HOME=$home/config"

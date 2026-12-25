@@ -7,9 +7,9 @@ group = "Reference"
 
 # Permissions
 
-Maki uses a permission system to decide what each tool is allowed to do and when to ask you first.
+Nigiri uses a permission system to decide what each tool is allowed to do and when to ask you first.
 
-Whether a project's `.maki` configuration loads at all is a separate question,
+Whether a project's `.nigiri` configuration loads at all is a separate question,
 answered once per folder. See [folder trust](/docs/folder-trust/).
 
 ## Rule Layers
@@ -19,7 +19,7 @@ Rules come from four layers, combined for resolution:
 1. **Session rules**, set during the current session and stored with the session, so a resume keeps them
 2. **Config rules**, loaded from TOML permission files
 3. **Builtin rules**, the hardcoded defaults
-4. **Plugin rules**, declared by plugins via [`maki.api.register_permission_rule`](/docs/lua-api/#maki-api-register_permission_rule)
+4. **Plugin rules**, declared by plugins via [`nigiri.api.register_permission_rule`](/docs/lua-api/#nigiri-api-register_permission_rule)
 
 Any matching deny blocks the tool. No exceptions, so a config deny always beats a plugin allow.
 
@@ -66,13 +66,14 @@ File-write tools are pre-allowed inside the project working directory (cwd at se
 | `read` | `<state>/sessions/data/<session>/bash/**` | The calling session's [bash logs](/docs/background-tasks/#bash-logs). Subagents share their parent's session. Other sessions' logs prompt like any path outside cwd |
 | `read` | `<state>/sessions/data/<session>/webfetch/**` | The calling session's fetched pages, which `webfetch` saves when a page is too long to return whole. Same rules as the bash logs |
 
-The cwd allow excludes Maki's own config: any `.maki` folder and the global config directory. Code there runs at startup and can allow tools, so a write there always prompts. An explicit allow rule still covers it, and answering the prompt allows that one file rather than its folder.
+The cwd allow excludes Nigiri's own config: any `.nigiri` folder and the global config directory. Code there runs at startup and can allow tools, so a write there always prompts. An explicit allow rule still covers it, and answering the prompt allows that one file rather than its folder.
 
-The memory plugin uses a plugin rule to pre-allow the file-write tools inside its notes directory (under maki's state dir), so the agent can edit memory notes directly without a prompt.
+The memory plugin uses a plugin rule to pre-allow the file-write tools inside its notes directory (under nigiri's state dir), so the agent can edit memory notes directly without a prompt.
 
 These tools have no builtin allow rule, so they prompt (or follow your `default`) every time unless you add rules:
 
 - `bash` - Shell commands (scopes come from tree-sitter parsing)
+- Script tools - [Script plugins](/docs/script-plugins/) prompt with the script command line as the scope
 - `websearch` - Web search queries
 - `webfetch` - URL fetching
 
@@ -86,8 +87,8 @@ Inside `code_execution`, `open()` goes through the `read` and `write` tools, so 
 
 There are two permission files:
 
-- **Global**: `~/.config/maki/permissions.toml`
-- **Project**: `.maki/permissions.toml` in the active Git checkout, or in the
+- **Global**: `~/.config/nigiri/permissions.toml`
+- **Project**: `.nigiri/permissions.toml` in the active Git checkout, or in the
   working directory outside Git (takes precedence over global)
 
 The project file's `deny` scopes always apply. The rest of it waits on
@@ -169,30 +170,30 @@ Tool names must match `^[a-zA-Z0-9_-]{1,64}$` (no dots, max 64 chars). Server na
 
 ## Permission Prompts
 
-When a gated tool needs permission, Maki asks you.
+When a gated tool needs permission, Nigiri asks you.
 
 | Key | Action |
 |-----|--------|
 | `y` | Allow once (immediate) |
 | `s` | Allow for this session (confirm with `Enter` or `y`; any other key cancels) |
-| `a` | Always allow for this project (confirm; saved to `.maki/permissions.toml`) |
-| `A` | Always allow globally (confirm; saved to `~/.config/maki/permissions.toml`) |
+| `a` | Always allow for this project (confirm; saved to `.nigiri/permissions.toml`) |
+| `A` | Always allow globally (confirm; saved to `~/.config/nigiri/permissions.toml`) |
 | `n` | Open deny guidance editor (type optional guidance, then `Enter` to deny once; `Esc` cancels) |
-| `d` | Deny always for this project (confirm; saved to `.maki/permissions.toml`) |
+| `d` | Deny always for this project (confirm; saved to `.nigiri/permissions.toml`) |
 | `D` | Deny always globally (confirm) |
 
 Session and always-allow / always-deny choices need a second key (`Enter` or `y`) so a fat-finger does not rewrite your rules. Deny-once with `n` lets you type a short reason the agent will see.
 
 The keys are the same in a folder you have not
-[trusted](/docs/folder-trust/#in-an-untrusted-folder), even one with no `.maki`
+[trusted](/docs/folder-trust/#in-an-untrusted-folder), even one with no `.nigiri`
 files. There `a` and `d` last for the session instead of reaching
-`.maki/permissions.toml`.
+`.nigiri/permissions.toml`.
 
 ACP clients offer the four options the protocol defines. "Allow always" lasts
 for the session, and "Reject always" is a project answer that follows folder
 trust like the TUI, reading "Reject for this session" in an untrusted folder.
 
-Plugin [background subagents](/docs/lua-api/#maki-agent-session) follow these
+Plugin [background subagents](/docs/lua-api/#nigiri-agent-session) follow these
 rules, but nobody can answer their prompts, so a call that would prompt is
 denied. Give them allow rules for what they run. In plan mode their file writes
 are denied too.
@@ -223,8 +224,8 @@ To skip prompts on gated tools, toggle YOLO with `/yolo`, or run with `--yolo`. 
 To start in YOLO mode every time:
 
 ```lua
--- ~/.config/maki/init.lua
-maki.setup({
+-- ~/.config/nigiri/init.lua
+nigiri.setup({
     always_yolo = true,
 })
 ```
@@ -246,24 +247,24 @@ Brace groups `{ ... }` and control flow (`if`, `for`, …) are segmented when po
 
 ## Plugin Permissions
 
-Lua plugins have a separate, unrelated gate. A `plugin.toml` manifest next to the Lua file controls which gated `maki.*` APIs it may call. No manifest means every gated call is denied, including for your own `init.lua`. The [Lua API reference](/docs/lua-api/#plugin-permissions) documents the manifest and lists every permission.
+Lua plugins have a separate, unrelated gate. A `plugin.toml` manifest next to the Lua file controls which gated `nigiri.*` APIs it may call. No manifest means every gated call is denied, including for your own `init.lua`. The [Lua API reference](/docs/lua-api/#plugin-permissions) documents the manifest and lists every permission.
 
 It runs after [folder trust](/docs/folder-trust/) has let the Lua file load, and
 limits which APIs the file reaches rather than sandboxing the file.
 
-A plugin that changes the chat input needs `input`, and changing its text also needs `agent` and `session_write`, since Enter sends it. `maki.ui.input_edit` needs `session_read` as well. Enter refuses a `/` command or a `!` line when a plugin that wrote it may not run it itself, see [chat input](/docs/lua-api/#chat-input).
+A plugin that changes the chat input needs `input`, and changing its text also needs `agent` and `session_write`, since Enter sends it. `nigiri.ui.input_edit` needs `session_read` as well. Enter refuses a `/` command or a `!` line when a plugin that wrote it may not run it itself, see [chat input](/docs/lua-api/#chat-input).
 
 ### Session permissions
 
 Three keys cover the session APIs, split by what a call does to the transcript:
 
-- `session_read`: any call that reads what the conversation says, such as `maki.session.export`, `maki.session.messages`, `maki.ui.input` and `maki.ui.input_edit`. It also covers `ev.input` and `ev.text` in a key handler, and a key binding on a key that types text, in any mode.
-- `session_write`: any call that adds to, removes, or creates conversation content, such as `new`, `prompt`, `notify`, `delete` and `maki.task.remove`.
-- `session_settings`: any call that changes how a session runs without touching its content, such as `set_mode`, `set_title` and `maki.model.set`.
+- `session_read`: any call that reads what the conversation says, such as `nigiri.session.export`, `nigiri.session.messages`, `nigiri.ui.input` and `nigiri.ui.input_edit`. It also covers `ev.input` and `ev.text` in a key handler, and a key binding on a key that types text, in any mode.
+- `session_write`: any call that adds to, removes, or creates conversation content, such as `new`, `prompt`, `notify`, `delete` and `nigiri.task.remove`.
+- `session_settings`: any call that changes how a session runs without touching its content, such as `set_mode`, `set_title` and `nigiri.model.set`.
 
-`maki.session.read`, `list`, `live`, `current` and `focus` need none of them. A call that also starts a turn, such as `prompt`, needs `agent` as well. So does `new` with a user turn that starts with `/` or `!`, or is `exit`. `maki.api.run_command` follows the same rules. The [commands page](/docs/commands/#plugin-access) lists what each command needs.
+`nigiri.session.read`, `list`, `live`, `current` and `focus` need none of them. A call that also starts a turn, such as `prompt`, needs `agent` as well. So does `new` with a user turn that starts with `/` or `!`, or is `exit`. `nigiri.api.run_command` follows the same rules. The [commands page](/docs/commands/#plugin-access) lists what each command needs.
 
-A plugin without `session_read` still receives events, with only their metadata fields. That leaves out `data.text` on `TurnStart` and `InputChanged`, `data.input` on `ToolDone`, and `data.summary` on `CompactionDone`. Maki warns once per plugin and event, naming the event and the keys left out. Events a plugin fires under its own names arrive as fired.
+A plugin without `session_read` still receives events, with only their metadata fields. That leaves out `data.text` on `TurnStart` and `InputChanged`, `data.input` on `ToolDone`, and `data.summary` on `CompactionDone`. Nigiri warns once per plugin and event, naming the event and the keys left out. Events a plugin fires under its own names arrive as fired.
 
 A layer on a tool call or on `permission.prompt` sees the call, so it needs session permissions as well as the tool's own capability. The [price table](/docs/hooks/#rules) on the hooks page lists them.
 
@@ -284,35 +285,35 @@ list reaches no host at all, which differs from leaving the key out.
 
 Add `:port` to allow one port only, as in `api.acme.com:443` or
 `*.acme.dev:8443`. Write an IPv6 address in brackets when it has a port, as in
-`[::1]:7777`. A pattern without a port allows every port on that host. Maki
+`[::1]:7777`. A pattern without a port allows every port on that host. Nigiri
 ignores a pattern it cannot read, such as `acme.com:x` or a bare `*`, and logs a
 warning naming the plugin.
 
-The list covers the plugin's `maki.net` calls and the `base_url` of any
+The list covers the plugin's `nigiri.net` calls and the `base_url` of any
 [provider it registers](/docs/providers/#plugin-providers), so an auth hook
 cannot send credentials to a host the manifest does not name. A plugin that
-calls `maki.provider.register` must declare a non-empty list.
+calls `nigiri.provider.register` must declare a non-empty list.
 
-`maki.net.connect` opens raw TCP and only reaches hosts in `net_hosts`, so
+`nigiri.net.connect` opens raw TCP and only reaches hosts in `net_hosts`, so
 `net = true` alone is not enough for it. Give these entries a port, as in
 `127.0.0.1:7777`. A loopback or LAN address also needs
 `net.allowed_private_hosts`, as described below.
 
-For an installed [package](/docs/packages/#package-permissions), Maki stores
+For an installed [package](/docs/packages/#package-permissions), Nigiri stores
 the hosts with the approval and asks again when an update widens or drops the
 list.
 
 ## Network Addresses
 
-`webfetch`, `websearch` and every plugin that calls `maki.net` go through one guard. A request to a private, loopback or link-local address is refused, and so is a redirect that lands on one. The model picks these URLs, so a page it reads could otherwise talk it into fetching `http://169.254.169.254/` or an admin panel on your LAN.
+`webfetch`, `websearch` and every plugin that calls `nigiri.net` go through one guard. A request to a private, loopback or link-local address is refused, and so is a redirect that lands on one. The model picks these URLs, so a page it reads could otherwise talk it into fetching `http://169.254.169.254/` or an admin panel on your LAN.
 
 To reach a service on your own machine or network, list it in [`net.allowed_private_hosts`](/docs/configuration/#net). An allowed host also keeps plain `http://` instead of being upgraded to `https://`, since a service on your LAN rarely has a certificate.
 
 A provider plugin calling its own origin also skips the guard, since chat requests already go there. This covers an origin you set with `<SLUG>_BASE_URL` or `providers.toml`, and a built-in provider's default. It does not cover a `base_url` that a third-party plugin declares.
 
-Maki reads proxy variables the way curl does: `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` in either case, and `http_proxy` (lowercase only) for plain `http://`.
+Nigiri reads proxy variables the way curl does: `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` in either case, and `http_proxy` (lowercase only) for plain `http://`.
 
-A host Maki cannot resolve is left to the proxy. Sandboxes such as nono need this, because they block DNS and only let traffic out through their proxy. A host that resolves to a private address is still refused. Two cases always resolve locally: `maki.net.connect`, which skips the proxy, and `socks4://` or `socks5://` proxies, which take an address. Use `socks4a://` or `socks5h://` to let the proxy resolve names.
+A host Nigiri cannot resolve is left to the proxy. Sandboxes such as nono need this, because they block DNS and only let traffic out through their proxy. A host that resolves to a private address is still refused. Two cases always resolve locally: `nigiri.net.connect`, which skips the proxy, and `socks4://` or `socks5://` proxies, which take an address. Use `socks4a://` or `socks5h://` to let the proxy resolve names.
 
 ## Session Persistence
 

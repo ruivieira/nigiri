@@ -13,14 +13,14 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use maki_agent::{
+use nigiri_agent::{
     AgentEvent, EndReason, Envelope, SessionControl, SubagentInfo, TurnCompleteEvent,
 };
 use serde::Serialize;
 
 /// Claude Code's `task_type` for a subagent.
 const SUBAGENT_TASK_TYPE: &str = "local_agent";
-/// Claude Code points `output_file` at the task's output. Maki keeps a
+/// Claude Code points `output_file` at the task's output. Nigiri keeps a
 /// subagent's transcript in the session, so there is no file to name.
 const NO_OUTPUT_FILE: &str = "";
 
@@ -258,8 +258,8 @@ fn verdict(control: &SessionControl) -> (TaskStatus, String) {
 
 #[cfg(test)]
 mod tests {
-    use maki_agent::{Cutter, DoneReason};
-    use maki_providers::{ContentBlock, Message, Role, TokenUsage};
+    use nigiri_agent::{Cutter, DoneReason};
+    use nigiri_providers::{ContentBlock, Message, Role, TokenUsage};
     use serde_json::{Value, json};
     use test_case::test_case;
 

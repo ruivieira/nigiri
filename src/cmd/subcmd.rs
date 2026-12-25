@@ -4,32 +4,32 @@ use std::path::Path;
 use color_eyre::Result;
 use color_eyre::eyre::{Context, bail};
 
-use maki_agent::HostPrompt;
-use maki_agent::mcp::{config as mcp_config, oauth as mcp_oauth};
-use maki_agent::tools::ToolRegistry;
-use maki_config::project::{self, TrustMode};
-use maki_config::providers::{
+use nigiri_agent::HostPrompt;
+use nigiri_agent::mcp::{config as mcp_config, oauth as mcp_oauth};
+use nigiri_agent::tools::ToolRegistry;
+use nigiri_config::project::{self, TrustMode};
+use nigiri_config::providers::{
     ProviderDef, ProvidersConfig, all_builtins, builtin_provider, resolve_api_key_env,
     resolve_base_url, resolve_default_model, resolve_display_name, resolve_login_url, slugify,
 };
-use maki_providers::provider::{ProviderStatus, fetch_all_models};
-use maki_providers::spec::Owner;
-use maki_providers::{ProviderData, catalog_providers};
-use maki_providers::{copilot_auth, openai_auth, plugin, xai_auth};
-use maki_storage::StateDir;
-use maki_storage::auth::ProviderCredentials;
-use maki_storage::auth::{
+use nigiri_providers::provider::{ProviderStatus, fetch_all_models};
+use nigiri_providers::spec::Owner;
+use nigiri_providers::{ProviderData, catalog_providers};
+use nigiri_providers::{copilot_auth, openai_auth, plugin, xai_auth};
+use nigiri_storage::StateDir;
+use nigiri_storage::auth::ProviderCredentials;
+use nigiri_storage::auth::{
     delete_plugin_auth, delete_provider_credentials, load_plugin_auth, load_provider_credentials,
     load_tokens, lock_credentials_async, save_provider_credentials,
 };
-use maki_storage::model::persist_model;
-use maki_storage::stdin;
+use nigiri_storage::model::persist_model;
+use nigiri_storage::stdin;
 
 use crate::cli::{PromptArgs, PromptVariant};
 use crate::provider_scripts;
 
 const PROTOCOL_CHOICES: &str = "openai, openai-responses, anthropic or google";
-const PROVIDERS_TOML_DOCS: &str = "https://maki.sh/docs/providers/";
+const PROVIDERS_TOML_DOCS: &str = "https://nigiri.sh/docs/providers/";
 const CONFIGURED: &str = "\x1b[32m✓\x1b[0m";
 const FROM_ENV: &str = "\x1b[33m~\x1b[0m";
 const UNCONFIGURED: &str = " ";
@@ -46,7 +46,7 @@ pub async fn auth_login(provider: Option<&str>, storage: &StateDir) -> Result<()
             if builtin_provider(&slug).is_none()
                 && !plugin::is_registered(&slug)
                 && ProvidersConfig::load().get(&slug).is_none()
-                && let Some(provider_data) = maki_providers::catalog_provider(&slug).await
+                && let Some(provider_data) = nigiri_providers::catalog_provider(&slug).await
             {
                 login_catalog_provider(provider_data, storage).await?;
             } else {
@@ -86,8 +86,8 @@ async fn login_provider(slug: &str, storage: &StateDir) -> Result<()> {
         && known_outside_catalog(slug, &catalog_slugs().await)
     {
         bail!(
-            "providers.toml entry [{slug}] has no `protocol` and is not a models.dev provider, so maki cannot talk to it\n\
-             add `protocol` ({PROTOCOL_CHOICES}) and `base_url`, or run `maki auth login` and pick \"Custom provider...\"\n\n\
+            "providers.toml entry [{slug}] has no `protocol` and is not a models.dev provider, so nigiri cannot talk to it\n\
+             add `protocol` ({PROTOCOL_CHOICES}) and `base_url`, or run `nigiri auth login` and pick \"Custom provider...\"\n\n\
              See {PROVIDERS_TOML_DOCS}"
         );
     }
@@ -146,11 +146,11 @@ async fn login_provider(slug: &str, storage: &StateDir) -> Result<()> {
         println!("  Default model: {}", model);
     }
     if has_key {
-        println!("  Credentials: ~/.local/state/maki/auth/{}.json", slug);
+        println!("  Credentials: ~/.local/state/nigiri/auth/{}.json", slug);
     } else {
         let env_var = resolve_api_key_env(slug, config.get(slug));
         println!(
-            "  Set API key via: {} or run: maki auth login {}",
+            "  Set API key via: {} or run: nigiri auth login {}",
             env_var, slug
         );
     }
@@ -173,7 +173,7 @@ fn known_outside_catalog(slug: &str, catalog_slugs: &[String]) -> bool {
     !catalog_slugs.is_empty() && !catalog_slugs.iter().any(|known| known == slug)
 }
 
-/// One line of the `maki auth login` picker.
+/// One line of the `nigiri auth login` picker.
 struct LoginRow {
     status: &'static str,
     label: String,
@@ -302,7 +302,7 @@ async fn login_catalog_provider(provider: &ProviderData, storage: &StateDir) -> 
     save_provider_credentials(storage, &provider.slug, &creds).context("save credentials")?;
     println!("  \x1b[32m✓\x1b[0m Saved credentials for {}", provider.slug);
     println!(
-        "  Credentials: ~/.local/state/maki/auth/{}.json",
+        "  Credentials: ~/.local/state/nigiri/auth/{}.json",
         provider.slug
     );
     println!(
@@ -373,21 +373,21 @@ async fn login_custom(storage: &StateDir) -> Result<()> {
     println!("  \x1b[32m✓\x1b[0m Configured: {}", slug);
     println!("  Endpoint: {}", base_url);
     if has_key {
-        println!("  Credentials: ~/.local/state/maki/auth/{}.json", slug);
+        println!("  Credentials: ~/.local/state/nigiri/auth/{}.json", slug);
     } else {
         println!(
-            "  Set API key via: {} or run: maki auth login {}",
+            "  Set API key via: {} or run: nigiri auth login {}",
             api_key_env, slug
         );
     }
-    println!("  Use with: maki -m {}/<model>", slug);
+    println!("  Use with: nigiri -m {}/<model>", slug);
 
     Ok(())
 }
 
 async fn select_plan(
     slug: &str,
-    builtin: Option<&'static maki_config::providers::BuiltInProvider>,
+    builtin: Option<&'static nigiri_config::providers::BuiltInProvider>,
     def: Option<&ProviderDef>,
 ) -> Result<Option<String>> {
     let configured = def.and_then(|d| d.plan.clone());
@@ -427,7 +427,7 @@ async fn prompt_host_url(
 
 async fn prompt_api_key(url: Option<&str>, display_name: &str, optional: bool) -> Result<String> {
     if let Some(url) = url {
-        if let Err(e) = maki_providers::open_url(url) {
+        if let Err(e) = nigiri_providers::open_url(url) {
             tracing::warn!(error = %e, "failed to open browser");
         }
         println!("  Opened {} in your browser.", url);
@@ -447,7 +447,7 @@ pub async fn auth_logout(provider: &str, storage: &StateDir) -> Result<()> {
         "xai" => xai_auth::logout(storage)?,
         "copilot" => copilot_auth::logout(storage)?,
         _ => {
-            // Logging out forgets every credential maki keeps for the slug,
+            // Logging out forgets every credential nigiri keeps for the slug,
             // whichever way it was saved, so it never depends on the plugin
             // cooperating. The hook goes first, while a token it may want to
             // revoke upstream still exists, and a hook that fails is reported
@@ -514,7 +514,7 @@ pub async fn auth_status(storage: &StateDir) -> Result<()> {
             println!("  \x1b[34m●\x1b[0m {:<14} {} (configured)", b.slug, display);
         } else {
             println!(
-                "  \x1b[31m✗\x1b[0m {:<14} {} (run: maki auth login {})",
+                "  \x1b[31m✗\x1b[0m {:<14} {} (run: nigiri auth login {})",
                 b.slug, display, b.slug
             );
         }
@@ -524,7 +524,7 @@ pub async fn auth_status(storage: &StateDir) -> Result<()> {
         if load_plugin_auth(storage, &slug).is_some() {
             println!("  {CONFIGURED} {slug:<14} {display} (plugin login)");
         } else {
-            println!("  \x1b[31m✗\x1b[0m {slug:<14} {display} (run: maki auth login {slug})");
+            println!("  \x1b[31m✗\x1b[0m {slug:<14} {display} (run: nigiri auth login {slug})");
         }
     }
 
@@ -553,7 +553,7 @@ pub async fn auth_status(storage: &StateDir) -> Result<()> {
                 );
             } else {
                 println!(
-                    "  \x1b[31m✗\x1b[0m {:<14} {} (run: maki auth login {})",
+                    "  \x1b[31m✗\x1b[0m {:<14} {} (run: nigiri auth login {})",
                     slug, display, slug
                 );
             }
@@ -578,7 +578,7 @@ pub async fn auth_status(storage: &StateDir) -> Result<()> {
                 );
             } else {
                 println!(
-                    "  \x1b[31m✗\x1b[0m {:<14} {} (run: maki auth login {})",
+                    "  \x1b[31m✗\x1b[0m {:<14} {} (run: nigiri auth login {})",
                     entry.slug, entry.display_name, entry.slug
                 );
             }
@@ -600,7 +600,7 @@ pub async fn models(
 
     let mut refresh_failure = None;
     if refresh {
-        match maki_providers::refresh_catalog().await {
+        match nigiri_providers::refresh_catalog().await {
             Ok(true) => eprintln!("models.dev catalog has been refreshed"),
             Ok(false) => eprintln!(
                 "models.dev cache has been refreshed; plugins had already loaded the catalog, so the next run lists the new one"
@@ -647,7 +647,7 @@ pub async fn index(
         .tool
         .parse(&input)
         .map_err(|e| color_eyre::eyre::eyre!("parse index input: {e}"))?;
-    let ctx = maki_agent::tools::cli_tool_ctx();
+    let ctx = nigiri_agent::tools::cli_tool_ctx();
     let result = inv.execute(&ctx).await;
     match result.output {
         Ok(output) => print!("{}", output.as_text()),
@@ -691,7 +691,7 @@ pub async fn mcp_auth(server: &str, storage: &StateDir, trust_mode: TrustMode) -
 }
 
 pub fn mcp_logout(server: &str, storage: &StateDir) -> Result<()> {
-    let deleted = maki_storage::auth::delete_mcp_auth(storage, server)?;
+    let deleted = nigiri_storage::auth::delete_mcp_auth(storage, server)?;
     if deleted {
         eprintln!("Removed OAuth credentials for MCP server '{server}'");
     } else {
@@ -712,13 +712,13 @@ pub async fn prompt(
     no_jit: bool,
     trust_mode: TrustMode,
 ) -> Result<()> {
-    use maki_agent::agent::{load_instruction_text, plan_mode_update};
-    use maki_agent::prompt::PromptId;
-    use maki_agent::template;
-    use maki_agent::tools::{
+    use nigiri_agent::agent::{load_instruction_text, plan_mode_update};
+    use nigiri_agent::prompt::PromptId;
+    use nigiri_agent::template;
+    use nigiri_agent::tools::{
         DescriptionContext, RequestTools, ToolAudience, ToolFilter, ToolRegistry,
     };
-    use maki_providers::Model;
+    use nigiri_providers::Model;
 
     if plan && !matches!(variant, PromptVariant::System) {
         bail!("--plan can only be used with the 'system' prompt variant");

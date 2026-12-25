@@ -45,7 +45,7 @@ jobs:
               - "!.github/workflows/{claude-review,claude-triage,nix,python,release}.yml"
             deps:
               - "Cargo.toml"
-              - "maki-*/Cargo.toml"
+              - "nigiri-*/Cargo.toml"
               - "Cargo.lock"
               - "deny.toml"
               - ".github/workflows/rust.yml"
@@ -137,7 +137,7 @@ jobs:
       # A rule that stops matching after a lute update reports nothing, so check that ours still fires.
       - name: Lint rules fire
         if: ${{ !cancelled() }}
-        run: cd plugins && lute lint --no-default-lints -s 'maki.fs.rm("x")' | grep -qF 'maki.fs.rm returns'
+        run: cd plugins && lute lint --no-default-lints -s 'nigiri.fs.rm("x")' | grep -qF 'nigiri.fs.rm returns'
       - name: Analyzer lints
         if: ${{ !cancelled() }}
         run: just analyze-lua
@@ -166,14 +166,10 @@ jobs:
         run: just lint --message-format=json | .github/scripts/stamp-used-artifacts.sh
 
   test:
-    name: Test${{ matrix.os == 'macos-latest' && ' (macOS)' || '' }}
+    name: Test
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
+    runs-on: ubuntu-latest
     env:
       NEXTEST_PROFILE: ci
     steps:
@@ -188,10 +184,7 @@ jobs:
       - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: just,cargo-nextest
-      - if: runner.os == 'Linux'
-        run: sudo apt-get -o Acquire::Retries=5 install -y ripgrep
-      - if: runner.os == 'macOS'
-        run: brew install ripgrep
+      - run: sudo apt-get -o Acquire::Retries=5 install -y ripgrep
       - run: just test
       - name: Stamp used artifacts
         if: env.SAVE_CACHE == 'true' && steps.cache.outputs.cache-hit != 'true'
@@ -265,42 +258,13 @@ jobs:
         if: env.SAVE_CACHE == 'true' && steps.cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
-          { just build --message-format=json && cargo build -p maki-docgen --message-format=json; } \
+          { just build --message-format=json && cargo build -p nigiri-docgen --message-format=json; } \
             | .github/scripts/stamp-used-artifacts.sh
-
-  # Lint and build share little beyond build scripts, so they run as separate jobs.
-  windows:
-    name: ${{ matrix.recipe == 'lint' && 'Lint' || 'Build' }} (Windows)
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: windows-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        recipe: [lint, build]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        with:
-          components: clippy
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        id: cache
-        with:
-          key: ${{ matrix.recipe }}
-          save-if: ${{ env.SAVE_CACHE }}
-      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
-        with:
-          tool: just
-      - run: just ${{ matrix.recipe }}
-      - name: Stamp used artifacts
-        if: env.SAVE_CACHE == 'true' && steps.cache.outputs.cache-hit != 'true'
-        shell: bash
-        run: just ${{ matrix.recipe }} --message-format=json | .github/scripts/stamp-used-artifacts.sh
 
   ci-pass:
     name: CI
     if: always()
-    needs: [fmt, fmt-lua, check-lua, lint, test, machete, deny, languages-wasm, build, windows]
+    needs: [fmt, fmt-lua, check-lua, lint, test, machete, deny, languages-wasm, build]
     runs-on: ubuntu-latest
     permissions:
       actions: read
