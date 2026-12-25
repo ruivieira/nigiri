@@ -467,21 +467,23 @@ impl MemoryStore {
                 render_fact_list(&existing),
             ))));
         }
-        let id = self.unique_id()?;
-        let now = next_timestamp_ms();
-        let view = self.system.put_view(fact_new_view(NewFactView {
-            id: &id,
-            scope: fact.scope,
-            project_id,
-            title,
-            content,
-            tags,
-            source,
-            created_at_ms: now,
-            updated_at_ms: now,
-        }))?;
-        fact_from_view(view)
-            .ok_or_else(|| MemoryError::Invalid("stored fact is not a fact view".to_owned()))
+        with_db_lock(&self.db_path, || {
+            let id = self.unique_id()?;
+            let now = next_timestamp_ms();
+            let view = self.system.put_view(fact_new_view(NewFactView {
+                id: &id,
+                scope: fact.scope,
+                project_id,
+                title,
+                content,
+                tags,
+                source,
+                created_at_ms: now,
+                updated_at_ms: now,
+            }))?;
+            fact_from_view(view)
+                .ok_or_else(|| MemoryError::Invalid("stored fact is not a fact view".to_owned()))
+        })
     }
 
     pub fn update(&self, id: &str, patch: FactPatch) -> Result<Fact, MemoryError> {
