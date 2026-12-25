@@ -1,3 +1,5 @@
+#![allow(clippy::disallowed_methods)]
+
 mod common;
 
 use nigiri_lua::test_support::wait_next;
@@ -20,8 +22,8 @@ use nigiri_agent::template::Vars;
 use nigiri_agent::tools::test_support::{stub_ctx, stub_seed};
 use nigiri_agent::tools::{
     CallOrigin, DescriptionContext, ExecFuture, HeaderFuture, HeaderResult, ParseError, Tool,
-    ToolAudience, ToolContext, ToolExecResult, ToolFilter, ToolInvocation, ToolLive, ToolReach,
-    ToolRegistry, ToolSource, timeout_annotation,
+    ToolAudience, ToolContext, ToolExecResult, ToolFilter, ToolInvocation, ToolLive,
+    ToolOutputMode, ToolReach, ToolRegistry, ToolSource, timeout_annotation,
 };
 use nigiri_agent::{
     AgentEvent, AgentMode, AgentSeed, CallScope, CancelToken, EventSender, ModelSlot,
@@ -134,6 +136,22 @@ impl Tool for UsageTool {
 
 fn fresh_registry() -> Arc<ToolRegistry> {
     Arc::new(ToolRegistry::new())
+}
+
+/// The shell creates the redirect target before `printf` writes to it, so this
+/// waits for a parseable pid, not for the file.
+#[cfg(unix)]
+fn read_pid(path: &Path) -> Pid {
+    poll_until("the job did not publish its process id", || {
+        let pid = std::fs::read_to_string(path).ok()?.parse().ok()?;
+        Pid::from_raw(pid)
+    })
+}
+
+/// The job has to outlive `WAIT`, or it ends on its own and passes for killed.
+#[cfg(unix)]
+fn wait_group_gone(pid: Pid, what: &str) {
+    poll_until(what, || test_kill_process_group(pid).is_err().then_some(()));
 }
 
 fn builtins_host() -> (Arc<ToolRegistry>, PluginHost) {
@@ -3101,18 +3119,10 @@ nigiri.api.register_tool({{
     );
     std::fs::write(&gate, "").unwrap();
 
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    loop {
+    poll_until("plugin-owned callbacks did not run", || {
         let state = exec_tool(&reg, "plugin_job_state", json!({})).unwrap();
-        if state == "plugin-output/7" {
-            break;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "plugin-owned callbacks did not run: {state}"
-        );
-        std::thread::sleep(Duration::from_millis(10));
-    }
+        (state == "plugin-output/7").then_some(())
+    });
 }
 
 #[cfg(unix)]
@@ -3122,42 +3132,19 @@ fn unloading_plugin_kills_its_jobs() {
     let dir = tempfile::tempdir().unwrap();
     let pid_path = dir.path().join("job.pid");
     let src = format!(
-        r#"nigiri.fn.jobstart("printf %s $$ > '{}'; exec sleep 30", {{
+        r#"nigiri.fn.jobstart("printf %s $$ > '{}'; exec sleep 600", {{
             scope = "plugin",
         }})"#,
         pid_path.display()
     );
     host.load_source("plugin_job", &src).unwrap();
 
-    // The shell creates the redirect target before printf writes to it,
-    // so poll until the file holds a parseable pid, not until it exists.
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    let pid = loop {
-        if let Ok(pid) = std::fs::read_to_string(&pid_path)
-            .unwrap_or_default()
-            .parse::<i32>()
-        {
-            break pid;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "plugin job did not publish its process id"
-        );
-        std::thread::sleep(Duration::from_millis(10));
-    };
-    let pid = Pid::from_raw(pid).unwrap();
+    let pid = read_pid(&pid_path);
     assert!(test_kill_process_group(pid).is_ok());
 
     host.unload("plugin_job").unwrap();
 
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    while test_kill_process_group(pid).is_ok() {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "plugin process group survived unload"
-        );
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    wait_group_gone(pid, "plugin process group survived unload");
 }
 
 /// The shell exits at once and leaves `sleep` holding the pipe, so the direct
@@ -3170,38 +3157,18 @@ fn unloading_plugin_kills_a_job_whose_shell_already_exited() {
     let dir = tempfile::tempdir().unwrap();
     let pid_path = dir.path().join("group.pid");
     let src = format!(
-        r#"nigiri.fn.jobstart("sleep 30 & printf %s $$ > '{}'", {{
+        r#"nigiri.fn.jobstart("sleep 600 & printf %s $$ > '{}'", {{
             scope = "plugin",
         }})"#,
         pid_path.display()
     );
     host.load_source("plugin_job", &src).unwrap();
 
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    let pid = loop {
-        if let Ok(pid) = std::fs::read_to_string(&pid_path)
-            .unwrap_or_default()
-            .parse::<i32>()
-        {
-            break Pid::from_raw(pid).unwrap();
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "plugin job did not publish its process group"
-        );
-        std::thread::sleep(Duration::from_millis(10));
-    };
+    let pid = read_pid(&pid_path);
 
     host.unload("plugin_job").unwrap();
 
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    while test_kill_process_group(pid).is_ok() {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "backgrounded process survived unload"
-        );
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    wait_group_gone(pid, "backgrounded process survived unload");
 }
 
 #[test]
@@ -3259,18 +3226,10 @@ nigiri.api.register_tool({{
     host.load_source("job_inspect", &src).unwrap();
     let _id = exec_tool(&reg, "start_listed_job", json!({})).unwrap();
 
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    let state = loop {
+    let state = poll_until("jobinfo never saw the live job", || {
         let state = exec_tool(&reg, "inspect_listed_job", json!({})).unwrap();
-        if state.starts_with("running|") && state.contains("hello-tail") {
-            break state;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "jobinfo never saw the live job: {state}"
-        );
-        std::thread::sleep(Duration::from_millis(10));
-    };
+        (state.starts_with("running|") && state.contains("hello-tail")).then_some(state)
+    });
     assert!(
         state.contains("|true|"),
         "joblist should include the live job, got {state}"
@@ -3297,7 +3256,7 @@ nigiri.api.register_tool({{
     schema = {MINIMAL_SCHEMA},
     audiences = {{ "main" }},
     handler = function()
-        local id = nigiri.fn.jobstart("printf %s $$ > '{pid}'; exec sleep 30", {{
+        local id = nigiri.fn.jobstart("printf %s $$ > '{pid}'; exec sleep 600", {{
             scope = {{ session = "{sid}" }},
         }})
         return tostring(id)
@@ -3309,21 +3268,7 @@ nigiri.api.register_tool({{
     );
     host.load_source("session_job", &src).unwrap();
     let id = exec_tool(&reg, "start_session_job", json!({})).unwrap();
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    let pid = loop {
-        if let Ok(pid) = std::fs::read_to_string(&pid_path)
-            .unwrap_or_default()
-            .parse::<i32>()
-        {
-            break pid;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "session job did not publish its process id"
-        );
-        std::thread::sleep(Duration::from_millis(10));
-    };
-    let pid = Pid::from_raw(pid).unwrap();
+    let pid = read_pid(&pid_path);
     assert!(test_kill_process_group(pid).is_ok());
 
     host.unload("session_job").unwrap();
@@ -3356,14 +3301,7 @@ nigiri.api.register_tool({{
     );
 
     end_session(&host, session, SessionEndReason::Shutdown);
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    while test_kill_process_group(pid).is_ok() {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "end_session must kill the session job"
-        );
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    wait_group_gone(pid, "end_session must kill the session job");
 }
 
 #[cfg(unix)]
@@ -3386,7 +3324,7 @@ nigiri.api.register_tool({{
     schema = {MINIMAL_SCHEMA},
     audiences = {{ "main" }},
     handler = function()
-        shared = nigiri.fn.jobstart("printf %s $$ > '{pid}'; exec sleep 30", {{
+        shared = nigiri.fn.jobstart("printf %s $$ > '{pid}'; exec sleep 600", {{
             scope = {{ session = "{sid}" }},
             shared = true,
         }})
@@ -3438,21 +3376,7 @@ nigiri.api.register_tool({{
     );
     host.load_source("job_watcher", &watcher).unwrap();
 
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    let pid = loop {
-        if let Ok(pid) = std::fs::read_to_string(&pid_path)
-            .unwrap_or_default()
-            .parse::<i32>()
-        {
-            break pid;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "shared job did not publish its process id"
-        );
-        std::thread::sleep(Duration::from_millis(10));
-    };
-    let pid = Pid::from_raw(pid).unwrap();
+    let pid = read_pid(&pid_path);
     assert!(test_kill_process_group(pid).is_ok());
     exec_tool(&reg, "try_stop_shared_with_wrong_session", json!({})).unwrap();
     assert!(
@@ -3465,13 +3389,7 @@ nigiri.api.register_tool({{
         listed, shared,
         "only the shared job crosses the plugin boundary"
     );
-    while test_kill_process_group(pid).is_ok() {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "a shared job must stop for the plugin that listed it"
-        );
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    wait_group_gone(pid, "a shared job must stop for the plugin that listed it");
 
     end_session(&host, session, SessionEndReason::Shutdown);
 }
@@ -3832,7 +3750,7 @@ nigiri.api.register_tool({{
     schema = {MINIMAL_SCHEMA},
     audiences = {{ "main" }},
     handler = function()
-        job_id = nigiri.fn.jobstart("printf %s $$ > '{pid}'; exec sleep 30", {{
+        job_id = nigiri.fn.jobstart("printf %s $$ > '{pid}'; exec sleep 600", {{
             scope = {{ session = "{sid}" }},
         }})
         return tostring(job_id)
@@ -3866,21 +3784,7 @@ local seen
     host.load_source("order_probe", &src).unwrap();
     exec_tool(&reg, "start_order_job", json!({})).unwrap();
 
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    let pid = loop {
-        if let Ok(pid) = std::fs::read_to_string(&pid_path)
-            .unwrap_or_default()
-            .parse::<i32>()
-        {
-            break pid;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "session job did not publish its process id"
-        );
-        std::thread::sleep(Duration::from_millis(10));
-    };
-    let pid = Pid::from_raw(pid).unwrap();
+    let pid = read_pid(&pid_path);
     assert!(test_kill_process_group(pid).is_ok());
 
     end_session(&host, session, SessionEndReason::Shutdown);
@@ -3893,14 +3797,10 @@ local seen
         "SessionEnd handler should see the live job, got {seen}"
     );
 
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    while test_kill_process_group(pid).is_ok() {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "end_session must reap the job after dispatching SessionEnd"
-        );
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    wait_group_gone(
+        pid,
+        "end_session must reap the job after dispatching SessionEnd",
+    );
 }
 
 #[test]
@@ -3983,15 +3883,11 @@ nigiri.api.register_tool({{
         json!({ "dir": dir.display().to_string() }),
     );
 
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    let seen = loop {
-        match exec_tool(&reg, "rm_probe", json!({})) {
-            Ok(seen) if seen != "unset" => break seen,
-            _ if std::time::Instant::now() < deadline => {}
-            other => panic!("SessionEnd probe never settled: {other:?}"),
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    };
+    let seen = poll_until("SessionEnd probe never settled", || {
+        exec_tool(&reg, "rm_probe", json!({}))
+            .ok()
+            .filter(|seen| seen != "unset")
+    });
     assert_eq!(seen, "ok", "fs.rm must not die on a yield boundary");
     assert!(!marker.exists(), "fs.rm should have removed the tree");
 
@@ -6191,6 +6087,38 @@ fn write_tool_append_reports_appended_bytes_and_file_size() {
     );
 }
 
+/// `read` never shows the trailing newline, so an overwrite whose `content`
+/// omits one must not drop it from a file that ended with it. An append is
+/// the file's tail verbatim, so it adds nothing. Full mode is code making the
+/// call, and code means the bytes it passes.
+#[test_case::test_case("alpha\n", "beta", "beta\n", false, ToolOutputMode::Compact ; "overwrite_keeps_a_trailing_newline")]
+#[test_case::test_case("alpha", "beta", "beta", false, ToolOutputMode::Compact ; "overwrite_adds_no_newline_without_one")]
+#[test_case::test_case("alpha\n", "beta", "alpha\nbeta", true, ToolOutputMode::Compact ; "append_stays_verbatim")]
+#[test_case::test_case("", "beta", "beta", false, ToolOutputMode::Compact ; "a_new_file_stays_verbatim")]
+#[test_case::test_case("alpha\n", "beta", "beta", false, ToolOutputMode::Full ; "a_call_from_code_stays_verbatim")]
+fn write_tool_preserves_a_trailing_newline(
+    existing: &str,
+    content: &str,
+    expected: &str,
+    append: bool,
+    output_mode: ToolOutputMode,
+) {
+    let (reg, _host) = builtins_host();
+    let tmp = tempfile::TempDir::new().unwrap();
+    let path = tmp.path().join("notes.txt");
+    if !existing.is_empty() {
+        std::fs::write(&path, existing).unwrap();
+    }
+
+    let input = json!({"path": path, "content": content, "append": append});
+    let inv = reg.get("write").unwrap().tool.parse(&input).unwrap();
+    let mut ctx = stub_ctx(&AgentMode::Build);
+    ctx.output_mode = output_mode;
+    runtime().block_on(inv.execute(&ctx)).output.unwrap();
+
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), expected);
+}
+
 /// The paths are not `.md`: compiling the markdown syntax costs seconds of
 /// CPU in a debug build, which a loaded CI runner stretches past the 30s
 /// restore barrier, and the assertions only read plain text.
@@ -6318,6 +6246,94 @@ fn bash_permission_scopes_split_per_command(command: &str, expected: &[&str]) {
 
     assert!(!scopes.force_prompt, "command: {command}");
     assert_eq!(scopes.scopes, expected, "command: {command}");
+}
+
+/// A command the tree hides must still force a prompt, or an allow rule like
+/// `cat *` runs it. Bash runs `touch m` in every one of these, while the tree
+/// has it as plain text, or inside a string, comment or heredoc that bash ends
+/// earlier.
+#[test_case::test_case("cat <<E\n $(touch m)\nE" ; "heredoc_indented_dollar_paren")]
+#[test_case::test_case("cat <<E\n\t$(touch m)\nE" ; "heredoc_tab_dollar_paren")]
+#[test_case::test_case("cat <<E\n `touch m`\nE" ; "heredoc_indented_backtick")]
+#[test_case::test_case("cat <<-E\n $(touch m)\nE" ; "heredoc_dash_indented")]
+#[test_case::test_case("echo ${x:-`touch m`}" ; "expansion_default_backtick")]
+#[test_case::test_case("echo ${x-`touch m`}" ; "expansion_unset_backtick")]
+#[test_case::test_case("echo ${x:=`touch m`}" ; "expansion_assign_backtick")]
+#[test_case::test_case("echo ${x:-<(touch m)}" ; "expansion_process_substitution")]
+#[test_case::test_case("echo ${x:-${y:-`touch m`}}" ; "nested_expansion_backtick")]
+#[test_case::test_case("echo \"${x:-`touch m`}\"" ; "quoted_expansion_backtick")]
+#[test_case::test_case("[[ x =~ `touch m` ]]" ; "test_regex_backtick")]
+#[test_case::test_case("[[ x =~ (`touch m`) ]]" ; "test_regex_group_backtick")]
+#[test_case::test_case("[[ x = @(`touch m`) ]]" ; "test_pattern_extglob_backtick")]
+#[test_case::test_case("cat <<E\n`touch m` $HOME\nE" ; "heredoc_backtick_before_variable")]
+#[test_case::test_case("cat <<E\n $(touch m) $HOME\nE" ; "heredoc_dollar_paren_before_variable")]
+#[test_case::test_case("cat <<E\n\\\\`touch m`\nE" ; "heredoc_backtick_after_escaped_backslash")]
+#[test_case::test_case("cat <<E\n${x:-'$(touch m)'}\nE" ; "heredoc_expansion_single_quoted")]
+#[test_case::test_case("cat <<E>'f'\nE\ntouch m\nE>'f'" ; "heredoc_delimiter_glued_to_redirect")]
+#[test_case::test_case("cat <<'E'x\nE\ncat <<'F'\nEx\ntouch m\nF" ; "heredoc_delimiter_glued_to_word")]
+#[test_case::test_case("cat <<'E'\nE; cat '\nE\ntouch m\n#'" ; "heredoc_line_starts_with_delimiter")]
+#[test_case::test_case("cat <<E\n\\\\x '$(touch m)' $HOME\nE" ; "heredoc_leading_backslash_single_quoted")]
+#[test_case::test_case("cat <<E\n\\\\x #$(touch m) $HOME\nE" ; "heredoc_leading_backslash_hash")]
+#[test_case::test_case("cat <<A | cat <<'B'\n $(touch m)\nB\nA\nB" ; "heredoc_bodies_swapped")]
+#[test_case::test_case("cat <<E | sh\ntouch m\nE" ; "heredoc_piped_to_shell")]
+#[test_case::test_case("cat <<E && touch m\nE" ; "heredoc_chained_command")]
+#[test_case::test_case("echo \"$\\\n(touch m)\"" ; "string_dollar_paren_split_by_line_break")]
+#[test_case::test_case("echo \"$\\\n{x:-\"'\"}\"; touch m #'" ; "string_expansion_split_by_line_break")]
+#[test_case::test_case("echo \"\\\\`touch m`\"" ; "string_backtick_after_escaped_backslash")]
+#[test_case::test_case("echo \\\\`touch m`" ; "word_backtick_after_escaped_backslash")]
+#[test_case::test_case("echo hi \\\r\ntouch m" ; "escaped_crlf")]
+#[test_case::test_case("echo \"${x:-'`touch m`'}\"" ; "quoted_expansion_single_quoted_backtick")]
+#[test_case::test_case("echo \"${x:-'$(touch m)'}\"" ; "quoted_expansion_single_quoted_dollar_paren")]
+#[test_case::test_case("echo ${x#{}; touch m; echo }" ; "expansion_unbalanced_brace")]
+#[test_case::test_case("echo ${x#a\"}\"}; touch m #\"" ; "expansion_pattern_with_quote")]
+#[test_case::test_case("echo $'\\\\' $(touch m) #'" ; "ansi_c_string_escaped_backslash_substitution")]
+#[test_case::test_case("echo $'\\\\'; touch m #'" ; "ansi_c_string_escaped_backslash_command")]
+#[test_case::test_case("echo \\ #$(touch m)" ; "hash_after_escaped_space")]
+#[test_case::test_case("echo a\\\n#$(touch m)" ; "hash_after_joined_line")]
+#[test_case::test_case("[[ x =~ a'\\'[[ ]]; touch m #' ]]" ; "test_regex_with_quote")]
+#[test_case::test_case("[[ x == ab' ]] && echo ' ]]; echo $(touch m) #'" ; "test_pattern_with_quote")]
+#[test_case::test_case("echo == a; touch m #}" ; "regex_outside_test")]
+fn bash_permission_scopes_prompt_on_hidden_command(command: &str) {
+    let (reg, _host) = builtins_host();
+
+    let input = serde_json::json!({ "command": command });
+    let entry = reg.get("bash").expect("bash registered");
+    let inv = entry.tool.parse(&input).expect("parse failed");
+    let scopes = runtime()
+        .block_on(inv.permission_scopes())
+        .expect("permission_scopes returned None");
+
+    assert!(scopes.force_prompt, "command: {command:?}");
+}
+
+/// Bash never expands single-quoted strings, `$'...'`, comments, a heredoc with
+/// a quoted delimiter or anything after a backslash, so `$(` or a backtick there
+/// is just text and an allowed command stays allowed.
+#[test_case::test_case("cat <<'E'\n $(touch m) `x`\nE" ; "single_quoted_delimiter")]
+#[test_case::test_case("cat <<\"E\"\n $(touch m)\nE" ; "double_quoted_delimiter")]
+#[test_case::test_case("cat <<\\E\n `touch m`\nE" ; "escaped_delimiter")]
+#[test_case::test_case("echo ${x:-default}" ; "plain_expansion")]
+#[test_case::test_case("echo '$(touch m) `x`'" ; "single_quoted_string")]
+#[test_case::test_case("echo $'`touch m` <(x)'" ; "ansi_c_string")]
+#[test_case::test_case("echo hi # $(touch m)" ; "comment")]
+#[test_case::test_case("[[ x =~ ^a.*b$ ]]" ; "plain_test_regex")]
+#[test_case::test_case("git commit -m \"fix \\`foo\\` and \\$(bar)\"" ; "escaped_in_string")]
+#[test_case::test_case("cat <<E\nhi \\`touch m\\` \\$(touch m) $HOME\nE" ; "escaped_in_heredoc")]
+#[test_case::test_case("echo \\`touch m\\`" ; "escaped_in_word")]
+#[test_case::test_case("cat <<'E' > out\n `x`\nE\necho hi" ; "quoted_heredoc_into_file")]
+#[test_case::test_case("cat <<-E\n\thi\n\tE" ; "heredoc_dash_tab_indented_end")]
+#[test_case::test_case("echo ${x%.*}" ; "expansion_pattern")]
+fn bash_permission_scopes_literal_text_stays_allowed(command: &str) {
+    let (reg, _host) = builtins_host();
+
+    let input = serde_json::json!({ "command": command });
+    let entry = reg.get("bash").expect("bash registered");
+    let inv = entry.tool.parse(&input).expect("parse failed");
+    let scopes = runtime()
+        .block_on(inv.permission_scopes())
+        .expect("permission_scopes returned None");
+
+    assert!(!scopes.force_prompt, "command: {command:?}");
 }
 
 fn exec_tool_with_perms(
@@ -10741,4 +10757,19 @@ fn init_lua_script_conflict_does_not_fail_builtin_loads() {
         .expect("script must record the conflict");
     assert!(error.contains(BUILTIN_TOOL), "got: {error}");
     assert!(error.contains("conflicts with plugin"), "got: {error}");
+}
+
+/// Timers wait for the UI, and a headless host never gets one.
+#[test]
+fn a_timer_fires_on_a_headless_host() {
+    let dir = tempfile::tempdir().unwrap();
+    let fired = dir.path().join("fired");
+    let host = PluginHost::start(fresh_registry(), Interaction::None, true).unwrap();
+    host.load_source(
+        "headless_timer",
+        &format!(r#"nigiri.defer_fn(function() nigiri.fs.write({fired:?}, "") end, 0)"#),
+    )
+    .unwrap();
+
+    poll_until("the timer never fired", || fired.exists().then_some(()));
 }

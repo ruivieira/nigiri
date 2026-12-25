@@ -247,6 +247,9 @@ call that scheduled it has ended or was cancelled, which is what a
 self-dismissing toast needs. For repeating work, use a
 `nigiri.async.sleep` loop inside `nigiri.async.spawn`.
 
+A callback that comes due while nigiri is still starting waits for the UI
+to come up, so it can ask the UI things. Without a UI it does not wait.
+
 You get back a handle. Its `:stop()` cancels a callback that has not
 fired yet, which is how you debounce: schedule, then stop and
 reschedule on every new event. An error raised by the callback is
@@ -1966,7 +1969,7 @@ session, so opening one fails with "session not live". The
   - `checkpoint` (`userdata?`) continue the conversation saved by `Session:checkpoint()`
     or `nigiri.agent.load_checkpoint`. Requires `session_read`. Tools and
     permissions still come from the new session.
-  - `model_spec` (`string?`) model spec string to use instead of the parent model.
+  - `model_spec` (`string?`) model spec string to use instead of the parent model. Naming the parent's own model keeps the parent's resolved model, cap included.
   - `system` (`string?`) system prompt. Defaults to empty.
   - `tools` (`table?`) tool definitions array (from `nigiri.agent.tools()`).
   - `local_tools` (`table?`) map of `name -> spec` for Lua-backed tools. Each spec
@@ -2278,10 +2281,12 @@ Close cancels a running prompt before waiting to flush its history. That
 prompt returns `"session closed"` and any partial text.
 
 {result} tells headless clients how the subagent ended and what it found.
+On an error the subagent's tab ends on `reason`, so leave out what its
+transcript already shows. Without one it ends on `llm_output`.
 
 **Parameters:**
 
-- `{result?}` (`table?`) `{ llm_output, is_error }`, the shape a tool handler returns.
+- `{result?}` (`table?`) `{ llm_output, is_error, reason? }`, the shape a tool handler returns, plus the reason.
 
 ---
 
@@ -5631,8 +5636,8 @@ A hook fails by returning `nil, err`, with `err` from `ctx.get_json` or
 - `replay_reasoning` (`boolean`) Sends past assistant reasoning back as
   `reasoning` input items, so a follow-up keeps what the model
   worked out earlier. Only `codec = "openai-responses"` accepts
-  it, and only a provider that takes plaintext reasoning back
-  should set it. Defaults to `false`.
+  it. Set it when the provider takes reasoning back, plaintext or
+  encrypted. Defaults to `false`.
 - `models` (`table`) Static model rows, read once at registration. They
   describe models and add to the runtime list. See
   [model rows](/docs/providers/#model-rows).

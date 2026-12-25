@@ -2045,6 +2045,7 @@ mod tests {
             cost: None,
             started_at: None,
             ended_at: None,
+            error: None,
         }
     }
 

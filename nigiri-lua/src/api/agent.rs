@@ -1191,7 +1191,7 @@ async fn dispatch_child(
 ///   `checkpoint` (userdata?) - continue the conversation saved by `Session:checkpoint()`
 ///     or `nigiri.agent.load_checkpoint`. Requires `session_read`. Tools and
 ///     permissions still come from the new session.
-///   `model_spec` (string?) - model spec string to use instead of the parent model.
+///   `model_spec` (string?) - model spec string to use instead of the parent model. Naming the parent's own model keeps the parent's resolved model, cap included.
 ///   `system` (string?) - system prompt. Defaults to empty.
 ///   `tools` (table?) - tool definitions array (from `nigiri.agent.tools()`).
 ///   `local_tools` (table?) - map of `name -> spec` for Lua-backed tools. Each spec
@@ -1275,25 +1275,29 @@ async fn session(
     let fast: Option<bool> = opts.opt("fast")?;
     let mcp_enabled: bool = opts.opt::<bool>("mcp")?.unwrap_or(false);
 
-    let (model, provider): (Model, Arc<dyn provider::Provider>) = if let Some(ref spec) = model_spec
-    {
-        let mut m = try_pair!(Model::from_spec_with_policy(spec, &agent_ctx.model_policy).await);
-        let p = try_pair!(provider::from_model_async(&mut m, agent_ctx.timeouts).await);
-        (m, Arc::from(p))
-    } else {
-        (
+    let (model, provider): (Model, Arc<dyn provider::Provider>) = match model_spec.as_deref() {
+        // Re-resolving the parent's own spec would drop what the spec cannot
+        // carry, like a session context cap, so the child keeps the parent's
+        // resolved model.
+        Some(spec) if spec == agent_ctx.model.spec() => (
             Model::clone(&agent_ctx.model),
             Arc::clone(&agent_ctx.provider),
-        )
+        ),
+        Some(spec) => {
+            let mut m =
+                try_pair!(Model::from_spec_with_policy(spec, &agent_ctx.model_policy).await);
+            let p = try_pair!(provider::from_model_async(&mut m, agent_ctx.timeouts).await);
+            (m, Arc::from(p))
+        }
+        None => (
+            Model::clone(&agent_ctx.model),
+            Arc::clone(&agent_ctx.provider),
+        ),
     };
-    // Only a model other than the parent's is news. A standalone task shows
-    // it via SubagentInfo on the header; a dispatching caller (batch) gets
-    // the same thing as a live annotation.
-    let spec = model.spec();
-    if let Some(sink) = &agent_ctx.live_sink
-        && let Some(label) = agent_ctx.model.subagent_label(&spec)
-    {
-        let _ = sink.send(ToolLive::Annotation(label.to_owned()));
+    // A standalone task shows its model via SubagentInfo on the header; a
+    // dispatching caller (batch) gets the same thing as a live annotation.
+    if let Some(sink) = &agent_ctx.live_sink {
+        let _ = sink.send(ToolLive::Annotation(model.spec()));
     }
 
     let mut tools_json = match tools_val {
@@ -1795,7 +1799,8 @@ async fn dispatch_racing_live(
         tokio::select! {
             biased;
             done = &mut run => {
-                while let Ok(ev) = rx.try_recv() {
+                rx.close();
+                while let Some(ev) = rx.recv().await {
                     cbs.deliver(ev).await;
                 }
                 return done;
@@ -2529,19 +2534,22 @@ async fn save_to(
 /// prompt returns `"session closed"` and any partial text.
 ///
 /// {result} tells headless clients how the subagent ended and what it found.
+/// On an error the subagent's tab ends on `reason`, so leave out what its
+/// transcript already shows. Without one it ends on `llm_output`.
 ///
-/// @param result table? `{ llm_output, is_error }`, the shape a tool handler returns.
+/// @param result table? `{ llm_output, is_error, reason? }`, the shape a tool handler returns, plus the reason.
 /// @return
 #[lua_fn]
 async fn close(_lua: Lua, this: UserDataRef<LuaSession>, result: Option<Table>) -> LuaResult<()> {
-    if let Some(result) = result {
-        let text = result.opt::<String>("llm_output")?.unwrap_or_default();
-        let result = if result.opt_bool("is_error") == Some(true) {
+    if let Some(table) = result {
+        let text = table.opt::<String>("llm_output")?.unwrap_or_default();
+        let result = if table.opt_bool("is_error") == Some(true) {
             Err(text)
         } else {
             Ok(text)
         };
-        this.cancellation.control.report(result);
+        let reason = table.opt::<String>("reason")?;
+        this.cancellation.control.report(result, reason);
     }
     this.cancellation.close();
     let finished = this.finish();
@@ -2611,7 +2619,7 @@ mod tests {
     use nigiri_providers::model::ThinkingSupport;
     use nigiri_providers::provider::{BoxFuture, Provider};
     use nigiri_providers::{
-        AgentError, ContentBlock, Message, ModelInfo, ProviderEvent, Role, StopReason,
+        AgentError, ContentBlock, FactSource, Message, ModelInfo, ProviderEvent, Role, StopReason,
         StreamResponse, TokenUsage,
     };
     use nigiri_storage::id::SessionRef;
@@ -2636,6 +2644,7 @@ mod tests {
     const SESSION_PROMPT: &str = "work until closed";
     const PARTIAL_TEXT: &str = "partial response";
     const TOOL_OUTPUT: &str = "auth lives in src/auth.rs";
+    const FAILURE_REASON: &str = "the model gave up";
     const SESSION_TIMEOUT: Duration = Duration::from_secs(5);
     const CLOSE_SESSION: &str = "function(sess) sess:close() end";
     const CHECKPOINT_FILE: &str = "toolu_1.json";
@@ -2667,6 +2676,8 @@ mod tests {
     const TOOL_HINT: &str = "Call hinted_tool first.";
     const SESSION_SPEC: &str = "anthropic/claude-sonnet-4-20250514";
     const ASSIGNED_SPEC: &str = "zai/glm-5";
+    const CAPPED_WINDOW: u32 = 128_000;
+    const CAP_KEPT: &str = "a child on the parent's model keeps its session cap";
     // Malformed on purpose: an unknown slug would warm the catalog, which
     // fetches models.dev.
     const STALE_SPEC: &str = "removed-model";
@@ -2817,6 +2828,49 @@ mod tests {
         session.unwrap()
     }
 
+    /// The task plugin names the parent's spec even when the child runs the
+    /// parent's own model, so re-resolving that spec would drop the session cap.
+    #[tokio::test]
+    async fn a_child_named_with_the_parent_model_keeps_the_session_cap() {
+        let lua = Lua::new();
+        let mut ctx = stub_ctx_with(&AgentMode::Build, None, Some(PARENT_ID));
+        let mut capped = (*ctx.model).clone();
+        capped.context_window = CAPPED_WINDOW;
+        capped.sources.context_window = FactSource::Session;
+        ctx.model = Arc::new(capped.clone());
+
+        let opts = lua.create_table().unwrap();
+        opts.set("model_spec", capped.spec()).unwrap();
+        lua.set_app_data(Arc::clone(ToolRegistry::global_arc()));
+        let ctx = lua.create_userdata(LuaCtx::handler(&ctx)).unwrap();
+        let (session, error) = session(
+            lua.clone(),
+            Arc::from(PLUGIN),
+            PluginPermissions::trusted(),
+            LuaEither::Left(ctx.borrow().unwrap()),
+            Some(opts),
+        )
+        .await
+        .unwrap();
+        assert!(error.is_none(), "{error:?}");
+
+        let sess = session.unwrap();
+        let model = {
+            let state = sess.borrow::<LuaSession>().unwrap();
+            state.inner.lock().await.run.params.model.clone()
+        };
+        assert_eq!(model.context_window, CAPPED_WINDOW, "{CAP_KEPT}");
+        assert_eq!(
+            model.sources.context_window,
+            FactSource::Session,
+            "{CAP_KEPT}"
+        );
+
+        close(lua.clone(), sess.borrow().unwrap(), None)
+            .await
+            .unwrap();
+    }
+
     #[test_case(false ; "close")]
     #[test_case(true ; "dispose")]
     #[tokio::test]
@@ -2887,18 +2941,17 @@ mod tests {
         let result = lua.create_table().unwrap();
         result.set("llm_output", TOOL_OUTPUT).unwrap();
         result.set("is_error", is_error).unwrap();
+        result.set("reason", FAILURE_REASON).unwrap();
 
         close(lua.clone(), sess.borrow().unwrap(), Some(result))
             .await
             .unwrap();
 
-        let reported = sess
-            .borrow::<LuaSession>()
-            .unwrap()
-            .cancellation
-            .control
-            .result();
-        assert_eq!(reported, Some(expected));
+        let sess = sess.borrow::<LuaSession>().unwrap();
+        let control = &sess.cancellation.control;
+        let reason = expected.is_err().then(|| FAILURE_REASON.to_owned());
+        assert_eq!(control.failure(), reason);
+        assert_eq!(control.result(), Some(expected));
     }
 
     #[tokio::test]

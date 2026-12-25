@@ -6,6 +6,7 @@ use ratatui::layout::{Position, Rect};
 
 use crate::components::Overlay;
 use crate::components::list_picker::{ListPicker, PickerAction, PickerItem};
+use crate::components::scrollbar::ScrollOwner;
 use crate::repaint::Cadence;
 
 const TITLE: &str = " Plugin List ";
@@ -105,7 +106,7 @@ pub struct PluginList {
 impl PluginList {
     pub fn new(infos: Arc<[PluginInfo]>) -> Self {
         Self {
-            picker: ListPicker::new(),
+            picker: ListPicker::new(ScrollOwner::PluginList),
             infos,
         }
     }
@@ -120,6 +121,10 @@ impl PluginList {
 
     pub fn handle_paste(&mut self, text: &str) {
         self.picker.handle_paste(text);
+    }
+
+    pub fn scroll_to(&mut self, offset: u32) {
+        self.picker.scroll_to(offset);
     }
 
     pub fn handle_key(&mut self, key: KeyEvent) -> PluginListAction {
