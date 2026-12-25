@@ -37,6 +37,7 @@ const SLUG_RETRIES: usize = 16;
 const BUSY_TIMEOUT_MS: u64 = 5_000;
 const MAX_TAG_CHARS: usize = 64;
 const MAX_SEARCH_LIMIT: usize = 100;
+const UNBOUNDED_SEARCH_LIMIT: usize = i64::MAX as usize;
 const LEGACY_DIR: &str = "memories";
 const PROJECTS_DIR: &str = "projects";
 const LEGACY_FACTS_TABLE: &str = "facts";
@@ -593,7 +594,7 @@ impl MemoryStore {
             hits.extend(self.system.search_views(&ViewQuery {
                 text: query.to_owned(),
                 filter,
-                limit: Some(MAX_SEARCH_LIMIT),
+                limit: Some(UNBOUNDED_SEARCH_LIMIT),
             })?);
         }
         let mut scored: Vec<(f64, View)> = Vec::new();
@@ -701,7 +702,11 @@ fn open_system(
 ) -> Result<StoreSystem, MemoryError> {
     match backend {
         MemoryBackend::Sqlite => {
-            let log = SqliteEventLog::open(db_path, EventConfig::default())?;
+            let config = EventConfig {
+                max_search_limit: UNBOUNDED_SEARCH_LIMIT,
+                ..EventConfig::default()
+            };
+            let log = SqliteEventLog::open(db_path, config)?;
             let retrieval = Fts5Retrieval::new(log.clone());
             let renderer = BudgetedRenderer::new(limits.project_chars, limits.user_chars);
             Ok(MemorySystem::new(log, retrieval, NoConsolidation, renderer))
@@ -1230,6 +1235,49 @@ mod tests {
             )
             .unwrap();
         assert!(other.is_empty());
+    }
+
+    #[test]
+    fn search_applies_result_limit_after_tag_filtering() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = MemoryStore::open_with_limits(
+            dir.path(),
+            MemoryLimits {
+                project_chars: 1_000_000,
+                user_chars: 1_000,
+            },
+        )
+        .unwrap();
+        let tagged = store
+            .add(NewFact {
+                scope: Scope::Project,
+                project_id: Some(PROJECT),
+                title: "release 000",
+                content: "body",
+                tags: &["tagged".to_owned()],
+                source: SOURCE_AGENT,
+            })
+            .unwrap();
+        for index in 1..=100 {
+            add(
+                &store,
+                Scope::Project,
+                Some(PROJECT),
+                &format!("release {index:03}"),
+                "body",
+            );
+        }
+        let results = store
+            .search(
+                "release",
+                Some(Scope::Project),
+                Some(PROJECT),
+                &["tagged".to_owned()],
+                1,
+            )
+            .unwrap();
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].id, tagged.id);
     }
 
     #[test]
