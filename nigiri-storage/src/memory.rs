@@ -333,7 +333,7 @@ impl MemoryStore {
             fs::create_dir_all(parent)?;
         }
         let system = open_system(&db_path, options.limits, options.backend)?;
-        migrate_legacy_facts(&db_path, &system)?;
+        with_db_lock(&db_path, || migrate_legacy_facts(&db_path, &system))?;
         Ok(Self {
             system,
             limits: options.limits,
