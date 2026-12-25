@@ -94,6 +94,6 @@ nigiri memory reset [--scope user|project] [--yes]
 
 ## Migration
 
-On open, rows from the legacy `facts` table are copied into event-memory `fact` views, preserving scope, project, title, content, tags, source, and timestamps. The copy is idempotent: ids that already have a view are skipped, and the old `facts` table, its FTS index, and its triggers are left untouched. View versioning is reset to 1 because event-memory owns view versions.
+On open, rows from the legacy `facts` table are copied into event-memory `fact` views, preserving scope, project, title, content, tags, source, and timestamps. Legacy timestamps are converted to milliseconds, so any sub-millisecond precision is not preserved. The copy is idempotent: ids that already have a view are skipped, and the old `facts` table, its FTS index, and its triggers are left untouched. View versioning is reset to 1 because event-memory owns view versions.
 
 On first use of a project, Nigiri also imports legacy Markdown notes from `<state_dir>/projects/<project-id>/memories/*.md` once. The file name becomes the title, the body becomes the content, and frontmatter `tags:` (or the file stem) become tags. The original files are left untouched.
