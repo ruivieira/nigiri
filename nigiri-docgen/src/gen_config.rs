@@ -631,7 +631,7 @@ All of these are added to the system prompt at the start of every session.
 
 ## Memory
 
-The `memory` tool and `/memory` command keep durable facts as `fact` views in an event-memory SQLite database at `<state_dir>/memory.db` (or `memory.path`; `memory.backend` defaults to `sqlite`), scoped to the user or the current project. Legacy fact rows are migrated to views on open. Nigiri injects a bounded memory block into the system prompt at the start of each session, and the agent can search it on demand. Facts are separate from skills and from `AGENTS.md`. See [Memory](/docs/memory/).
+The `memory` tool and `/memory` command keep durable facts as `fact` views in an event-memory SQLite database at `<state_dir>/memory.db` (or `memory.path`), with `memory.backend` defaulting to `sqlite`, scoped to the user or the current project. Legacy fact rows are migrated to views on open. Nigiri injects a bounded memory block into the system prompt at the start of each session, and the agent can search it on demand. Facts are separate from skills and from `AGENTS.md`. See [Memory](/docs/memory/).
 
 Related pages: [Skills](/docs/skills/), [CLI](/docs/cli/), [Providers](/docs/providers/#providers-toml)."
     )
