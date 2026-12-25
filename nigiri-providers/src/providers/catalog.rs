@@ -564,9 +564,7 @@ pub(crate) fn sends_if_available(slug: &str, choice: ThinkingConfig) -> Thinking
 /// gives nothing.
 pub(crate) fn key_vars_if_available() -> Vec<String> {
     match SHARED_CATALOG.get() {
-        Some(catalog) if !catalog.provider_env_keys.is_empty() => {
-            catalog.provider_env_keys.clone()
-        }
+        Some(catalog) if !catalog.provider_env_keys.is_empty() => catalog.provider_env_keys.clone(),
         _ => cached_env_keys(),
     }
 }

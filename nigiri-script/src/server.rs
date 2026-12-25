@@ -19,7 +19,6 @@ use serde_json::Value;
 use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::process::{ChildStderr, ChildStdin, ChildStdout};
 use tokio::sync::{Notify, mpsc, oneshot};
-use tokio::task::AbortHandle;
 use tokio_util::task::AbortOnDropHandle;
 use tracing::{debug, warn};
 
@@ -110,7 +109,7 @@ struct SharedState {
     name: Arc<str>,
     router: Mutex<Router>,
     writer: Mutex<Option<mpsc::UnboundedSender<Vec<u8>>>>,
-    child_abort: Mutex<Option<AbortHandle>>,
+    kill: Notify,
     exit_notify: Notify,
 }
 
@@ -120,14 +119,7 @@ impl SharedState {
     }
 
     fn kill_child(&self) {
-        let guard = self
-            .child_abort
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
-        if let Some(guard) = guard {
-            guard.abort();
-        }
+        self.kill.notify_one();
     }
 
     fn fail(&self, reason: DeadReason) -> ScriptError {
@@ -215,16 +207,11 @@ impl ScriptServer {
                 next_id: 1,
             }),
             writer: Mutex::new(Some(writer)),
-            child_abort: Mutex::new(None),
+            kill: Notify::new(),
             exit_notify: Notify::new(),
         });
-        let watcher = tokio::spawn(child_watch(Arc::clone(&state), ChildGuard::new(child)));
-        *state
-            .child_abort
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Some(watcher.abort_handle());
+        tokio::spawn(child_watch(Arc::clone(&state), ChildGuard::new(child)));
         let tasks = vec![
-            AbortOnDropHandle::new(watcher),
             AbortOnDropHandle::new(tokio::spawn(reader_loop(Arc::clone(&state), stdout))),
             AbortOnDropHandle::new(tokio::spawn(writer_loop(
                 Arc::clone(&state),
@@ -561,7 +548,12 @@ async fn writer_loop(
         }
         .await;
         if let Err(err) = written {
-            state.fail(DeadReason::Io(format!("failed to write request: {err}")));
+            let reason = if err.kind() == io::ErrorKind::BrokenPipe {
+                DeadReason::Exited
+            } else {
+                DeadReason::Io(format!("failed to write request: {err}"))
+            };
+            state.fail(reason);
             return;
         }
     }
