@@ -335,6 +335,10 @@ pub(crate) mod transport {
     pub(crate) const QUERY_SECRET: &str = "sk-not-for-logs";
     pub(crate) const URL_MARKER: &str = "for url";
     const PLAIN_HTTP_RESPONSE: &[u8] = b"HTTP/1.1 200 OK\r\n\r\n";
+    /// The lowest port the kernel's ephemeral range can hand out: Linux starts
+    /// at 32768 and macOS at 49152. A port below it is never picked up by a
+    /// parallel test's `bind(_, 0)` between the probe and the connect.
+    const EPHEMERAL_PORTS_START: u16 = 32_768;
 
     fn loopback_listener() -> (TcpListener, u16) {
         let listener = TcpListener::bind((LOOPBACK_HOST, 0)).unwrap();
@@ -344,7 +348,10 @@ pub(crate) mod transport {
 
     /// A loopback port nothing listens on any more.
     pub(crate) fn closed_port() -> u16 {
-        loopback_listener().1
+        (1..EPHEMERAL_PORTS_START)
+            .rev()
+            .find(|&port| TcpListener::bind((LOOPBACK_HOST, port)).is_ok())
+            .expect("no non-ephemeral loopback port is free")
     }
 
     /// A loopback port where plain HTTP answers, so a TLS handshake to it
