@@ -15,6 +15,7 @@ use crate::components::messages::{ClickOutcome, ScrollPos};
 use crate::components::permission_prompt::ProjectAnswers;
 use crate::components::permissions_picker::{PermissionEntry, PermissionsPickerAction, RuleLayer};
 use crate::components::plan_form::builtin_menu;
+use crate::components::plugin_list::PluginLanguage;
 use crate::components::rewind_picker::RewindEntry;
 use crate::components::split_layout::MIN_CHAT_ROWS;
 use crate::components::usage_modal::{ProviderQuota, UsageFetchState};
@@ -6147,6 +6148,7 @@ fn plugin_list_selection_dispatches_run() {
     let mut app = test_app();
     app.plugin_list = PluginList::new(Arc::from([PluginInfo {
         name: "hello".into(),
+        language: PluginLanguage::Python,
         tool_count: 1,
         error: None,
     }]));
@@ -6155,7 +6157,7 @@ fn plugin_list_selection_dispatches_run() {
     let actions = app.update(Msg::Key(key(KeyCode::Enter)));
     assert!(matches!(
         &actions[..],
-        [Action::RunPlugin { plugin }] if plugin == "hello"
+        [Action::RunPlugin { plugin, language: PluginLanguage::Python }] if plugin == "hello"
     ));
 }
 

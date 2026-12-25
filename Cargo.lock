@@ -4313,6 +4313,7 @@ dependencies = [
  "nigiri-markdown",
  "nigiri-pack",
  "nigiri-providers",
+ "nigiri-script",
  "nigiri-storage",
  "nucleo-matcher",
  "pin-project-lite",
@@ -4470,6 +4471,25 @@ dependencies = [
  "test-case",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "nigiri-script"
+version = "0.0.1"
+dependencies = [
+ "nigiri-agent",
+ "nigiri-config",
+ "nigiri-providers",
+ "nigiri-storage",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "test-case",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "tracing",
 ]
 
 [[package]]

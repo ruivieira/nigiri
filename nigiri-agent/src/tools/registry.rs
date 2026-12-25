@@ -2,7 +2,7 @@
 //! lists that can drift. MCP tools are not in here, they live in [`crate::mcp`].
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;
@@ -94,11 +94,33 @@ impl ToolAudience {
 #[derive(Clone, Debug)]
 pub struct ToolSource {
     pub plugin: Arc<str>,
+    pub script: Option<Arc<str>>,
 }
 
 impl ToolSource {
+    pub fn plugin(plugin: Arc<str>) -> Self {
+        Self {
+            plugin,
+            script: None,
+        }
+    }
+
+    pub fn script(plugin: Arc<str>, script: Arc<str>) -> Self {
+        Self {
+            plugin,
+            script: Some(script),
+        }
+    }
+
+    pub fn is_replaced_by(&self, plugin: &str) -> bool {
+        self.plugin.as_ref() == plugin && self.script.is_none()
+    }
+
     pub fn as_log_field(&self) -> Cow<'static, str> {
-        Cow::Owned(format!("lua:{}", self.plugin))
+        match &self.script {
+            Some(script) => Cow::Owned(format!("script:{}:{script}", self.plugin)),
+            None => Cow::Owned(format!("lua:{}", self.plugin)),
+        }
     }
 }
 
@@ -341,6 +363,19 @@ pub enum RegistryError {
     NameConflict { name: String, existing: String },
 }
 
+#[derive(Clone, Debug)]
+pub struct ToolConflict {
+    pub name: String,
+    pub existing: Option<ToolSource>,
+}
+
+impl ToolConflict {
+    pub fn script_source(&self) -> Option<(&str, &str)> {
+        let source = self.existing.as_ref()?;
+        Some((source.plugin.as_ref(), source.script.as_deref()?))
+    }
+}
+
 impl ToolRegistry {
     pub fn new() -> Self {
         Self {
@@ -415,6 +450,34 @@ impl ToolRegistry {
         Ok(())
     }
 
+    pub fn replace_conflicts(&self, plugin: &str, names: &[String]) -> Vec<ToolConflict> {
+        let snapshot = self.tools.load();
+        let mut seen = HashSet::with_capacity(names.len());
+        let mut duplicates = HashSet::new();
+        let mut conflicts = Vec::new();
+        for name in names {
+            if !seen.insert(name.as_str()) {
+                if duplicates.insert(name.as_str()) {
+                    conflicts.push(ToolConflict {
+                        name: name.clone(),
+                        existing: None,
+                    });
+                }
+                continue;
+            }
+            if let Some(existing) = snapshot
+                .iter()
+                .find(|t| t.name() == name && !t.source.is_replaced_by(plugin))
+            {
+                conflicts.push(ToolConflict {
+                    name: name.clone(),
+                    existing: Some(existing.source.clone()),
+                });
+            }
+        }
+        conflicts
+    }
+
     pub fn replace_plugin(
         &self,
         plugin: &str,
@@ -425,7 +488,7 @@ impl ToolRegistry {
             conflict = None;
             let mut next: Vec<RegisteredTool> = current
                 .iter()
-                .filter(|t| t.source.plugin.as_ref() != plugin)
+                .filter(|t| !t.source.is_replaced_by(plugin))
                 .cloned()
                 .collect();
             for (tool, source) in &new_entries {
@@ -452,6 +515,32 @@ impl ToolRegistry {
 
     pub fn clear_lua(&self) {
         self.tools.store(Arc::default());
+    }
+
+    pub fn remove_tools(&self, names: &[String]) {
+        if names.is_empty() {
+            return;
+        }
+        self.tools.rcu(|current| {
+            current
+                .iter()
+                .filter(|t| !names.iter().any(|name| t.name() == name))
+                .cloned()
+                .collect::<Vec<_>>()
+        });
+    }
+
+    pub fn remove_script(&self, plugin: &str, script: &str) {
+        self.tools.rcu(|current| {
+            current
+                .iter()
+                .filter(|t| {
+                    !(t.source.plugin.as_ref() == plugin
+                        && t.source.script.as_deref() == Some(script))
+                })
+                .cloned()
+                .collect::<Vec<_>>()
+        });
     }
 
     pub fn clear_plugin(&self, plugin: &str) {
@@ -666,9 +755,7 @@ mod tests {
     }
 
     fn lua_source(plugin: &str) -> ToolSource {
-        ToolSource {
-            plugin: plugin.into(),
-        }
+        ToolSource::plugin(plugin.into())
     }
 
     #[test]
@@ -818,6 +905,18 @@ mod tests {
     }
 
     #[test]
+    fn remove_tools_removes_only_named_entries() {
+        let reg = ToolRegistry::new();
+        reg.register(mock("keep"), lua_source("p1")).unwrap();
+        reg.register(mock("drop"), lua_source("p1")).unwrap();
+
+        reg.remove_tools(&["drop".to_owned()]);
+
+        assert!(reg.has("keep"));
+        assert!(!reg.has("drop"));
+    }
+
+    #[test]
     fn replace_plugin_swaps_own_tools() {
         let reg = ToolRegistry::new();
         reg.register(mock("mytool"), lua_source("myplugin"))
@@ -842,6 +941,42 @@ mod tests {
             .replace_plugin("myplugin", vec![(mock("shared"), lua_source("myplugin"))])
             .unwrap_err();
         assert!(matches!(err, RegistryError::NameConflict { .. }));
+    }
+
+    #[test]
+    fn replace_plugin_keeps_script_tools_under_the_same_lua_owner() {
+        let reg = ToolRegistry::new();
+        reg.register(
+            mock("script_tool"),
+            ToolSource::script("myplugin".into(), "my_script".into()),
+        )
+        .unwrap();
+        reg.register(mock("python_tool"), lua_source("myplugin"))
+            .unwrap();
+
+        reg.replace_plugin(
+            "myplugin",
+            vec![(mock("replacement"), lua_source("myplugin"))],
+        )
+        .unwrap();
+
+        assert!(reg.has("script_tool"));
+        assert!(reg.has("replacement"));
+        assert!(!reg.has("python_tool"));
+    }
+
+    #[test]
+    fn remove_script_removes_only_that_script() {
+        let reg = ToolRegistry::new();
+        let first = ToolSource::script("owner".into(), "first".into());
+        let second = ToolSource::script("owner".into(), "second".into());
+        reg.register(mock("a"), first).unwrap();
+        reg.register(mock("b"), second).unwrap();
+
+        reg.remove_script("owner", "first");
+
+        assert!(!reg.has("a"));
+        assert!(reg.has("b"));
     }
 
     #[test]

@@ -16,7 +16,7 @@ mod components;
 mod decor_worker;
 pub use components::command::{BUILTIN_COMMANDS, BuiltinCommand, PluginAccess, SUBMITS_PROMPT};
 pub use components::keybindings;
-pub use components::plugin_list::{PluginInfo, PluginRunOutput, PluginRunner};
+pub use components::plugin_list::{PluginInfo, PluginLanguage, PluginRunOutput, PluginRunner};
 mod highlight;
 pub use highlight::highlight_ansi;
 pub mod image;

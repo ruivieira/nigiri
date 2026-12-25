@@ -1717,12 +1717,7 @@ mod tests {
 
     fn register(registry: &ToolRegistry, tool: Arc<dyn Tool>) {
         registry
-            .register(
-                tool,
-                ToolSource {
-                    plugin: TEST_PLUGIN.into(),
-                },
-            )
+            .register(tool, ToolSource::plugin(TEST_PLUGIN.into()))
             .unwrap();
     }
 

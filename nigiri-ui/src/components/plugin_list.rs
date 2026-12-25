@@ -10,9 +10,25 @@ use crate::repaint::Cadence;
 
 const TITLE: &str = " Plugin List ";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PluginLanguage {
+    Python,
+    Script,
+}
+
+impl PluginLanguage {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Python => "python",
+            Self::Script => "script",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PluginInfo {
     pub name: String,
+    pub language: PluginLanguage,
     pub tool_count: usize,
     pub error: Option<String>,
 }
@@ -24,7 +40,7 @@ pub struct PluginRunOutput {
 }
 
 pub trait PluginRunner: Send + Sync {
-    fn run(&self, plugin: &str) -> Result<PluginRunOutput, String>;
+    fn run(&self, plugin: &str, language: PluginLanguage) -> Result<PluginRunOutput, String>;
 }
 
 fn error_line(error: &str) -> &str {
@@ -36,10 +52,21 @@ fn build_entries(infos: &[PluginInfo]) -> Vec<PluginEntry> {
         .iter()
         .map(|info| PluginEntry {
             name: info.name.clone(),
+            language: info.language,
             detail_text: match &info.error {
-                Some(error) => format!("python \u{00b7} error: {}", error_line(error)),
-                None if info.tool_count == 0 => "python \u{00b7} no tools".into(),
-                None => format!("python \u{00b7} {} tools", info.tool_count),
+                Some(error) => format!(
+                    "{} \u{00b7} error: {}",
+                    info.language.label(),
+                    error_line(error)
+                ),
+                None if info.tool_count == 0 => {
+                    format!("{} \u{00b7} no tools", info.language.label())
+                }
+                None => format!(
+                    "{} \u{00b7} {} tools",
+                    info.language.label(),
+                    info.tool_count
+                ),
             },
         })
         .collect()
@@ -47,12 +74,16 @@ fn build_entries(infos: &[PluginInfo]) -> Vec<PluginEntry> {
 
 pub enum PluginListAction {
     Consumed,
-    Run { plugin: String },
+    Run {
+        plugin: String,
+        language: PluginLanguage,
+    },
     Close,
 }
 
 struct PluginEntry {
     name: String,
+    language: PluginLanguage,
     detail_text: String,
 }
 
@@ -94,7 +125,10 @@ impl PluginList {
     pub fn handle_key(&mut self, key: KeyEvent) -> PluginListAction {
         match self.picker.handle_key(key) {
             PickerAction::Consumed => PluginListAction::Consumed,
-            PickerAction::Select(entry) => PluginListAction::Run { plugin: entry.name },
+            PickerAction::Select(entry) => PluginListAction::Run {
+                plugin: entry.name,
+                language: entry.language,
+            },
             PickerAction::Toggle(..) => PluginListAction::Consumed,
             PickerAction::Close => PluginListAction::Close,
         }
@@ -131,9 +165,15 @@ mod tests {
     use crossterm::event::{KeyCode, KeyEvent};
     use test_case::test_case;
 
-    fn plugin(name: &str, tool_count: usize, error: Option<&str>) -> PluginInfo {
+    fn plugin(
+        name: &str,
+        language: PluginLanguage,
+        tool_count: usize,
+        error: Option<&str>,
+    ) -> PluginInfo {
         PluginInfo {
             name: name.into(),
+            language,
             tool_count,
             error: error.map(str::to_owned),
         }
@@ -141,18 +181,23 @@ mod tests {
 
     fn picker() -> PluginList {
         PluginList::new(Arc::from([
-            plugin("hello", 1, None),
-            plugin("broken", 0, Some("boom\nsecond line")),
-            plugin("empty", 0, None),
+            plugin("hello", PluginLanguage::Python, 1, None),
+            plugin(
+                "broken",
+                PluginLanguage::Script,
+                0,
+                Some("boom\nsecond line"),
+            ),
+            plugin("empty", PluginLanguage::Python, 0, None),
         ]))
     }
 
     #[test]
-    fn entries_show_tool_count_and_error() {
+    fn entries_show_language_tool_count_and_error() {
         let entries = build_entries(&[
-            plugin("hello", 2, None),
-            plugin("empty", 0, None),
-            plugin("broken", 0, Some("bad\nline")),
+            plugin("hello", PluginLanguage::Python, 2, None),
+            plugin("empty", PluginLanguage::Python, 0, None),
+            plugin("broken", PluginLanguage::Script, 0, Some("bad\nline")),
         ]);
         let details: Vec<_> = entries
             .iter()
@@ -163,9 +208,16 @@ mod tests {
             [
                 ("hello", Some("python \u{00b7} 2 tools")),
                 ("empty", Some("python \u{00b7} no tools")),
-                ("broken", Some("python \u{00b7} error: bad")),
+                ("broken", Some("script \u{00b7} error: bad")),
             ]
         );
+    }
+
+    #[test]
+    fn script_entry_shows_script_language() {
+        let entries = build_entries(&[plugin("deploy", PluginLanguage::Script, 3, None)]);
+        assert_eq!(entries[0].label(), "deploy");
+        assert_eq!(entries[0].detail(), Some("script \u{00b7} 3 tools"));
     }
 
     #[test]
@@ -175,7 +227,10 @@ mod tests {
         let action = picker.handle_key(key(KeyCode::Enter));
         assert!(matches!(
             action,
-            PluginListAction::Run { ref plugin } if plugin == "hello"
+            PluginListAction::Run {
+                ref plugin,
+                language: PluginLanguage::Python,
+            } if plugin == "hello"
         ));
         assert!(!picker.is_open());
     }
@@ -198,7 +253,10 @@ mod tests {
         let action = picker.handle_key(key(KeyCode::Enter));
         assert!(matches!(
             action,
-            PluginListAction::Run { ref plugin } if plugin == "broken"
+            PluginListAction::Run {
+                ref plugin,
+                language: PluginLanguage::Script,
+            } if plugin == "broken"
         ));
     }
 }

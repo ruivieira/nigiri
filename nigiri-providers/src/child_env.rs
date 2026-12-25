@@ -219,6 +219,8 @@ mod tests {
     const CATALOG_KEY_ENV: &str = "FIREWORKS_API_KEY";
     const SHARED_CATALOG_KEY_ENV: &str = "HF_TOKEN";
     const UNRELATED_VAR: &str = "NIGIRI_TEST_UNRELATED";
+    const CACHED_CATALOG_KEY_ENV: &str = "NIGIRI_TEST_CACHED_CATALOG_KEY";
+    const GRANTED_CATALOG_KEY_ENV: &str = "NIGIRI_TEST_GRANTED_CATALOG_KEY";
     /// Its plugin never loads in this crate's tests.
     const BUNDLED_KEY_ENV: &str = "MISTRAL_API_KEY";
     #[cfg(unix)]
@@ -265,6 +267,34 @@ mod tests {
                 .any(|v| v == var),
             stripped
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cold_catalog_strips_cached_keys_and_keeps_grants() {
+        let _home = crate::test_support::isolated_home();
+        let cache = nigiri_storage::paths::cache_dir().unwrap();
+        std::fs::write(
+            cache.join(crate::providers::catalog::CATALOG_CACHE_FILE),
+            format!(
+                r#"{{"cached-vendor":{{"env":["{CACHED_CATALOG_KEY_ENV}","{GRANTED_CATALOG_KEY_ENV}","{SHARED_CATALOG_KEY_ENV}"]}}}}"#
+            ),
+        )
+        .unwrap();
+
+        let mut cmd = Command::new("env");
+        cmd.env(CACHED_CATALOG_KEY_ENV, SECRET);
+        cmd.env(SHARED_CATALOG_KEY_ENV, SECRET);
+        cmd.env(UNRELATED_VAR, SECRET);
+        let output = strip_provider_keys(&mut cmd)
+            .env(GRANTED_CATALOG_KEY_ENV, SECRET)
+            .output()
+            .unwrap();
+        let env = String::from_utf8(output.stdout).unwrap();
+        assert!(!env.contains(&format!("{CACHED_CATALOG_KEY_ENV}=")));
+        assert!(env.contains(&format!("{GRANTED_CATALOG_KEY_ENV}={SECRET}")));
+        assert!(env.contains(&format!("{SHARED_CATALOG_KEY_ENV}={SECRET}")));
+        assert!(env.contains(&format!("{UNRELATED_VAR}={SECRET}")));
     }
 
     #[cfg(unix)]

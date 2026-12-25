@@ -15,6 +15,7 @@ use nigiri_agent::tools::ToolRegistry;
 use nigiri_agent::{Cutter, SessionEndReason};
 use nigiri_config::{GatedFile, PluginsConfig, ProjectConfig, RawConfig};
 use nigiri_providers::plugin::{DeclAuthority, keep_granted};
+use nigiri_script::{ScriptRunOutput, ScriptSummary};
 use tokio::runtime::{Builder, EnterGuard, Handle, Runtime, RuntimeFlavor};
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
@@ -66,6 +67,7 @@ fn enter_test_runtime() -> Option<EnterGuard<'static>> {
 }
 
 const PACK_STATE_UNAVAILABLE: &str = "could not read package state: plugin host stopped";
+const SCRIPT_HOST_GONE_ERR: &str = "plugin host is not running";
 const USER_PLUGIN: &str = "user";
 const LIB_PLUGIN: &str = "lib";
 pub const SKIPPED_PLUGIN_WARNING: &str = "skipping plugin lua";
@@ -612,6 +614,28 @@ impl PluginHost {
     /// keyed by plugin name. Used by docgen.
     pub fn plugin_options(&self) -> Result<PluginOptionSpecs, PluginError> {
         self.ask(|reply| Request::CollectPluginOptions { reply })
+    }
+
+    /// Every script plugin registered across loaded plugins, sorted by name.
+    pub fn script_plugins(&self) -> Vec<ScriptSummary> {
+        self.event_handle().script_plugins()
+    }
+
+    /// Runs a script plugin's optional `run` method with empty input.
+    pub fn run_script(&self, name: &str) -> Result<ScriptRunOutput, String> {
+        self.event_handle().run_script(name)
+    }
+
+    /// Rejects the scripts owning `tools` when `plugin` claims the same names,
+    /// so the later plugin can finish loading. Requires every tool to still
+    /// belong to a running script before evicting any.
+    pub fn reject_script_tools(&self, tools: &[String], plugin: &str) -> bool {
+        self.ask(|reply| Request::RejectScriptTools {
+            tools: tools.to_vec(),
+            plugin: plugin.to_owned(),
+            reply,
+        })
+        .unwrap_or(false)
     }
 
     /// Runs a source as the global `init.lua`.
@@ -1235,6 +1259,33 @@ impl EventHandle {
             .ok_or_else(|| "could not read the package lockfile".to_owned())?;
 
         Ok(crate::pack::PackContext::new(declared, installed, active))
+    }
+
+    /// Every script plugin registered across loaded plugins, sorted by name.
+    pub fn script_plugins(&self) -> Vec<ScriptSummary> {
+        let (reply_tx, reply_rx) = sync_channel(1);
+        if self
+            .tx
+            .send(Request::CollectScripts { reply: reply_tx })
+            .is_err()
+        {
+            return Vec::new();
+        }
+        reply_rx.recv().unwrap_or_default()
+    }
+
+    /// Runs a script plugin's optional `run` method with empty input.
+    pub fn run_script(&self, name: &str) -> Result<ScriptRunOutput, String> {
+        let (reply_tx, reply_rx) = sync_channel(1);
+        self.tx
+            .send(Request::RunScript {
+                name: name.to_owned(),
+                reply: reply_tx,
+            })
+            .map_err(|_| SCRIPT_HOST_GONE_ERR.to_owned())?;
+        reply_rx
+            .recv()
+            .map_err(|_| SCRIPT_HOST_GONE_ERR.to_owned())?
     }
 
     /// `session` names the session whose prompt is being built, so content

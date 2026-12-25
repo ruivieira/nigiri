@@ -27,6 +27,7 @@ use nigiri_agent::{
 };
 use nigiri_config::{Effect, PermissionRule, ToolKey, ToolOutputLines};
 use nigiri_lua_macro::{lua_fn, lua_table};
+use nigiri_script::is_valid_tool_name;
 use serde_json::{Value, json};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::oneshot;
@@ -52,7 +53,6 @@ use crate::runtime::{
 };
 use crate::stats::{PluginSkills, StartupStats};
 
-const TOOL_NAME_MAX: usize = 64;
 const TOOL_HANDLER_RETURN_ERR: &str =
     "tool handler must return string or {output=string, is_error?=bool}";
 const TIMEOUT_PARSE_ERR: &str = "register_tool: 'timeout' must be a positive number, 0, or false";
@@ -1728,18 +1728,6 @@ fn normalize_restore_ctx(lua: &Lua, v: Option<&LuaValue>) -> LuaResult<LuaValue>
     Ok(LuaValue::UserData(ud))
 }
 
-fn is_valid_tool_name(name: &str) -> bool {
-    if name.is_empty() || name.len() > TOOL_NAME_MAX {
-        return false;
-    }
-    let mut chars = name.chars();
-    let first = chars.next().unwrap();
-    if !first.is_ascii_alphabetic() && first != '_' {
-        return false;
-    }
-    chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
-}
-
 pub(crate) fn parse_audience(
     audiences: Option<mlua::Table>,
     default: ToolAudience,
@@ -1766,16 +1754,25 @@ pub(crate) fn parse_audience(
     Ok(flags)
 }
 
-fn parse_timeout(spec: &Table) -> LuaResult<Option<Duration>> {
-    let value: LuaValue = spec.get("timeout").unwrap_or(LuaValue::Nil);
+/// Shared timeout value rule: missing, `false` and `0` disable the timeout,
+/// positive numbers are seconds, and anything else can be given the caller's
+/// own error wording.
+pub(crate) fn parse_timeout_value(value: LuaValue) -> Result<Option<Duration>, ()> {
     match value {
         LuaValue::Nil | LuaValue::Boolean(false) => Ok(None),
         LuaValue::Integer(0) => Ok(None),
         LuaValue::Integer(n) if n > 0 => Ok(Some(Duration::from_secs(n as u64))),
-        LuaValue::Number(n) if n > 0.0 && n.is_finite() => Ok(Some(Duration::from_secs(n as u64))),
+        LuaValue::Number(n) if n > 0.0 && n.is_finite() => {
+            Duration::try_from_secs_f64(n).map(Some).map_err(|_| ())
+        }
         LuaValue::Number(0.0) => Ok(None),
-        _ => Err(mlua::Error::runtime(TIMEOUT_PARSE_ERR)),
+        _ => Err(()),
     }
+}
+
+fn parse_timeout(spec: &Table) -> LuaResult<Option<Duration>> {
+    let value: LuaValue = spec.get("timeout").unwrap_or(LuaValue::Nil);
+    parse_timeout_value(value).map_err(|()| mlua::Error::runtime(TIMEOUT_PARSE_ERR))
 }
 
 fn spec_opt<T: mlua::FromLua>(spec: &Table, key: &str, expected: &str) -> LuaResult<Option<T>> {
@@ -2189,6 +2186,7 @@ mod tests {
     use super::*;
     use crate::runtime::test_support::{call_scope, moved_home};
     use crate::runtime::wake_or_fail;
+    use nigiri_script::MAX_TOOL_NAME_LEN;
 
     const BACKGROUND_PARAM: &str = "background";
     const DESCRIBED: &str = "described by the plugin";
@@ -2214,7 +2212,7 @@ mod tests {
     #[test_case::test_case("_leading", true ; "leading_underscore")]
     #[test_case::test_case("_", true ; "single_underscore")]
     #[test_case::test_case("snake_case_123", true ; "snake_with_digits")]
-    #[test_case::test_case(&"a".repeat(TOOL_NAME_MAX), true ; "max_length_ok")]
+    #[test_case::test_case(&"a".repeat(MAX_TOOL_NAME_LEN), true ; "max_length_ok")]
     #[test_case::test_case("", false ; "empty")]
     #[test_case::test_case("../../bash", false ; "path_traversal")]
     #[test_case::test_case("foo bar", false ; "space")]
@@ -2223,7 +2221,7 @@ mod tests {
     #[test_case::test_case("foo.bar", false ; "dot")]
     #[test_case::test_case("foo@bar", false ; "at_sign")]
     #[test_case::test_case("café", false ; "non_ascii")]
-    #[test_case::test_case(&"a".repeat(TOOL_NAME_MAX + 1), false ; "too_long")]
+    #[test_case::test_case(&"a".repeat(MAX_TOOL_NAME_LEN + 1), false ; "too_long")]
     fn tool_name_validation(name: &str, expected: bool) {
         assert_eq!(is_valid_tool_name(name), expected);
     }
@@ -2583,7 +2581,7 @@ mod tests {
         );
         assert_eq!(
             timeout_ok(&lua, LuaValue::Number(0.5)),
-            Some(Duration::from_secs(0))
+            Some(Duration::from_millis(500))
         );
     }
 

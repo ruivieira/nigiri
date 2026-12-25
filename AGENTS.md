@@ -58,6 +58,7 @@ Rust workspace, key crates in root dir:
 - nigiri-storage: Persistent state across runs (e.g. sessions, auth)
 - nigiri-config: User config
 - nigiri-lua: Lua plugin system (API mirrored from neovim for plugin compatibility), built-in plugins in ./plugins dir
+- nigiri-script: Persistent external script plugins over NDJSON stdio, registered from Lua with `nigiri.api.register_script_tool`
 - nigiri-acp: ACP ndjson stdio server
 
 Built-in lua plugins in ./plugins: index (return a compact skeleton of a source file using tree-sitter), languages (Wasm grammars and index specs for the languages not compiled in, loaded lazily), bash, glob, question, skill, memory, webfetch, websearch, todo_write, read, write, edit, task, code_execution (python sandbox), batch.

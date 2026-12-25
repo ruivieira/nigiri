@@ -72,7 +72,7 @@ const QUIRKS: &[(&[&str], ProviderQuirks)] = &[
 ];
 
 const CATALOG_URL: &str = "https://models.dev/api.json";
-const CATALOG_CACHE_FILE: &str = "models-dev-catalog.json";
+pub(crate) const CATALOG_CACHE_FILE: &str = "models-dev-catalog.json";
 const CATALOG_CACHE_TTL: Duration = Duration::from_secs(86400);
 
 const MESSAGES_NPM: &str = "@ai-sdk/anthropic";
@@ -353,6 +353,7 @@ impl CatalogMeta {
 
 pub(crate) struct CatalogData {
     providers: HashMap<String, ProviderData>,
+    provider_env_keys: Vec<String>,
     /// Kept aside for providers that ship a built-in client, since listing them
     /// in `providers` would show them twice in the login pickers. The catalog is
     /// still the only source that keeps up with what they release, so a model
@@ -368,6 +369,7 @@ impl CatalogData {
     fn empty(state_dir: StateDir) -> Self {
         Self {
             providers: HashMap::new(),
+            provider_env_keys: Vec::new(),
             builtin_models: HashMap::new(),
             plan_models: HashMap::new(),
             state_dir,
@@ -376,10 +378,12 @@ impl CatalogData {
 
     fn from_index(index: schema::CatalogIndex, state_dir: &StateDir) -> Self {
         let mut providers = HashMap::new();
+        let mut provider_env_keys = Vec::new();
         let mut builtin_models = HashMap::new();
         let mut plan_models = HashMap::new();
 
         for (provider_id, provider) in index {
+            provider_env_keys.extend(provider.env.iter().cloned());
             if let Some(slug) = plan_slug(&provider_id) {
                 let models = parse_models(&provider.models)
                     .into_iter()
@@ -432,6 +436,7 @@ impl CatalogData {
 
         Self {
             providers,
+            provider_env_keys,
             builtin_models,
             plan_models,
             state_dir: state_dir.clone(),
@@ -552,16 +557,30 @@ pub(crate) fn sends_if_available(slug: &str, choice: ThinkingConfig) -> Thinking
         .unwrap_or(choice)
 }
 
-/// The env var each catalog provider reads its key from, if one is set. A cold
-/// catalog gives nothing, because a fetch here would stall every spawn.
+/// The env var each catalog provider reads its key from, including providers
+/// the catalog does not serve. A loaded catalog answers from memory. Before it
+/// loads, the cache nigiri last wrote supplies the names, so a spawn on a cold
+/// start strips them without waiting for a fetch. A cache that does not exist
+/// gives nothing.
 pub(crate) fn key_vars_if_available() -> Vec<String> {
-    SHARED_CATALOG
-        .get()
-        .into_iter()
-        .flat_map(|catalog| catalog.providers.values())
-        .filter_map(ProviderData::env_key_set)
-        .map(str::to_owned)
-        .collect()
+    match SHARED_CATALOG.get() {
+        Some(catalog) if !catalog.provider_env_keys.is_empty() => catalog.provider_env_keys.clone(),
+        _ => cached_env_keys(),
+    }
+}
+
+fn cached_env_keys() -> Vec<String> {
+    let Some(text) = catalog_cache_path().and_then(|path| fs::read_to_string(path).ok()) else {
+        return Vec::new();
+    };
+    serde_json::from_str::<HashMap<String, schema::ProviderEnv>>(&text)
+        .map(|providers| {
+            providers
+                .into_values()
+                .flat_map(|provider| provider.env)
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// Non-blocking availability check for catalog-backed providers: true only when
@@ -2928,6 +2947,30 @@ mod tests {
     }
 
     #[test]
+    fn warm_env_keys_include_excluded_providers() {
+        let (_tmp, state_dir) = temp_state_dir();
+        let mut providers: CatalogIndex = HashMap::new();
+        providers.insert(
+            "unsupported".into(),
+            CatalogProvider {
+                name: "Unsupported".into(),
+                env: vec!["UNSUPPORTED_VENDOR_KEY".into()],
+                npm: "@ai-sdk/unsupported".into(),
+                api: Some("https://example.invalid/v1".into()),
+                models: HashMap::new(),
+            },
+        );
+
+        let data = CatalogData::from_index(providers, &state_dir);
+
+        assert!(data.providers.is_empty());
+        assert!(
+            data.provider_env_keys
+                .contains(&"UNSUPPORTED_VENDOR_KEY".to_string())
+        );
+    }
+
+    #[test]
     fn available_if_warm_returns_false_when_catalog_cold() {
         assert!(!available_if_warm("opencode-go"));
     }
@@ -2948,6 +2991,13 @@ pub(crate) mod schema {
     pub struct ProviderHead {
         pub npm: String,
         pub api: Option<String>,
+    }
+
+    /// Enough of a [`CatalogProvider`] to list the env vars it reads.
+    #[derive(Deserialize)]
+    pub struct ProviderEnv {
+        #[serde(default)]
+        pub env: Vec<String>,
     }
 
     #[derive(Deserialize, Serialize)]

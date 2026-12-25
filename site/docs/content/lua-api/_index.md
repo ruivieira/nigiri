@@ -460,6 +460,10 @@ nigiri.api.register_tool({ name = "greet", ... })
 nigiri.api.register_prompt_hint({ slot = "tool_usage", content = "..." })
 ```
 
+Script plugins: start a language-agnostic child process that declares
+tools over NDJSON. See `register_script_tool` for the protocol and
+permissions.
+
 ---
 
 ### `nigiri.api.register_tool()` {#nigiri-api-register_tool}
@@ -923,6 +927,95 @@ nigiri.api.register_command({
     end
   end,
 })
+```
+
+---
+
+### `nigiri.api.register_script_tool()` {#nigiri-api-register_script_tool}
+
+```lua
+nigiri.api.register_script_tool({spec})
+```
+
+Register a long-lived script plugin that offers tools over a small NDJSON
+protocol on stdin and stdout, one UTF-8 JSON object per line. Unlike a
+script the model can write, this process stays alive across calls: declare
+its tools once in `register_script_tool`, then call them like any native
+tool.
+
+Each registered script is one child process. It is started when the plugin
+finishes loading and stopped when the plugin is unloaded, reloaded, or
+replaced. A process that exits or crashes is not restarted until
+`/reload`; calls to its tools fail with an error naming the script and tool.
+A script that fails to start or fails the handshake does not fail the Lua
+plugin: it is recorded as a failed script entry and the plugin's Lua tools
+still load.
+
+Wire protocol (protocol version 1): nigiri writes requests such as
+`{"id":1,"method":"tools/list","params":{}}`, `{"id":2,"method":"tools/call",
+"params":{"name":"search","input":{...},"context":{"session_id":...,
+"tool_use_id":...}}}`, and `{"id":3,"method":"run","params":{"input":{},"context":
+{"session_id":null,"tool_use_id":null}}}`. The script answers each request
+on stdout with the same `id`, either `{"id":N,"result":...}` or
+`{"id":N,"error":"message"}`. Logs go to stderr; stdout carries protocol
+only.
+
+The `tools/list` handshake result has `{"protocol":1,"tools":[{"name":
+"search","description":"...","schema":{...},"kind":"execute"}]}`. Tool
+names must match `[A-Za-z_][A-Za-z0-9_]*`, have a non-empty description,
+and a JSON Schema object accepted by the tool schema validator. A
+`tools/call` result is either a string or `{"output":"...",
+"is_error":false}`. An `error` line becomes a tool error. The optional
+`run` method, used by `/plugin`, takes the same result shapes and an
+`error` line shows as its run failure.
+
+Registering a script takes the `run` permission: add `run = true` under
+`[permissions]` in the plugin's `plugin.toml`. Every script tool declares
+`run` to the model and prompts for permission on each call with the
+script's command line as the scope; there is no `skip_permission` switch.
+A plugin that holds `run` can pre-approve calls with
+`nigiri.api.register_permission_rule`.
+
+**Parameters:**
+
+- `{spec}` (`table`) Script specification:
+  - `name` (`string`) Required. Script name, unique across the host:
+    `[A-Za-z0-9_.-]+`, at most 64 characters.
+    Shown in `/plugin` and permission errors.
+  - `command` (`string`) Required. Executable to spawn directly (no
+    shell). A leading `~` is expanded.
+  - `args` (`string[]`) Optional. Arguments passed to `command`. A
+    leading `~` in each argument is expanded.
+  - `cwd` (`string`) Optional. Working directory; a leading `~` is
+    expanded. Defaults to nigiri's current
+    directory when the script is spawned.
+  - `env` (`table`) Optional. Extra environment variables as
+    `{ NAME = "value" }`. Keys must match
+    `[A-Za-z_][A-Za-z0-9_]*` and must not start
+    with `NIGIRI_`; values are passed verbatim.
+    Nigiri sets `NIGIRI_SCRIPT_NAME`,
+    `NIGIRI_VERSION`, and `NIGIRI_PROJECT_DIR`.
+  - `timeout` (`number`) Optional per-call timeout in seconds. Default:
+    60. `0` or `false` disables the per-call
+    timeout; the caller's deadline still applies.
+  - `startup_timeout` (`number`) Optional handshake timeout in seconds.
+    Default: 10. Must be a positive integer.
+
+**Example:**
+
+```lua
+nigiri.api.register_script_tool({
+  name = "notes",
+  command = "python3",
+  args = { "~/scripts/notes.py" },
+  timeout = 30,
+})
+
+-- The script answers tools/list with:
+-- {"id":1,"result":{"protocol":1,"tools":[{
+--   "name":"search","description":"Search notes",
+--   "schema":{"type":"object","properties":{"q":{"type":"string"}}}
+-- }]}}
 ```
 
 ---

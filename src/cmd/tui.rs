@@ -18,7 +18,7 @@ use nigiri_config::{
 use nigiri_lua::{InitFiles, Interaction, PackPlan, PackReport, PluginHost};
 use nigiri_providers::model::Model;
 use nigiri_storage::StateDir;
-use nigiri_ui::{OpenSession, RunOutcome};
+use nigiri_ui::{OpenSession, PluginLanguage, RunOutcome};
 
 use crate::cli::Cli;
 use crate::provider_scripts;
@@ -41,16 +41,32 @@ struct Stack {
     needs_login: bool,
 }
 
-struct PythonPluginRunner;
+struct ScriptPluginRunner {
+    scripts: nigiri_lua::EventHandle,
+}
 
-impl nigiri_ui::PluginRunner for PythonPluginRunner {
-    fn run(&self, plugin: &str) -> Result<nigiri_ui::PluginRunOutput, String> {
-        nigiri_python::run_plugin(plugin)
-            .map(|output| nigiri_ui::PluginRunOutput {
-                text: output.text,
-                is_error: output.is_error,
-            })
-            .map_err(|error| error.to_string())
+impl nigiri_ui::PluginRunner for ScriptPluginRunner {
+    fn run(
+        &self,
+        plugin: &str,
+        language: PluginLanguage,
+    ) -> Result<nigiri_ui::PluginRunOutput, String> {
+        match language {
+            PluginLanguage::Python => nigiri_python::run_plugin(plugin)
+                .map(|output| nigiri_ui::PluginRunOutput {
+                    text: output.text,
+                    is_error: output.is_error,
+                })
+                .map_err(|error| error.to_string()),
+            PluginLanguage::Script => {
+                self.scripts
+                    .run_script(plugin)
+                    .map(|output| nigiri_ui::PluginRunOutput {
+                        text: output.text,
+                        is_error: output.is_error,
+                    })
+            }
+        }
     }
 }
 
@@ -515,7 +531,9 @@ pub async fn run(mut cli: Cli, mut legacy_notice: Option<String>) -> Result<()> 
                 needs_login: stack.needs_login,
                 commands: std::mem::take(&mut stack.commands),
                 plugin_list: std::mem::take(&mut stack.plugin_list).into(),
-                plugin_runner: Arc::new(PythonPluginRunner),
+                plugin_runner: Arc::new(ScriptPluginRunner {
+                    scripts: stack.plugin_host.event_handle(),
+                }),
                 sessions: std::mem::take(&mut tabs),
                 focused,
                 startup_warnings: std::mem::take(&mut warnings),

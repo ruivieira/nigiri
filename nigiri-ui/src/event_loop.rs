@@ -2694,12 +2694,12 @@ impl<'t> EventLoop<'t> {
                 );
             }
             Action::PreparePack(command) => self.start_pack(idx, command),
-            Action::RunPlugin { plugin } => {
+            Action::RunPlugin { plugin, language } => {
                 let session_id = self.sessions[idx].id();
                 let runner = Arc::clone(&self.plugin_runner);
                 let tx = self.plugin_runs_tx.clone();
                 tokio::task::spawn_blocking(move || {
-                    let result = runner.run(&plugin);
+                    let result = runner.run(&plugin, language);
                     let _ = tx.send(PluginRunResult {
                         session_id,
                         plugin,

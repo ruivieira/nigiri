@@ -1699,7 +1699,9 @@ impl App {
             }),
             KeyboardOwner::PluginList => Some(match self.plugin_list.handle_key(key) {
                 PluginListAction::Consumed => vec![],
-                PluginListAction::Run { plugin } => vec![Action::RunPlugin { plugin }],
+                PluginListAction::Run { plugin, language } => {
+                    vec![Action::RunPlugin { plugin, language }]
+                }
                 PluginListAction::Close => vec![],
             }),
             KeyboardOwner::Permissions => {

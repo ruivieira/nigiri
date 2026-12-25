@@ -22,7 +22,7 @@ use nigiri_config::{
 use nigiri_lua::{DiscoveredPackage, InitFiles, Interaction, PluginHost};
 use nigiri_python::PythonHost;
 use nigiri_storage::StateDir;
-use nigiri_ui::PluginInfo;
+use nigiri_ui::{PluginInfo, PluginLanguage};
 
 use crate::cli::{AuthAction, Cli, Command, McpAction, MigrateAction, SessionAction, TrustAction};
 use crate::project_trust;
@@ -133,14 +133,16 @@ async fn load_plugins(
         .collect();
     warnings.extend(host.load_declared_packages(&available, &declared, &config.plugins));
 
-    let plugin_list = {
+    let mut plugin_list = {
         nigiri_python::clear_run_hooks();
         if no_plugins {
             Vec::new()
         } else {
-            load_plugin_list(&mut warnings)
+            load_plugin_list(host, &mut warnings)
         }
     };
+    plugin_list.extend(script_plugin_list(host.script_plugins(), &mut warnings));
+    plugin_list.sort_by(|left, right| left.name.cmp(&right.name));
 
     // Last, so it covers every load above. Taking empties it, so a later
     // `/reload` only reports what that load found.
@@ -161,7 +163,27 @@ fn declared_packages(host: &PluginHost) -> Result<Vec<nigiri_lua::Declared>> {
 const PYTHON_PLUGIN_DIR: &str = "plugins";
 const PYTHON_PLUGIN_EXT: &str = "py";
 
-fn load_plugin_list(warnings: &mut Vec<String>) -> Vec<PluginInfo> {
+fn script_plugin_list(
+    summaries: Vec<nigiri_lua::ScriptSummary>,
+    warnings: &mut Vec<String>,
+) -> Vec<PluginInfo> {
+    summaries
+        .into_iter()
+        .map(|summary| {
+            if let Some(error) = &summary.error {
+                warnings.push(format!("skipping script plugin {}: {error}", summary.name));
+            }
+            PluginInfo {
+                name: summary.name,
+                tool_count: summary.tool_count,
+                error: summary.error,
+                language: PluginLanguage::Script,
+            }
+        })
+        .collect()
+}
+
+fn load_plugin_list(host: &PluginHost, warnings: &mut Vec<String>) -> Vec<PluginInfo> {
     let Ok(config_dir) = nigiri_storage::paths::config_dir() else {
         return Vec::new();
     };
@@ -169,6 +191,7 @@ fn load_plugin_list(warnings: &mut Vec<String>) -> Vec<PluginInfo> {
         &config_dir.join(PYTHON_PLUGIN_DIR),
         Arc::clone(ToolRegistry::global_arc()),
         warnings,
+        |tools, plugin| host.reject_script_tools(tools, plugin),
     )
 }
 
@@ -176,6 +199,7 @@ fn load_plugin_list_from_dir(
     dir: &Path,
     registry: Arc<ToolRegistry>,
     warnings: &mut Vec<String>,
+    mut resolve_conflict: impl FnMut(&[String], &str) -> bool,
 ) -> Vec<PluginInfo> {
     let Ok(entries) = fs::read_dir(dir) else {
         return Vec::new();
@@ -206,11 +230,14 @@ fn load_plugin_list_from_dir(
     };
     let mut infos = Vec::with_capacity(plugins.len());
     for (name, path) in plugins {
-        match host.load_file(&name, &path) {
+        match host
+            .load_file_with_conflict_resolver(&name, &path, |tools| resolve_conflict(tools, &name))
+        {
             Ok(tool_count) => infos.push(PluginInfo {
                 name,
                 tool_count,
                 error: None,
+                language: PluginLanguage::Python,
             }),
             Err(error) => {
                 let message = error.to_string();
@@ -222,6 +249,7 @@ fn load_plugin_list_from_dir(
                     name,
                     tool_count: 0,
                     error: Some(message),
+                    language: PluginLanguage::Python,
                 });
             }
         }
@@ -472,7 +500,10 @@ nigiri.api.register_tool({
         fs::write(dir.path().join("loader_test.py"), TEST_PLUGIN).unwrap();
         let registry = Arc::new(ToolRegistry::new());
         let mut warnings = Vec::new();
-        let infos = load_plugin_list_from_dir(dir.path(), Arc::clone(&registry), &mut warnings);
+        let infos =
+            load_plugin_list_from_dir(dir.path(), Arc::clone(&registry), &mut warnings, |_, _| {
+                false
+            });
         assert!(warnings.is_empty(), "{warnings:?}");
         assert!(registry.has("python_loader_test"));
         assert_eq!(
@@ -481,8 +512,47 @@ nigiri.api.register_tool({
                 name: "loader_test".into(),
                 tool_count: 1,
                 error: None,
+                language: PluginLanguage::Python,
             }]
         );
+    }
+
+    #[test]
+    fn script_plugin_list_maps_entries_and_warns() {
+        let mut warnings = Vec::new();
+        let infos = script_plugin_list(
+            vec![
+                nigiri_lua::ScriptSummary {
+                    name: "notes".into(),
+                    tool_count: 2,
+                    error: None,
+                },
+                nigiri_lua::ScriptSummary {
+                    name: "broken".into(),
+                    tool_count: 0,
+                    error: Some("boom".into()),
+                },
+            ],
+            &mut warnings,
+        );
+        assert_eq!(
+            infos,
+            [
+                PluginInfo {
+                    name: "notes".into(),
+                    tool_count: 2,
+                    error: None,
+                    language: PluginLanguage::Script,
+                },
+                PluginInfo {
+                    name: "broken".into(),
+                    tool_count: 0,
+                    error: Some("boom".into()),
+                    language: PluginLanguage::Script,
+                },
+            ]
+        );
+        assert_eq!(warnings, ["skipping script plugin broken: boom"]);
     }
 
     #[test]
@@ -491,7 +561,10 @@ nigiri.api.register_tool({
         fs::write(dir.path().join("broken.py"), "raise RuntimeError('boom')").unwrap();
         let registry = Arc::new(ToolRegistry::new());
         let mut warnings = Vec::new();
-        let infos = load_plugin_list_from_dir(dir.path(), Arc::clone(&registry), &mut warnings);
+        let infos =
+            load_plugin_list_from_dir(dir.path(), Arc::clone(&registry), &mut warnings, |_, _| {
+                false
+            });
         assert_eq!(infos.len(), 1);
         assert_eq!(infos[0].name, "broken");
         assert_eq!(infos[0].tool_count, 0);
