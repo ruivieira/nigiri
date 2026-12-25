@@ -8,6 +8,7 @@ use std::future::pending;
 use std::path::Path;
 use std::time::Duration;
 
+use nigiri_providers::browser::login_start_url;
 use nigiri_storage::auth::{McpAuthData, load_mcp_auth_async, save_mcp_auth};
 use nigiri_storage::{StateDir, blocking};
 use reqwest::Client;
@@ -334,8 +335,9 @@ async fn wait_for_code(
     callback_scheme: CallbackScheme,
 ) -> Result<CallbackResult, String> {
     let redirect_uri = callback.redirect_uri();
-    let wait_callback = callback.wait_for_callback(state);
-    let launch_failure = browser_launch_failure(auth_url);
+    let start_url = login_start_url(&redirect_uri, state, auth_url);
+    let wait_callback = callback.wait_for_callback(state, auth_url);
+    let launch_failure = browser_launch_failure(&start_url);
     let code = async {
         match interaction {
             Interaction::Cli => {
