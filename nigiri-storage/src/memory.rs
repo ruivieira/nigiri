@@ -46,6 +46,8 @@ CREATE TABLE IF NOT EXISTS migrations (
   done_at    TEXT NOT NULL
 );
 ";
+const TITLE_BODY_SEPARATOR: &str = ": ";
+const LINE_TERMINATOR: &str = "\n";
 
 type StoreSystem = MemorySystem<SqliteEventLog, Fts5Retrieval, NoConsolidation, BudgetedRenderer>;
 
@@ -989,7 +991,12 @@ fn normalize_tag(raw: &str) -> Option<String> {
 }
 
 fn fact_chars(title: &str, content: &str) -> usize {
-    title.chars().count() + content.chars().count()
+    let title = collapse(title);
+    let content = collapse(content);
+    title.chars().count()
+        + TITLE_BODY_SEPARATOR.chars().count()
+        + content.chars().count()
+        + LINE_TERMINATOR.chars().count()
 }
 
 fn collapse(text: &str) -> String {
@@ -1288,6 +1295,50 @@ mod tests {
             )
             .unwrap_err();
         assert!(matches!(update_err, MemoryError::OverBudget(_)));
+    }
+
+    #[test]
+    fn admitted_facts_fit_the_rendered_line_budget() {
+        let tight_dir = tempfile::tempdir().unwrap();
+        let tight = MemoryStore::open_with_limits(
+            tight_dir.path(),
+            MemoryLimits {
+                project_chars: 20,
+                user_chars: 20,
+            },
+        )
+        .unwrap();
+        let err = tight
+            .add(NewFact {
+                scope: Scope::Project,
+                project_id: Some(PROJECT),
+                title: "abcdefgh",
+                content: "ijklmnopqrst",
+                tags: &[],
+                source: SOURCE_AGENT,
+            })
+            .unwrap_err();
+        assert!(matches!(err, MemoryError::OverBudget(_)));
+
+        let roomy_dir = tempfile::tempdir().unwrap();
+        let roomy = MemoryStore::open_with_limits(
+            roomy_dir.path(),
+            MemoryLimits {
+                project_chars: 23,
+                user_chars: 23,
+            },
+        )
+        .unwrap();
+        let fact = add(
+            &roomy,
+            Scope::Project,
+            Some(PROJECT),
+            "abcdefgh",
+            "ijklmnopqrst",
+        );
+        let block = roomy.recall(PROJECT).unwrap();
+        assert!(block.contains(&format!("- {}: {}", fact.title, fact.content)));
+        assert!(!block.contains("more (use memory search)"), "{block}");
     }
 
     #[test]
