@@ -1507,10 +1507,9 @@ mod tests {
 
     #[tokio::test]
     async fn unreachable_server_names_the_cause_without_the_url() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = format!("http://{}", listener.local_addr().unwrap());
-        drop(listener);
-        let mut config = http_config(&base, &[]);
+        // Port 0 is never bindable, so no other test can rebind the address.
+        let base = "http://127.0.0.1:0";
+        let mut config = http_config(base, &[]);
         if let Transport::Http { url, .. } = &mut config.transport {
             url.push_str("?key=secret");
         }
