@@ -42,6 +42,12 @@ const UNBOUNDED_SEARCH_LIMIT: usize = i64::MAX as usize;
 const LEGACY_DIR: &str = "memories";
 const PROJECTS_DIR: &str = "projects";
 const LEGACY_FACTS_TABLE: &str = "facts";
+const LEGACY_FACT_MIGRATIONS_TABLE: &str = "
+CREATE TABLE IF NOT EXISTS legacy_fact_migrations (
+  id          TEXT PRIMARY KEY,
+  migrated_at TEXT NOT NULL
+);
+";
 const MIGRATIONS_TABLE: &str = "
 CREATE TABLE IF NOT EXISTS migrations (
   project_id TEXT PRIMARY KEY,
@@ -698,10 +704,14 @@ impl MemoryStore {
     }
 
     fn raw_connection(&self) -> Result<Connection, MemoryError> {
-        let conn = Connection::open(&self.db_path)?;
-        conn.busy_timeout(Duration::from_millis(BUSY_TIMEOUT_MS))?;
-        Ok(conn)
+        open_connection(&self.db_path)
     }
+}
+
+fn open_connection(db_path: &Path) -> Result<Connection, MemoryError> {
+    let conn = Connection::open(db_path)?;
+    conn.busy_timeout(Duration::from_millis(BUSY_TIMEOUT_MS))?;
+    Ok(conn)
 }
 
 fn lock_path(db_path: &Path) -> PathBuf {
@@ -758,18 +768,26 @@ fn migrate_legacy_facts(db_path: &Path, system: &StoreSystem) -> Result<(), Memo
     let Some(rows) = read_legacy_fact_rows(db_path)? else {
         return Ok(());
     };
+    let conn = open_connection(db_path)?;
+    conn.execute_batch(LEGACY_FACT_MIGRATIONS_TABLE)?;
     for row in rows {
+        if legacy_fact_migrated(&conn, &row.id)? {
+            continue;
+        }
         if system.get_view(&ViewId::new(row.id.as_str()))?.is_some() {
+            record_legacy_fact_migration(&conn, &row.id)?;
             continue;
         }
         let Some(scope) = Scope::parse(row.scope.trim()) else {
             tracing::warn!(id = %row.id, scope = %row.scope, "memory: skipping legacy fact with unknown scope");
+            record_legacy_fact_migration(&conn, &row.id)?;
             continue;
         };
         let project_id = match normalize_project_id(scope, row.project_id.as_deref()) {
             Ok(project_id) => project_id,
             Err(error) => {
                 tracing::warn!(id = %row.id, error = %error, "memory: skipping malformed legacy fact row");
+                record_legacy_fact_migration(&conn, &row.id)?;
                 continue;
             }
         };
@@ -786,13 +804,33 @@ fn migrate_legacy_facts(db_path: &Path, system: &StoreSystem) -> Result<(), Memo
             updated_at_ms: rfc3339_to_ms(&row.updated_at),
         });
         match system.put_view(view) {
-            Ok(_) => {}
+            Ok(_) => record_legacy_fact_migration(&conn, &row.id)?,
             Err(EventError::InvalidInput(message)) => {
                 tracing::warn!(id = %row.id, error = %message, "memory: skipping malformed legacy fact row");
+                record_legacy_fact_migration(&conn, &row.id)?;
             }
             Err(error) => return Err(error.into()),
         }
     }
+    Ok(())
+}
+
+fn legacy_fact_migrated(conn: &Connection, id: &str) -> Result<bool, MemoryError> {
+    let migrated = conn
+        .query_row(
+            "SELECT 1 FROM legacy_fact_migrations WHERE id = ?1",
+            params![id],
+            |_| Ok(()),
+        )
+        .optional()?;
+    Ok(migrated.is_some())
+}
+
+fn record_legacy_fact_migration(conn: &Connection, id: &str) -> Result<(), MemoryError> {
+    conn.execute(
+        "INSERT OR IGNORE INTO legacy_fact_migrations (id, migrated_at) VALUES (?1, ?2)",
+        params![id, now_rfc3339()],
+    )?;
     Ok(())
 }
 
@@ -1774,6 +1812,12 @@ mod tests {
             )
             .unwrap();
         assert_eq!(old_version, 7);
+
+        reopened.delete("legacy-project").unwrap();
+        drop(reopened);
+        let reopened = MemoryStore::open(dir.path()).unwrap();
+        assert!(reopened.get("legacy-project").unwrap().is_none());
+        assert_eq!(reopened.list(None, Some(PROJECT)).unwrap().len(), 2);
     }
 
     #[test]
