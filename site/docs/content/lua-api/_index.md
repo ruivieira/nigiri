@@ -7,28 +7,28 @@ group = "Reference"
 
 # Lua API
 
-Maki plugins are plain Lua files. Everything a plugin can touch lives under
-one global table: `maki`. This reference documents every module, function,
-and method. It is generated straight from the source code by `maki-docgen`.
+Nigiri plugins are plain Lua files. Everything a plugin can touch lives under
+one global table: `nigiri`. This reference documents every module, function,
+and method. It is generated straight from the source code by `nigiri-docgen`.
 For where plugin files live and how to load them, read the
 [Plugins guide](/docs/plugins/) first.
 
-The API tries to mirror Neovim as much as possible (`maki.fs`, `maki.uv`,
-`maki.treesitter`, `maki.keymap`, `maki.base64`), signatures are kept identical
+The API tries to mirror Neovim as much as possible (`nigiri.fs`, `nigiri.uv`,
+`nigiri.treesitter`, `nigiri.keymap`, `nigiri.base64`), signatures are kept identical
 so code can be copy-pasted between the two without too many modifications.
 
 Plugins run compiled to native code (Luau JIT). If you are debugging a
-plugin and want full backtraces, start maki with `--no-jit`: it runs your
+plugin and want full backtraces, start nigiri with `--no-jit`: it runs your
 Lua on the interpreter with complete debug info instead.
 
 A small plugin looks like this:
 
 ```lua
-maki.api.register_command({
+nigiri.api.register_command({
   name = "greet",
   description = "Say hello from Lua",
   handler = function()
-    maki.ui.flash("hello from a plugin!")
+    nigiri.ui.flash("hello from a plugin!")
   end,
 })
 ```
@@ -42,9 +42,9 @@ One convention to remember: fallible runtime operations return a
 `(value, err)` pair instead of throwing. Check `err` before using `value`:
 
 ```lua
-local text, err = maki.fs.read("config.json")
+local text, err = nigiri.fs.read("config.json")
 if err then
-  maki.log.error("read failed: " .. err)
+  nigiri.log.error("read failed: " .. err)
   return
 end
 ```
@@ -59,9 +59,9 @@ this reference names the permission it needs. A gated call without its
 permission raises `permission denied: '<name>' not granted for this plugin`.
 Inside an action of your plugin, a call also raises when the `capability`
 of the action leaves its permission out, see
-`maki.api.register_action`.
+`nigiri.api.register_action`.
 
-- `fs_read`: reading files, and locating the directories maki keeps them in
+- `fs_read`: reading files, and locating the directories nigiri keeps them in
 - `fs_write`: creating, changing, and removing files
 - `net`: outbound network requests
 - `run`: starting processes
@@ -73,10 +73,10 @@ of the action leaves its permission out, see
 - `input`: changing the chat input, which is what your next Enter sends
 
 Grants come from a `plugin.toml` next to the Lua file (for
-`~/.config/maki/init.lua` that is `~/.config/maki/plugin.toml`):
+`~/.config/nigiri/init.lua` that is `~/.config/nigiri/plugin.toml`):
 
 ```toml
-min_maki_version = "0.4.12"
+min_nigiri_version = "0.4.12"
 
 [permissions]
 fs_read = true
@@ -93,21 +93,21 @@ input = true
 
 The rules:
 
-- No `plugin.toml` at all: every permission is denied, and maki logs a
+- No `plugin.toml` at all: every permission is denied, and nigiri logs a
   warning at load time.
 - `plugin.toml` exists: permissions default to granted. Set a key to
   `false` to revoke it. An empty file grants everything.
 - Invalid TOML: everything denied, with a warning in the log.
-- A package, or a plugin maki ships, is read the other way round: a key it
+- A package, or a plugin nigiri ships, is read the other way round: a key it
   does not name is not requested, so its `plugin.toml` lists everything it
   uses. Only a `plugin.toml` you wrote yourself defaults to granted.
 - `net_hosts` narrows `net = true` to a host allowlist, such as
   `["api.acme.com", "*.acme.dev"]`. Without it, `net` reaches any public
   host. A plugin that registers a provider must set it. See
   [Plugin egress](/docs/permissions/#plugin-egress-net-hosts).
-- `min_maki_version` is optional and takes a plain semantic version as a lower
+- `min_nigiri_version` is optional and takes a plain semantic version as a lower
   bound, so ranges do not work. When the field is invalid or the running
-  version is older, Maki skips the Lua in that directory and warns at startup
+  version is older, Nigiri skips the Lua in that directory and warns at startup
   instead of failing. The same floor applies to an installed package, which is
   skipped while the rest keep loading. `--no-plugins` still skips every user
   plugin at once.
@@ -116,61 +116,62 @@ The rules:
 
 | Module | What it is for |
 | --- | --- |
-| [`maki`](#maki) | The global entry point. |
-| [`maki.pack`](#maki-pack) | Declare global packages and inspect package state. |
-| [`maki.api`](#maki-api) | Plugin registration. |
-| [`maki.plan`](#maki-plan) | Plan-mode surface for plugins. |
-| [`maki.agent`](#maki-agent) | Subagent primitives for plugins that need to talk to an LLM. |
-| [`maki.agent.Session`](#maki-agent-Session) | A subagent session with its own conversation history. |
-| [`maki.async`](#maki-async) | Tools for running things concurrently in Lua plugins. |
-| [`maki.async.Semaphore`](#maki-async-Semaphore) | A counting semaphore for limiting how many tasks run at once. |
-| [`maki.async.Permit`](#maki-async-Permit) | One slot in a semaphore, obtained from `Semaphore:acquire()`. |
-| [`maki.async.Task`](#maki-async-Task) | Handle returned by `maki.async.spawn`. |
-| [`maki.base64`](#maki-base64) | Base64 encoding and decoding, modelled after `vim.base64`. |
-| [`maki.env`](#maki-env) | Paths to maki's own directories (config, state, logs, legacy). |
-| [`maki.fn`](#maki-fn) | Process and environment helpers, modeled after Neovim's `vim.fn` job control. |
-| [`maki.fs`](#maki-fs) | File-system utilities, modelled after `vim.fs` and `vim.uv`. |
-| [`maki.image`](#maki-image) | Small building blocks for working with images: probe metadata, decode pixels, resize, and encode back to bytes. |
-| [`maki.image.Image`](#maki-image-Image) | An image you can inspect, resize, and re-encode. |
-| [`maki.interpreter`](#maki-interpreter) | Run Python code in a memory-safe, time-limited sandbox. |
-| [`maki.json`](#maki-json) | JSON encoding, decoding, and schema validation. |
-| [`maki.json.SchemaValidator`](#maki-json-SchemaValidator) | A compiled JSON Schema validator. |
-| [`maki.keymap`](#maki-keymap) | Key mappings, modeled after `vim.keymap`. |
-| [`maki.log`](#maki-log) | Structured logging for plugins. |
-| [`maki.model`](#maki-model) | The model behind the focused session. |
-| [`maki.net`](#maki-net) | HTTP, plain TCP, and Unix sockets for plugins. |
-| [`maki.net.Conn`](#maki-net-Conn) | A TCP or Unix socket connection, from `maki.net.connect`, `maki.net.connect_unix` or `Listener:accept`. |
-| [`maki.net.Listener`](#maki-net-Listener) | A Unix socket listener opened by `maki.net.listen_unix`. |
-| [`maki.provider`](#maki-provider) | Providers implemented in Lua. |
-| [`maki.provider.auth`](#maki-provider-auth) | Credential storage for the providers this plugin registered. |
-| [`maki.session`](#maki-session) | Host session primitives. |
-| [`maki.Timer`](#maki-Timer) | Handle returned by `maki.defer_fn`. |
-| [`maki.task`](#maki-task) | The subagents of the focused session and their transcripts. |
-| [`maki.text`](#maki-text) | Text utilities: format conversion, UTF-8 decoding and the fuzzy matcher the built-in pickers use. |
-| [`maki.treesitter`](#maki-treesitter) | Tree-sitter parsing and query API. |
-| [`maki.treesitter.language`](#maki-treesitter-language) | Language registry for tree-sitter grammars. |
-| [`maki.treesitter.query`](#maki-treesitter-query) | Query compilation and lookup. |
-| [`maki.treesitter.Query`](#maki-treesitter-Query) | A compiled tree-sitter query. |
-| [`maki.treesitter.Tree`](#maki-treesitter-Tree) | A parsed syntax tree. |
-| [`maki.treesitter.Node`](#maki-treesitter-Node) | A single node in a parsed syntax tree. |
-| [`maki.treesitter.LanguageTree`](#maki-treesitter-LanguageTree) | Manages parsing of a source string for a single language. |
-| [`maki.ui`](#maki-ui) | Functions for building interactive UI. |
-| [`maki.ui.Win`](#maki-ui-Win) | Handle to a floating or split window. |
-| [`maki.ui.Buf`](#maki-ui-Buf) | A content buffer that holds styled lines of text. |
-| [`maki.uv`](#maki-uv) | System and environment utilities, modelled after `vim.uv`. |
-| [`maki.version`](#maki-version) | Version parsing and comparison with the same API as Neovim's `vim.version`. |
-| [`maki.yaml`](#maki-yaml) | YAML encoding and decoding. |
+| [`nigiri`](#nigiri) | The global entry point. |
+| [`nigiri.pack`](#nigiri-pack) | Declare global packages and inspect package state. |
+| [`nigiri.api`](#nigiri-api) | Plugin registration. |
+| [`nigiri.plan`](#nigiri-plan) | Plan-mode surface for plugins. |
+| [`nigiri.agent`](#nigiri-agent) | Subagent primitives for plugins that need to talk to an LLM. |
+| [`nigiri.agent.Session`](#nigiri-agent-Session) | A subagent session with its own conversation history. |
+| [`nigiri.async`](#nigiri-async) | Tools for running things concurrently in Lua plugins. |
+| [`nigiri.async.Semaphore`](#nigiri-async-Semaphore) | A counting semaphore for limiting how many tasks run at once. |
+| [`nigiri.async.Permit`](#nigiri-async-Permit) | One slot in a semaphore, obtained from `Semaphore:acquire()`. |
+| [`nigiri.async.Task`](#nigiri-async-Task) | Handle returned by `nigiri.async.spawn`. |
+| [`nigiri.base64`](#nigiri-base64) | Base64 encoding and decoding, modelled after `vim.base64`. |
+| [`nigiri.env`](#nigiri-env) | Paths to nigiri's own directories (config, state, logs, legacy). |
+| [`nigiri.fn`](#nigiri-fn) | Process and environment helpers, modeled after Neovim's `vim.fn` job control. |
+| [`nigiri.fs`](#nigiri-fs) | File-system utilities, modelled after `vim.fs` and `vim.uv`. |
+| [`nigiri.image`](#nigiri-image) | Small building blocks for working with images: probe metadata, decode pixels, resize, and encode back to bytes. |
+| [`nigiri.image.Image`](#nigiri-image-Image) | An image you can inspect, resize, and re-encode. |
+| [`nigiri.interpreter`](#nigiri-interpreter) | Run Python code in a memory-safe, time-limited sandbox. |
+| [`nigiri.json`](#nigiri-json) | JSON encoding, decoding, and schema validation. |
+| [`nigiri.json.SchemaValidator`](#nigiri-json-SchemaValidator) | A compiled JSON Schema validator. |
+| [`nigiri.keymap`](#nigiri-keymap) | Key mappings, modeled after `vim.keymap`. |
+| [`nigiri.log`](#nigiri-log) | Structured logging for plugins. |
+| [`nigiri.memory`](#nigiri-memory) | Durable memory facts stored in SQLite, scoped to the user or the active project. |
+| [`nigiri.model`](#nigiri-model) | The model behind the focused session. |
+| [`nigiri.net`](#nigiri-net) | HTTP, plain TCP, and Unix sockets for plugins. |
+| [`nigiri.net.Conn`](#nigiri-net-Conn) | A TCP or Unix socket connection, from `nigiri.net.connect`, `nigiri.net.connect_unix` or `Listener:accept`. |
+| [`nigiri.net.Listener`](#nigiri-net-Listener) | A Unix socket listener opened by `nigiri.net.listen_unix`. |
+| [`nigiri.provider`](#nigiri-provider) | Providers implemented in Lua. |
+| [`nigiri.provider.auth`](#nigiri-provider-auth) | Credential storage for the providers this plugin registered. |
+| [`nigiri.session`](#nigiri-session) | Host session primitives. |
+| [`nigiri.Timer`](#nigiri-Timer) | Handle returned by `nigiri.defer_fn`. |
+| [`nigiri.task`](#nigiri-task) | The subagents of the focused session and their transcripts. |
+| [`nigiri.text`](#nigiri-text) | Text utilities: format conversion, UTF-8 decoding and the fuzzy matcher the built-in pickers use. |
+| [`nigiri.treesitter`](#nigiri-treesitter) | Tree-sitter parsing and query API. |
+| [`nigiri.treesitter.language`](#nigiri-treesitter-language) | Language registry for tree-sitter grammars. |
+| [`nigiri.treesitter.query`](#nigiri-treesitter-query) | Query compilation and lookup. |
+| [`nigiri.treesitter.Query`](#nigiri-treesitter-Query) | A compiled tree-sitter query. |
+| [`nigiri.treesitter.Tree`](#nigiri-treesitter-Tree) | A parsed syntax tree. |
+| [`nigiri.treesitter.Node`](#nigiri-treesitter-Node) | A single node in a parsed syntax tree. |
+| [`nigiri.treesitter.LanguageTree`](#nigiri-treesitter-LanguageTree) | Manages parsing of a source string for a single language. |
+| [`nigiri.ui`](#nigiri-ui) | Functions for building interactive UI. |
+| [`nigiri.ui.Win`](#nigiri-ui-Win) | Handle to a floating or split window. |
+| [`nigiri.ui.Buf`](#nigiri-ui-Buf) | A content buffer that holds styled lines of text. |
+| [`nigiri.uv`](#nigiri-uv) | System and environment utilities, modelled after `vim.uv`. |
+| [`nigiri.version`](#nigiri-version) | Version parsing and comparison with the same API as Neovim's `vim.version`. |
+| [`nigiri.yaml`](#nigiri-yaml) | YAML encoding and decoding. |
 
-## maki {#maki}
+## nigiri {#nigiri}
 
 The global entry point. Every API lives under this table.
 
 ---
 
-### `maki.setup()` {#maki-setup}
+### `nigiri.setup()` {#nigiri-setup}
 
 ```lua
-maki.setup({config})
+nigiri.setup({config})
 ```
 
 Apply your personal configuration. This is only available inside `init.lua` (not in plugins) and can be called at most once. The table accepts the same keys as the Configuration reference.
@@ -182,7 +183,7 @@ Apply your personal configuration. This is only available inside `init.lua` (not
 **Example:**
 
 ```lua
-maki.setup({
+nigiri.setup({
 model = "opus",
 keymaps = false,
 })
@@ -190,15 +191,15 @@ keymaps = false,
 
 ---
 
-### `maki.split()` {#maki-split}
+### `nigiri.split()` {#nigiri-split}
 
 ```lua
-maki.split({s}, {sep}, {opts?})
+nigiri.split({s}, {sep}, {opts?})
 ```
 
 Split {s} at each occurrence of {sep} and return the pieces as a
 list. Mirrors Neovim's `vim.split`, so code using it can be copied
-between Neovim and maki. {sep} is a Lua pattern unless `plain` is
+between Neovim and nigiri. {sep} is a Lua pattern unless `plain` is
 set; an empty {sep} splits into single characters.
 
 **Parameters:**
@@ -214,17 +215,17 @@ set; an empty {sep} splits into single characters.
 **Example:**
 
 ```lua
-maki.split("a,b,c", ",")                   -- { "a", "b", "c" }
-maki.split("x*y*z", "*", { plain = true }) -- { "x", "y", "z" }
-maki.split("\nhello\nworld\n", "\n", { trimempty = true }) -- { "hello", "world" }
+nigiri.split("a,b,c", ",")                   -- { "a", "b", "c" }
+nigiri.split("x*y*z", "*", { plain = true }) -- { "x", "y", "z" }
+nigiri.split("\nhello\nworld\n", "\n", { trimempty = true }) -- { "hello", "world" }
 ```
 
 ---
 
-### `maki.packadd()` {#maki-packadd}
+### `nigiri.packadd()` {#nigiri-packadd}
 
 ```lua
-maki.packadd({name})
+nigiri.packadd({name})
 ```
 
 Load an installed package that is not active.
@@ -235,18 +236,18 @@ Load an installed package that is not active.
 
 ---
 
-### `maki.defer_fn()` {#maki-defer_fn}
+### `nigiri.defer_fn()` {#nigiri-defer_fn}
 
 ```lua
-maki.defer_fn({callback}, {ms})
+nigiri.defer_fn({callback}, {ms})
 ```
 
 Run {callback} once after {ms} milliseconds. It fires even if the tool
 call that scheduled it has ended or was cancelled, which is what a
 self-dismissing toast needs. For repeating work, use a
-`maki.async.sleep` loop inside `maki.async.spawn`.
+`nigiri.async.sleep` loop inside `nigiri.async.spawn`.
 
-A callback that comes due while maki is still starting waits for the UI
+A callback that comes due while nigiri is still starting waits for the UI
 to come up, so it can ask the UI things. Without a UI it does not wait.
 
 You get back a handle. Its `:stop()` cancels a callback that has not
@@ -259,16 +260,16 @@ logged and dropped, since nobody is waiting for a result.
 - `{callback}` (`function`) Called with no arguments.
 - `{ms}` (`integer`) Delay in milliseconds. Zero fires on the next tick.
 
-**Returns:** ([`maki.Timer`](#maki-Timer)) Handle with `:stop()` to cancel before it fires.
+**Returns:** ([`nigiri.Timer`](#nigiri-Timer)) Handle with `:stop()` to cancel before it fires.
 
 **Example:**
 
 ```lua
 -- A toast that dismisses itself 4 seconds later:
-local buf = maki.ui.buf({ scratch = true })
+local buf = nigiri.ui.buf({ scratch = true })
 buf:line("copied!")
-local win = maki.ui.open_win(buf, { split = "right", width = 20, height = 3 })
-maki.defer_fn(function() win:close() end, 4000)
+local win = nigiri.ui.open_win(buf, { split = "right", width = 20, height = 3 })
+nigiri.defer_fn(function() win:close() end, 4000)
 
 -- Repaint only after the user has stopped typing for half a second:
 local pending
@@ -276,24 +277,24 @@ local function repaint_soon()
   if pending then
     pending:stop()
   end
-  pending = maki.defer_fn(repaint, 500)
+  pending = nigiri.defer_fn(repaint, 500)
 end
 ```
 
 ---
 
-### `maki.notify()` {#maki-notify}
+### `nigiri.notify()` {#nigiri-notify}
 
 ```lua
-maki.notify({msg}, {level?}, {opts?})
+nigiri.notify({msg}, {level?}, {opts?})
 ```
 
-Show a one line notice. By default it goes to `maki.ui.flash`, with
+Show a one line notice. By default it goes to `nigiri.ui.flash`, with
 `{opts.title}` in front of the message when you pass one. Without a UI
-(`maki -p`, the sdk, ACP), the notice goes to the log.
+(`nigiri -p`, the sdk, ACP), the notice goes to the log.
 
 There is one handler for the whole process. Once a plugin calls
-`maki.set_notify_handler`, notices from every plugin go through it.
+`nigiri.set_notify_handler`, notices from every plugin go through it.
 That is how a UI plugin turns flashes into stacked toasts without
 any of the callers knowing about it.
 
@@ -308,25 +309,25 @@ any of the callers knowing about it.
 **Example:**
 
 ```lua
-maki.notify("saved!")
-maki.notify("build failed", "error", { title = "make" })
+nigiri.notify("saved!")
+nigiri.notify("build failed", "error", { title = "make" })
 ```
 
 ---
 
-### `maki.set_notify_handler()` {#maki-set_notify_handler}
+### `nigiri.set_notify_handler()` {#nigiri-set_notify_handler}
 
 ```lua
-maki.set_notify_handler({handler})
+nigiri.set_notify_handler({handler})
 ```
 
-Install the handler that every `maki.notify` call in the process goes
+Install the handler that every `nigiri.notify` call in the process goes
 through, in place of the default flash. Pass `nil` to put the default
 back.
 
 The handler runs on the Lua thread, so keep it short and hand real
-work to `maki.async.run`. If it raises an error, the error is logged
-and the notice falls back to `maki.ui.flash`, so the user still sees
+work to `nigiri.async.run`. If it raises an error, the error is logged
+and the notice falls back to `nigiri.ui.flash`, so the user still sees
 it. Unloading the plugin that installed the handler also restores the
 default.
 
@@ -337,25 +338,25 @@ default.
 **Example:**
 
 ```lua
-local Toast = require("maki.toast")
-maki.set_notify_handler(function(msg, level, opts)
+local Toast = require("nigiri.toast")
+nigiri.set_notify_handler(function(msg, level, opts)
   Toast.show(msg, { title = opts and opts.title, level = level })
 end)
 ```
 
 ---
 
-### `maki.deepcopy()` {#maki-deepcopy}
+### `nigiri.deepcopy()` {#nigiri-deepcopy}
 
 ```lua
-maki.deepcopy({orig}, {noref?})
+nigiri.deepcopy({orig}, {noref?})
 ```
 
 Copy {orig} and every table inside it, keeping each table's metatable.
 That is what lets a copied empty array still encode as `[]` instead of
 `{}`. Use it instead of a hand-rolled copy for anything you pass back to
-maki. Table keys are copied too. Functions, userdata (including
-`maki.NIL`) and other non-table values are shared, not copied.
+nigiri. Table keys are copied too. Functions, userdata (including
+`nigiri.NIL`) and other non-table values are shared, not copied.
 
 A table reachable twice is copied once, so shared references and cycles
 survive. Pass {noref} to copy such a table every time it is reached. That
@@ -371,32 +372,32 @@ is faster for trees, but a cycle then fails with an error.
 **Example:**
 
 ```lua
-local input = maki.json.decode('{"files": []}')
-local copy = maki.deepcopy(input)
+local input = nigiri.json.decode('{"files": []}')
+local copy = nigiri.deepcopy(input)
 copy.mode = "strict"
-print(maki.json.encode(copy)) -- {"files":[],"mode":"strict"}
+print(nigiri.json.encode(copy)) -- {"files":[],"mode":"strict"}
 ```
 
 ---
 
-### `maki.NIL` {#maki-NIL}
+### `nigiri.NIL` {#nigiri-NIL}
 
 ```lua
-maki.NIL
+nigiri.NIL
 ```
 
-`maki.NIL` is a value that stands for JSON null, like `vim.NIL`. `maki.json.decode` returns it for every null unless `luanil` says otherwise. Every conversion to JSON turns it back into null. So a decode, change, encode pass loses no key. It is truthy and not equal to nil, so test `x == maki.NIL` for null. Tool handler arguments and event payloads use nil instead. The one exception is `data.message` of `TurnComplete`, which has the shape `maki.session.messages` returns.
+`nigiri.NIL` is a value that stands for JSON null, like `vim.NIL`. `nigiri.json.decode` returns it for every null unless `luanil` says otherwise. Every conversion to JSON turns it back into null. So a decode, change, encode pass loses no key. It is truthy and not equal to nil, so test `x == nigiri.NIL` for null. Tool handler arguments and event payloads use nil instead. The one exception is `data.message` of `TurnComplete`, which has the shape `nigiri.session.messages` returns.
 
 **Example:**
 
 ```lua
-local t = maki.json.decode('{"a": null}')
-assert(t.a == maki.NIL)
-print(maki.json.encode(t)) -- {"a":null}
+local t = nigiri.json.decode('{"a": null}')
+assert(t.a == nigiri.NIL)
+print(nigiri.json.encode(t)) -- {"a":null}
 ```
 
 
-## maki.pack {#maki-pack}
+## nigiri.pack {#nigiri-pack}
 
 Declare global packages and inspect package state.
 
@@ -405,10 +406,10 @@ and is available in project config and packages.
 
 ---
 
-### `maki.pack.add()` {#maki-pack-add}
+### `nigiri.pack.add()` {#nigiri-pack-add}
 
 ```lua
-maki.pack.add({specs}, {opts?})
+nigiri.pack.add({specs}, {opts?})
 ```
 
 Declare global packages after the global `init.lua` finishes.
@@ -422,17 +423,17 @@ Declare global packages after the global `init.lua` finishes.
 **Example:**
 
 ```lua
-maki.pack.add({
-  { src = "https://github.com/user/maki-goal", version = "main" },
+nigiri.pack.add({
+  { src = "https://github.com/user/nigiri-goal", version = "main" },
 })
 ```
 
 ---
 
-### `maki.pack.get()` {#maki-pack-get}
+### `nigiri.pack.get()` {#nigiri-pack-get}
 
 ```lua
-maki.pack.get({names?}, {opts?})
+nigiri.pack.get({names?}, {opts?})
 ```
 
 Get package state without changing the installed set.
@@ -449,25 +450,29 @@ not yield, like a `table.sort` comparator or a metamethod.
   `active`, or nil plus an error when the pack lockfile cannot be read.
 
 
-## maki.api {#maki-api}
+## nigiri.api {#nigiri-api}
 
-Plugin registration. This is where you tell maki about your tools,
+Plugin registration. This is where you tell nigiri about your tools,
 slash commands, and prompt contributions.
 
 Most plugins only need `register_tool` and maybe `register_prompt_hint`.
 Call these at the top level of your plugin file (during load).
 
 ```lua
-maki.api.register_tool({ name = "greet", ... })
-maki.api.register_prompt_hint({ slot = "tool_usage", content = "..." })
+nigiri.api.register_tool({ name = "greet", ... })
+nigiri.api.register_prompt_hint({ slot = "tool_usage", content = "..." })
 ```
+
+Script plugins: start a language-agnostic child process that declares
+tools over NDJSON. See `register_script_tool` for the protocol and
+permissions.
 
 ---
 
-### `maki.api.register_tool()` {#maki-api-register_tool}
+### `nigiri.api.register_tool()` {#nigiri-api-register_tool}
 
 ```lua
-maki.api.register_tool({spec})
+nigiri.api.register_tool({spec})
 ```
 
 Register a new tool the agent can call. This is the main way plugins add
@@ -512,7 +517,7 @@ as in `start` and restore, it returns `(nil, err)`.
     - `diff_path` (`string`) Path for a diff output block.
     - `diff_before` (`string`) Before text of the diff.
     - `diff_after` (`string`) After text of the diff.
-    - `image` (`maki.image.Image|table`) An Image, or { media_type: string, data: string } base64 image.
+    - `image` (`nigiri.image.Image|table`) An Image, or { media_type: string, data: string } base64 image.
     - `state` (`any`) Serializable state forwarded to restore.
   - `audiences` (`string[]`) Which model audiences see the tool. Values: "main", "sub", "all". Default: all audiences.
   - `kind` (`string`) Optional grouping label (e.g. "filesystem").
@@ -523,7 +528,7 @@ as in `start` and restore, it returns `(nil, err)`.
   - `describe` (`function`) Optional. Returns a custom description string for the current context.
   - `examples` (`table`) Optional. Array of example input objects for documentation.
   - `permission_scopes` (`string|function`) Field name in schema (string) or `function(input)` returning a list of path scopes that need write permission. Declaring it is what puts the tool in front of the permission prompt, and it requires `permission`.
-  - `permission` (`string|table`) The capability the tool reaches: "fs_read", "fs_write", "net", "run", or "env". Your plugin must hold it, and so must any plugin that pre-approves the tool, hooks it, or hands it to a session. Without `permission_scopes` the tool never prompts, the right declaration for read-only tools. Pass `{}` when the handler calls no guarded `maki` function and no other tool. Such a tool needs no grant and is free to hand to a session. It cannot have `permission_scopes` or `mutable_path`, and older maki versions refuse it, so set `min_maki_version`. Leaving `permission` out costs those plugins every permission except `agent` and `input`.
+  - `permission` (`string|table`) The capability the tool reaches: "fs_read", "fs_write", "net", "run", or "env". Your plugin must hold it, and so must any plugin that pre-approves the tool, hooks it, or hands it to a session. Without `permission_scopes` the tool never prompts, the right declaration for read-only tools. Pass `{}` when the handler calls no guarded `nigiri` function and no other tool. Such a tool needs no grant and is free to hand to a session. It cannot have `permission_scopes` or `mutable_path`, and older nigiri versions refuse it, so set `min_nigiri_version`. Leaving `permission` out costs those plugins every permission except `agent` and `input`.
   - `mutable_path` (`string`) Schema field name (type: string) for the primary path the tool writes. Required with `permission = "fs_write"`. Declaring it is what gets the tool, from the dispatcher and never from the handler: serialization of concurrent calls on that file, the stale-read rejection, the plan-mode block, and the permission boundary check.
   - `start_annotation` (`string|table`) Schema field used to annotate the start header with a count (string) or timeout (`{ field, kind="timeout" }`).
   - `needs_background` (`boolean`) Offer the tool only to a model that can move a call to the background itself: the main agent of a session where background tasks are on. Default: false. A schema property can set the same key to hide just that (optional) parameter. The choice is made when the session's tool list is built, and a call that names a hidden parameter still validates.
@@ -531,7 +536,7 @@ as in `start` and restore, it returns `(nil, err)`.
 **Example:**
 
 ```lua
-maki.api.register_tool({
+nigiri.api.register_tool({
   name = "word_count",
   description = "Count words in a file.",
   kind = "read",
@@ -553,10 +558,10 @@ maki.api.register_tool({
 
 ---
 
-### `maki.api.register_permission_rule()` {#maki-api-register_permission_rule}
+### `nigiri.api.register_permission_rule()` {#nigiri-api-register_permission_rule}
 
 ```lua
-maki.api.register_permission_rule({spec})
+nigiri.api.register_permission_rule({spec})
 ```
 
 Declare an agent permission rule for a native tool. Use it to pre-allow
@@ -594,7 +599,7 @@ rest of the plugin loads. Without the rule the call simply prompts.
 **Example:**
 
 ```lua
-maki.api.register_permission_rule({
+nigiri.api.register_permission_rule({
   tool = "write",
   scope = notes_dir .. "/**",
 })
@@ -602,10 +607,10 @@ maki.api.register_permission_rule({
 
 ---
 
-### `maki.api.register_command()` {#maki-api-register_command}
+### `nigiri.api.register_command()` {#nigiri-api-register_command}
 
 ```lua
-maki.api.register_command({spec})
+nigiri.api.register_command({spec})
 ```
 
 Register a slash-command that appears in the user input bar.
@@ -637,21 +642,21 @@ browsing memory files or toggling settings.
 **Example:**
 
 ```lua
-maki.api.register_command({
+nigiri.api.register_command({
   name = "/hello",
   description = "Say hello",
   handler = function()
-    maki.ui.flash("Hello from my plugin!")
+    nigiri.ui.flash("Hello from my plugin!")
   end,
 })
 ```
 
 ---
 
-### `maki.api.register_prompt_hint()` {#maki-api-register_prompt_hint}
+### `nigiri.api.register_prompt_hint()` {#nigiri-api-register_prompt_hint}
 
 ```lua
-maki.api.register_prompt_hint({spec})
+nigiri.api.register_prompt_hint({spec})
 ```
 
 Add a piece of text to an aggregate prompt slot. Multiple plugins can each
@@ -665,7 +670,7 @@ Throws if you pass a singleton slot name.
 
 A function `content` is called before every run. Its first value goes in
 the system prompt, and later changes reach the model as a context update
-until the next compaction. `maki -p`, the SDK and ACP call it once, at
+until the next compaction. `nigiri -p`, the SDK and ACP call it once, at
 startup.
 
 **Parameters:**
@@ -681,7 +686,7 @@ startup.
 **Example:**
 
 ```lua
-maki.api.register_prompt_hint({
+nigiri.api.register_prompt_hint({
   slot = "tool_usage",
   content = "- Prefer **grep** over reading entire files.",
 })
@@ -689,14 +694,14 @@ maki.api.register_prompt_hint({
 
 ---
 
-### `maki.api.register_options()` {#maki-api-register_options}
+### `nigiri.api.register_options()` {#nigiri-api-register_options}
 
 ```lua
-maki.api.register_options({spec})
+nigiri.api.register_options({spec})
 ```
 
 Declare the options your plugin accepts under `plugins.<name>` in
-`maki.setup`, and get back what the user set merged with your defaults.
+`nigiri.setup`, and get back what the user set merged with your defaults.
 Call it once, at the top level of your plugin file.
 
 An unknown key, a wrong type, or a value below `min` fails the plugin
@@ -716,7 +721,7 @@ fail the load too. The specs also feed the generated configuration docs.
 **Example:**
 
 ```lua
-local opts = maki.api.register_options({
+local opts = nigiri.api.register_options({
   timeout_secs = { default = 120, min = 5, desc = "Kill the command after this many seconds." },
   max_output_lines = { type = "integer", desc = "Override agent.max_output_lines for this tool." },
 })
@@ -724,10 +729,10 @@ local opts = maki.api.register_options({
 
 ---
 
-### `maki.api.set_prompt()` {#maki-api-set_prompt}
+### `nigiri.api.set_prompt()` {#nigiri-api-set_prompt}
 
 ```lua
-maki.api.set_prompt({spec})
+nigiri.api.set_prompt({spec})
 ```
 
 Replace a complete prompt or one named section. Section replacements
@@ -762,12 +767,12 @@ for explicit prompt targets.
 **Example:**
 
 ```lua
-maki.api.set_prompt({
+nigiri.api.set_prompt({
   prompt = "system",
   slot = "conventions",
   content = "State uncertainty and cite your evidence.",
 })
-maki.api.set_prompt({
+nigiri.api.set_prompt({
   prompt = "system",
   content = "You help analyse information.\n{{tool_usage}}",
 })
@@ -775,10 +780,10 @@ maki.api.set_prompt({
 
 ---
 
-### `maki.api.get_tools()` {#maki-api-get_tools}
+### `nigiri.api.get_tools()` {#nigiri-api-get_tools}
 
 ```lua
-maki.api.get_tools({opts?})
+nigiri.api.get_tools({opts?})
 ```
 
 Return a list of all registered tools. Useful for building UI that shows
@@ -799,7 +804,7 @@ Describe callbacks are not invoked (the static description is used).
 **Example:**
 
 ```lua
-local tools = maki.api.get_tools()
+local tools = nigiri.api.get_tools()
 for _, t in ipairs(tools) do
   print(t.name, t.enabled)
 end
@@ -807,10 +812,10 @@ end
 
 ---
 
-### `maki.api.get_tool()` {#maki-api-get_tool}
+### `nigiri.api.get_tool()` {#nigiri-api-get_tool}
 
 ```lua
-maki.api.get_tool({name})
+nigiri.api.get_tool({name})
 ```
 
 Look up a single tool by name. Returns its metadata table or nil if the
@@ -845,7 +850,7 @@ declared none (MCP tools and `tool_search` included).
 **Example:**
 
 ```lua
-local t = maki.api.get_tool("bash")
+local t = nigiri.api.get_tool("bash")
 if t then
   print("bash audiences:", table.concat(t.audiences, ", "))
 end
@@ -853,10 +858,35 @@ end
 
 ---
 
-### `maki.api.run_command()` {#maki-api-run_command}
+### `nigiri.api.set_stats()` {#nigiri-api-set_stats}
 
 ```lua
-maki.api.run_command({cmdline})
+nigiri.api.set_stats({stats})
+```
+
+Report what a plugin discovered while loading, for the idle screen's
+summary line. Called once at the top level of a plugin that finds
+resources the host cannot count itself.
+
+Omitted fields keep their current value.
+
+**Parameters:**
+
+- `{stats}` (`table`) Counts: `skills` (integer) number of skills found.
+
+**Example:**
+
+```lua
+local skills = discover_skills()
+nigiri.api.set_stats({ skills = count_keys(skills) })
+```
+
+---
+
+### `nigiri.api.run_command()` {#nigiri-api-run_command}
+
+```lua
+nigiri.api.run_command({cmdline})
 ```
 
 Runs a slash command by name, exactly as typing it in the input would.
@@ -864,7 +894,7 @@ Works for built-ins, custom `/project:` and `/user:` commands, MCP
 prompts, and commands other plugins registered.
 
 Use it to alias a command you like under a name you prefer, instead of
-reimplementing what it does. See `maki.ui.action` for the same idea
+reimplementing what it does. See `nigiri.ui.action` for the same idea
 applied to keybound UI actions.
 
 Pass the whole command line, arguments included: `"/cd ~/src"`. The
@@ -890,13 +920,13 @@ lists what each one needs.
 
 ```lua
 -- /resume as an alias for the built-in session picker:
-maki.api.register_command({
+nigiri.api.register_command({
   name = "/resume",
   description = "Alias for /sessions",
   handler = function()
-    local ok, err = maki.api.run_command("/sessions")
+    local ok, err = nigiri.api.run_command("/sessions")
     if not ok then
-      maki.ui.flash("could not run /sessions: " .. err)
+      nigiri.ui.flash("could not run /sessions: " .. err)
     end
   end,
 })
@@ -904,10 +934,99 @@ maki.api.register_command({
 
 ---
 
-### `maki.api.create_autocmd()` {#maki-api-create_autocmd}
+### `nigiri.api.register_script_tool()` {#nigiri-api-register_script_tool}
 
 ```lua
-maki.api.create_autocmd({event}, {opts})
+nigiri.api.register_script_tool({spec})
+```
+
+Register a long-lived script plugin that offers tools over a small NDJSON
+protocol on stdin and stdout, one UTF-8 JSON object per line. Unlike a
+script the model can write, this process stays alive across calls: declare
+its tools once in `register_script_tool`, then call them like any native
+tool.
+
+Each registered script is one child process. It is started when the plugin
+finishes loading and stopped when the plugin is unloaded, reloaded, or
+replaced. A process that exits or crashes is not restarted until
+`/reload`; calls to its tools fail with an error naming the script and tool.
+A script that fails to start or fails the handshake does not fail the Lua
+plugin: it is recorded as a failed script entry and the plugin's Lua tools
+still load.
+
+Wire protocol (protocol version 1): nigiri writes requests such as
+`{"id":1,"method":"tools/list","params":{}}`, `{"id":2,"method":"tools/call",
+"params":{"name":"search","input":{...},"context":{"session_id":...,
+"tool_use_id":...}}}`, and `{"id":3,"method":"run","params":{"input":{},"context":
+{"session_id":null,"tool_use_id":null}}}`. The script answers each request
+on stdout with the same `id`, either `{"id":N,"result":...}` or
+`{"id":N,"error":"message"}`. Logs go to stderr; stdout carries protocol
+only.
+
+The `tools/list` handshake result has `{"protocol":1,"tools":[{"name":
+"search","description":"...","schema":{...},"kind":"execute"}]}`. Tool
+names must match `[A-Za-z_][A-Za-z0-9_]*`, have a non-empty description,
+and a JSON Schema object accepted by the tool schema validator. A
+`tools/call` result is either a string or `{"output":"...",
+"is_error":false}`. An `error` line becomes a tool error. The optional
+`run` method, used by `/plugin`, takes the same result shapes and an
+`error` line shows as its run failure.
+
+Registering a script takes the `run` permission: add `run = true` under
+`[permissions]` in the plugin's `plugin.toml`. Every script tool declares
+`run` to the model and prompts for permission on each call with the
+script's command line as the scope; there is no `skip_permission` switch.
+A plugin that holds `run` can pre-approve calls with
+`nigiri.api.register_permission_rule`.
+
+**Parameters:**
+
+- `{spec}` (`table`) Script specification:
+  - `name` (`string`) Required. Script name, unique across the host:
+    `[A-Za-z0-9_.-]+`, at most 64 characters.
+    Shown in `/plugin` and permission errors.
+  - `command` (`string`) Required. Executable to spawn directly (no
+    shell). A leading `~` is expanded.
+  - `args` (`string[]`) Optional. Arguments passed to `command`. A
+    leading `~` in each argument is expanded.
+  - `cwd` (`string`) Optional. Working directory; a leading `~` is
+    expanded. Defaults to nigiri's current
+    directory when the script is spawned.
+  - `env` (`table`) Optional. Extra environment variables as
+    `{ NAME = "value" }`. Keys must match
+    `[A-Za-z_][A-Za-z0-9_]*` and must not start
+    with `NIGIRI_`; values are passed verbatim.
+    Nigiri sets `NIGIRI_SCRIPT_NAME`,
+    `NIGIRI_VERSION`, and `NIGIRI_PROJECT_DIR`.
+  - `timeout` (`number`) Optional per-call timeout in seconds. Default:
+    60. `0` or `false` disables the per-call
+    timeout; the caller's deadline still applies.
+  - `startup_timeout` (`number`) Optional handshake timeout in seconds.
+    Default: 10. Must be a positive integer.
+
+**Example:**
+
+```lua
+nigiri.api.register_script_tool({
+  name = "notes",
+  command = "python3",
+  args = { "~/scripts/notes.py" },
+  timeout = 30,
+})
+
+-- The script answers tools/list with:
+-- {"id":1,"result":{"protocol":1,"tools":[{
+--   "name":"search","description":"Search notes",
+--   "schema":{"type":"object","properties":{"q":{"type":"string"}}}
+-- }]}}
+```
+
+---
+
+### `nigiri.api.create_autocmd()` {#nigiri-api-create_autocmd}
+
+```lua
+nigiri.api.create_autocmd({event}, {opts})
 ```
 
 Listen for one or more events. Returns an id you can pass to
@@ -944,10 +1063,10 @@ name the session now running or focused. What each event adds:
 - `"TurnComplete"`: `data.message` and `data.context_window`, plus
   `data.context_size` when the host knows it. Fires after each model
   response, before its tool calls run. `data.message` is that response,
-  shaped like a [`maki.session.messages`](#maki-session-messages) entry.
+  shaped like a [`nigiri.session.messages`](#nigiri-session-messages) entry.
   A subagent's response fires it too, with the subagent's own message
   and sizes and `data.id`, its task id. Pass that id as `task` to
-  `maki.session.notify` or `maki.session.request_compact`. Skip events
+  `nigiri.session.notify` or `nigiri.session.request_compact`. Skip events
   with an `id` to watch only the main context. A compaction's summary
   request fires it as well, with the summary as `data.message`. Nothing
   marks it as a summary, and it fires even when the summary comes back
@@ -957,16 +1076,16 @@ name the session now running or focused. What each event adds:
 - `"CompactionDone"`: `data.context_size_before`,
   `data.context_size_after`, `data.context_window`, and `data.summary`,
   the text that replaced the history. `data.plugin` is the plugin whose
-  `agent.compact` layer wrote the summary, and is absent when maki wrote it.
+  `agent.compact` layer wrote the summary, and is absent when nigiri wrote it.
 - `"PlanReady"`: `data.path`, the absolute path of the plan shown for
   review. Fires each time the user is shown a changed plan. Plan state is
-  per session, so pass `data.session_id` to `maki.plan.read`.
+  per session, so pass `data.session_id` to `nigiri.plan.read`.
 - `"SessionFocusChanged"`: `data.previous_session_id`, absent on the
   first focus at startup.
 - `"SessionStatusChanged"`: `data.status` (`"working"`, `"needs_input"`,
   or `"idle"`), `data.title` and `data.focused` (boolean). A
   `"needs_input"` session also has `data.attention`, as in
-  `maki.session.live()`. It fires when `status` or `attention` changes.
+  `nigiri.session.live()`. It fires when `status` or `attention` changes.
   So a permission prompt for another tool fires again with the same
   `"needs_input"`, and a prompt that reads the same does not. A session
   stays `"working"` while a background task it waits on still runs.
@@ -976,21 +1095,21 @@ name the session now running or focused. What each event adds:
   directory, when `/cd` changes it.
 - `"TaskStatusChanged"`: `data.id`, `data.name`, and `data.status`
   (`"working"`, `"idle"`, `"done"`, `"error"`, or `"cancelled"`), when a subagent starts
-  or changes status. A task a plugin opened with `maki.agent.session`
+  or changes status. A task a plugin opened with `nigiri.agent.session`
   carries `data.plugin`, and `"idle"` is such a task between prompts. A
   task that comes back from disk already finished stays quiet, so
   reloading a session does not replay old tasks.
 - `"TaskStopped"`: `data.id`, when the user stops a task with Esc in its
-  tab or through `maki.task.stop`. A plugin task carries `data.plugin`,
-  and by then it is already gone from `maki.agent.list()`.
+  tab or through `nigiri.task.stop`. A plugin task carries `data.plugin`,
+  and by then it is already gone from `nigiri.agent.list()`.
   `"TaskStatusChanged"` compares tasks once per frame, so it can miss a
   task that opened and stopped in the same frame. This event never does,
   so an owner can rely on it to drop work it still has queued.
 - `"TaskFocusChanged"`: `data.id`, the task now on screen (`"main"` or a
   subagent's id, what `ctx:task_id()` reports inside a tool). Fires for
-  the chat cycling keys, `maki.task.focus`, and a session switch that
+  the chat cycling keys, `nigiri.task.focus`, and a session switch that
   lands on another task.
-- `"ModelChanged"`: `data.model` in the shape `maki.model.get` returns,
+- `"ModelChanged"`: `data.model` in the shape `nigiri.model.get` returns,
   plus `data.previous_spec`. Picking the model already in use stays
   quiet, and so does startup.
 - `"JobStart"`, `"JobExit"`: session-owned jobs (`scope = { session =
@@ -1001,25 +1120,25 @@ name the session now running or focused. What each event adds:
   A killed job exits with `-1`, and an unnamed job has no `data.name`.
 - `"InputChanged"`: `data.text`, `data.cursor`, `data.anchor`,
   `data.version` and `data.session_id`, as
-  [`maki.ui.input`](#maki-ui-input) reports them. `data.cursor_only` is
+  [`nigiri.ui.input`](#nigiri-ui-input) reports them. `data.cursor_only` is
   true when only the cursor or the selection moved. `data.source` names
-  the plugin whose `maki.ui.input_edit` made the only change since the
+  the plugin whose `nigiri.ui.input_edit` made the only change since the
   last `"InputChanged"`, and is nil otherwise, so a handler can skip its
   own edits. A package goes by its
   [package name](/docs/packages/#install-from-git), and `init.lua` code
   by `"global/init.lua"` or `"project/init.lua"`. Fires at most once per
   screen redraw, and again for the input of a tab that takes focus.
   [Marks](#input-marks) alone do not fire it, so a handler can call
-  `maki.ui.input_decorate` without looping.
+  `nigiri.ui.input_decorate` without looping.
 - `"ModeChanged"`: `data.old_mode` and `data.new_mode`, each `"n"` or
-  `"i"`. Fires whenever `maki.fn.mode()` changes: on `maki.ui.set_mode`,
+  `"i"`. Fires whenever `nigiri.fn.mode()` changes: on `nigiri.ui.set_mode`,
   and when the chat input gains or loses the keyboard, as when a picker
   opens. Use it to draw a mode indicator. Like `"InputChanged"`, it fires
   only with a UI.
 - `"FileIndexReady"`: `data.root`, the absolute directory that was
   walked, `data.files`, how many paths the walk left, and `data.crashed`
   and `data.truncated`, the two ways that list is not the whole tree.
-  Fires once per walk that ends, whatever `maki.fs.fuzzy_files` or the
+  Fires once per walk that ends, whatever `nigiri.fs.fuzzy_files` or the
   `Ctrl+S` picker started it, so a plugin ranking files asks again
   instead of polling. A walk cancelled before it ended stays quiet.
   `data.root` is absent for a directory with no UTF-8 spelling, and so is
@@ -1031,7 +1150,7 @@ Conversation content needs the `session_read` permission. Without it a
 host event still arrives, carrying only its metadata fields:
 `"TurnStart"` without `data.text`, `"ToolDone"` without `data.input`,
 `"TurnComplete"` without `data.message`, `"CompactionDone"` without
-`data.summary`, and `"InputChanged"` without `data.text`. Maki warns once
+`data.summary`, and `"InputChanged"` without `data.text`. Nigiri warns once
 per plugin and event, naming what was left out. Events a plugin fires
 under its own names arrive as fired.
 
@@ -1040,12 +1159,12 @@ events. In the main session, `"TurnEnd"` fires once per turn, and
 `"TurnStart"` fires as each turn starts, after the `"TurnEnd"` of the turn
 before. A turn woken by background work has an empty `data.text`.
 
-A compaction started by `/compact` or `maki.session.request_compact` is
+A compaction started by `/compact` or `nigiri.session.request_compact` is
 not a turn. It fires no `"TurnStart"`, `"TurnEnd"` or `"TurnError"`, and
 `"CompactionDone"` reports it when it finishes.
 
 `"PlanReady"` fires only in the TUI. Under ACP, plugins get no turn
-events yet, because `maki-acp` runs the agent on its own loop.
+events yet, because `nigiri-acp` runs the agent on its own loop.
 
 `"SessionEnd"` is the teardown signal: it fires first so handlers can
 still inspect or stop the session's jobs, then session-owned jobs are
@@ -1057,9 +1176,9 @@ rebuilding the plugin host, and the session carries on in the new one),
 `"completed"` (a headless run finished).
 
 On `"shutdown"`, `"reload"`, `"replaced"`, and `"completed"` the host is
-already tearing down, so the UI is detached (`maki.fn` roundtrips fail
+already tearing down, so the UI is detached (`nigiri.fn` roundtrips fail
 right away) and every handler shares one grace period. `data.deadline_ms`
-is how much of it is left at dispatch, so write state out with `maki.fs`
+is how much of it is left at dispatch, so write state out with `nigiri.fs`
 and do not park. On the other reasons nothing waits and `data.deadline_ms`
 is nil.
 
@@ -1083,7 +1202,7 @@ them there (`jobwait`) or hand them to a session
 **Example:**
 
 ```lua
-local id = maki.api.create_autocmd("TurnEnd", {
+local id = nigiri.api.create_autocmd("TurnEnd", {
   callback = function(ev)
     print("turn ended: " .. ev.event)
   end,
@@ -1092,10 +1211,10 @@ local id = maki.api.create_autocmd("TurnEnd", {
 
 ---
 
-### `maki.api.del_autocmd()` {#maki-api-del_autocmd}
+### `nigiri.api.del_autocmd()` {#nigiri-api-del_autocmd}
 
 ```lua
-maki.api.del_autocmd({id})
+nigiri.api.del_autocmd({id})
 ```
 
 Remove a previously registered autocmd. Does nothing if the {id}
@@ -1108,15 +1227,15 @@ does not exist.
 **Example:**
 
 ```lua
-maki.api.del_autocmd(id)
+nigiri.api.del_autocmd(id)
 ```
 
 ---
 
-### `maki.api.exec_autocmds()` {#maki-api-exec_autocmds}
+### `nigiri.api.exec_autocmds()` {#nigiri-api-exec_autocmds}
 
 ```lua
-maki.api.exec_autocmds({event}, {opts?})
+nigiri.api.exec_autocmds({event}, {opts?})
 ```
 
 Fire one or more events manually. Every matching autocmd callback
@@ -1134,7 +1253,7 @@ A handler may suspend, so this call may too.
 **Example:**
 
 ```lua
-maki.api.exec_autocmds("MyEvent", {
+nigiri.api.exec_autocmds("MyEvent", {
   pattern = "init",
   data = { msg = "hello" },
 })
@@ -1142,13 +1261,13 @@ maki.api.exec_autocmds("MyEvent", {
 
 ---
 
-### `maki.api.register_action()` {#maki-api-register_action}
+### `nigiri.api.register_action()` {#nigiri-api-register_action}
 
 ```lua
-maki.api.register_action({name}, {callback}, {opts?})
+nigiri.api.register_action({name}, {callback}, {opts?})
 ```
 
-Registers {callback} as an action that `maki.ui.action` runs. This is
+Registers {callback} as an action that `nigiri.ui.action` runs. This is
 how a user's `init.lua` reaches your plugin, since `require` only sees
 the calling plugin's own files.
 
@@ -1159,7 +1278,7 @@ the global or project `init.lua` the prefix is `user`, like
 plugin can replace the ones a user's keys call.
 
 The callback runs as your plugin, inside the caller's key handler, and
-`maki.ui.action` returns its value. Return `true` when it handled the
+`nigiri.ui.action` returns its value. Return `true` when it handled the
 request, and `false` or nothing so the caller can try something else.
 Registering a name again replaces the callback, and the action goes away
 when your plugin unloads. When both `init.lua` files register a name, the
@@ -1196,13 +1315,13 @@ when {name} is empty or has a `.`.
 - `{callback}` (`function`) Called with no arguments. Return `true` when handled.
 - `{opts?}` (`table|nil`) `{ capability = { "fs_read", ... } }`: what a caller must hold. Default: every permission your plugin holds.
 
-**Returns:** (`string`) The full name to pass to `maki.ui.action`, like `"completion.accept"`.
+**Returns:** (`string`) The full name to pass to `nigiri.ui.action`, like `"completion.accept"`.
 
 **Example:**
 
 ```lua
 -- Writes a file path into the input, so a caller must hold what that takes:
-maki.api.register_action("accept", function()
+nigiri.api.register_action("accept", function()
   if not Menu.open() then return false end
   Menu.accept()
   return true
@@ -1211,10 +1330,10 @@ end, { capability = { "fs_read", "input", "session_read", "agent", "session_writ
 
 ---
 
-### `maki.api.declare_slot()` {#maki-api-declare_slot}
+### `nigiri.api.declare_slot()` {#nigiri-api-declare_slot}
 
 ```lua
-maki.api.declare_slot({name}, {default}, {opts?})
+nigiri.api.declare_slot({name}, {default}, {opts?})
 ```
 
 Create a named extension point owned by your plugin. You provide a
@@ -1234,10 +1353,10 @@ Throws if another plugin already owns a slot with the same {name}, or
 if {name} starts with `"tool."`, `"ui."`, `"agent."`, or `"permission."`,
 which the host fires itself.
 The name stays yours across an unload: nobody else can take it over, or
-re-declare it cheaper, while maki runs.
+re-declare it cheaper, while nigiri runs.
 
-The chain is async: the default and every layer may park (`maki.fs.*`,
-`maki.fn.jobwait`, `maki.agent.call_tool`, ...), and so does the
+The chain is async: the default and every layer may park (`nigiri.fs.*`,
+`nigiri.fn.jobwait`, `nigiri.agent.call_tool`, ...), and so does the
 returned callable. Call it from a tool handler, a command, or an
 autocmd, rather than from a `header` or `restore` function, which
 cannot wait. The chain runs in your task, so cancelling the caller
@@ -1255,7 +1374,7 @@ cancels the layers it is waiting on.
 
 ```lua
 -- anyone may layer this one: it only uppercases the text it is given
-local render = maki.api.declare_slot("myplugin.render", function(text)
+local render = nigiri.api.declare_slot("myplugin.render", function(text)
   return text:upper()
 end, { capability = {} })
 print(render("hello")) -- HELLO
@@ -1263,10 +1382,10 @@ print(render("hello")) -- HELLO
 
 ---
 
-### `maki.api.set_slot()` {#maki-api-set_slot}
+### `nigiri.api.set_slot()` {#nigiri-api-set_slot}
 
 ```lua
-maki.api.set_slot({name}, {wrapper})
+nigiri.api.set_slot({name}, {wrapper})
 ```
 
 Add a layer around an existing (or future) slot. Layers wrap the
@@ -1284,12 +1403,12 @@ takes the seam down with it.
 Layers wrap in registration order, so the last one registered runs
 first and sees the value before the others do.
 
-Maki fires two slots around the plan form, both with
+Nigiri fires two slots around the plan form, both with
 `ev = { path, session }`. `ui.plan_form.actions` asks for the form's
 menu, and `ui.plan_form` asks whether the form opens at all. Both are
-documented under [maki.plan](/docs/lua-api/#maki-plan).
+documented under [nigiri.plan](/docs/lua-api/#nigiri-plan).
 
-Maki fires two slots per tool itself: `tool.<name>.input` before
+Nigiri fires two slots per tool itself: `tool.<name>.input` before
 permissions look at the call, and `tool.<name>.output` on the text it
 produced. Both take `function(prev, value, ctx)` and answer with a
 table to replace the value, nothing to leave it alone, or
@@ -1301,7 +1420,7 @@ the [Hooks price table](/docs/hooks/#rules).
 The agent loop fires `agent.user_message`, `agent.stop`,
 `agent.compact.before`, `agent.compact.prepare` and `agent.compact` with
 the same contract. `agent.compact` produces the compaction. Its layers
-share 30 seconds, and the time maki spends writing the summary does not
+share 30 seconds, and the time nigiri spends writing the summary does not
 count. Wrapping one needs `session_read`, because each slot hands
 the layer text the user or the model wrote. It also needs `agent` and
 `session_write`, what sending a prompt needs, because the layer steers the
@@ -1323,7 +1442,7 @@ you declared yourself is free. Like the `tool.*` slots, this is decided
 when the chain fires: the call skips a layer that is not entitled and
 carries on, and a reload that changes what you hold takes effect on the
 next call. A layer set inside an
-[action](#maki-api-register_action) callback is weighed against the
+[action](#nigiri-api-register_action) callback is weighed against the
 action's price too.
 
 **Parameters:**
@@ -1334,17 +1453,17 @@ action's price too.
 **Example:**
 
 ```lua
-maki.api.set_slot("myplugin.render", function(prev, text)
+nigiri.api.set_slot("myplugin.render", function(prev, text)
   return prev("[" .. text .. "]")
 end)
 ```
 
 ---
 
-### `maki.api.get_slots()` {#maki-api-get_slots}
+### `nigiri.api.get_slots()` {#nigiri-api-get_slots}
 
 ```lua
-maki.api.get_slots()
+nigiri.api.get_slots()
 ```
 
 List all known slots and their current state. Useful for debugging
@@ -1359,17 +1478,17 @@ permission.
 **Example:**
 
 ```lua
-for name, info in pairs(maki.api.get_slots()) do
+for name, info in pairs(nigiri.api.get_slots()) do
   print(name, info.owner, info.declared)
 end
 ```
 
 
-## maki.plan {#maki-plan}
+## nigiri.plan {#nigiri-plan}
 
 Plan-mode surface for plugins.
 
-Read the plan, and shape the plan form by layering the two slots maki
+Read the plan, and shape the plan form by layering the two slots nigiri
 fires around it. Plan state is per session, so every call takes an
 optional `session` and defaults to the focused tab.
 
@@ -1396,40 +1515,40 @@ Unloading your plugin hands the form back and reaps its row handlers.
 
 ```lua
 -- A row of your own, next to the built-in ones:
-maki.api.set_slot("ui.plan_form.actions", function(prev, ev)
+nigiri.api.set_slot("ui.plan_form.actions", function(prev, ev)
   local rows = prev(ev)
   table.insert(rows, {
     id = "commit_and_implement",
     label = "Commit and implement",
     desc = "Commit the plan file first, then implement it",
     handler = function(opts)
-      maki.fn.system({ "git", "commit", "-am", "plan" })
-      maki.session.set_mode("build", { session = opts.session })
-      maki.session.prompt("Implement " .. opts.path, { session = opts.session })
+      nigiri.fn.system({ "git", "commit", "-am", "plan" })
+      nigiri.session.set_mode("build", { session = opts.session })
+      nigiri.session.prompt("Implement " .. opts.path, { session = opts.session })
     end,
   })
   return rows
 end)
 
 -- Render the plan yourself for as long as this plugin is loaded:
-maki.api.set_slot("ui.plan_form", function(prev, ev)
-  local plan = maki.plan.read({ session = ev.session })
+nigiri.api.set_slot("ui.plan_form", function(prev, ev)
+  local plan = nigiri.plan.read({ session = ev.session })
   return false
 end)
 ```
 
 ---
 
-### `maki.plan.read()` {#maki-plan-read}
+### `nigiri.plan.read()` {#nigiri-plan-read}
 
 ```lua
-maki.plan.read({opts?})
+nigiri.plan.read({opts?})
 ```
 
 Read the current plan state. Returns `{ mode, path, content, ready }`:
 - `mode` is `"plan"` or `"build"`.
 - `path` is the absolute plan path once the session has one, else `nil`.
-- `ready` is `true` once the user has been shown the plan for review. Maki
+- `ready` is `true` once the user has been shown the plan for review. Nigiri
   shows it when the agent is done and the plan changed since it was last
   shown, or on `<C-t>`. It stays `true` while later turns refine the plan.
 - `content` is the file contents, `nil` when the plan is not ready or the
@@ -1447,14 +1566,14 @@ Requires the `session_read` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-local plan, err = maki.plan.read({ session = id })
+local plan, err = nigiri.plan.read({ session = id })
 if plan and plan.ready then
   print(plan.path, plan.content)
 end
 ```
 
 
-## maki.agent {#maki-agent}
+## nigiri.agent {#nigiri-agent}
 
 Subagent primitives for plugins that need to talk to an LLM.
 
@@ -1466,8 +1585,8 @@ Policy like retries, validation, and concurrency lives in the calling
 plugin, not here.
 
 ```lua
-local tools = maki.agent.tools(ctx, { audience = "general_sub" })
-local sess = maki.agent.session(ctx, {
+local tools = nigiri.agent.tools(ctx, { audience = "general_sub" })
+local sess = nigiri.agent.session(ctx, {
   system = "You are a helpful assistant.",
   tools = tools,
 })
@@ -1488,15 +1607,15 @@ local tasks, failing = {}, {}
 
 local function start(sid)
   if tasks[sid] then return end
-  tasks[sid] = maki.async.spawn(function()
+  tasks[sid] = nigiri.async.spawn(function()
     while true do
-      maki.async.sleep(5 * 60 * 1000)
+      nigiri.async.sleep(5 * 60 * 1000)
       -- Prompts are denied here, so this needs an allow rule like `gh run list *`.
-      local sess = maki.agent.session({
+      local sess = nigiri.agent.session({
         session = sid,
         name = "ci-monitor",
         system = "Run `gh run list -L 3`. Reply exactly OK if all runs passed, else a 3-line failure summary.",
-        tools = (maki.agent.tools({ session = sid, audience = "general_sub", only = { "bash" } })),
+        tools = (nigiri.agent.tools({ session = sid, audience = "general_sub", only = { "bash" } })),
       })
       -- nil once the chat session is gone. SessionEnd below stops the loop.
       if sess then
@@ -1507,17 +1626,17 @@ local function start(sid)
           failing[sid] = nil
         elseif text and text ~= "" and not failing[sid] then
           failing[sid] = true
-          maki.session.notify("[ci-monitor] " .. text, { session = sid, wake = true })
+          nigiri.session.notify("[ci-monitor] " .. text, { session = sid, wake = true })
         end
       end
     end
   end)
 end
 
-maki.api.create_autocmd("SessionFocusChanged", {
+nigiri.api.create_autocmd("SessionFocusChanged", {
   callback = function(ev) start(ev.data.session_id) end,
 })
-maki.api.create_autocmd("SessionEnd", {
+nigiri.api.create_autocmd("SessionEnd", {
   callback = function(ev)
     local sid = ev.data.session_id
     if tasks[sid] then tasks[sid]:cancel() end
@@ -1528,10 +1647,10 @@ maki.api.create_autocmd("SessionEnd", {
 
 ---
 
-### `maki.agent.resolve_model()` {#maki-agent-resolve_model}
+### `nigiri.agent.resolve_model()` {#nigiri-agent-resolve_model}
 
 ```lua
-maki.agent.resolve_model({ctx}, {opts?})
+nigiri.agent.resolve_model({ctx}, {opts?})
 ```
 
 Look up the model that the current agent is using, or pick a cheaper one.
@@ -1551,7 +1670,7 @@ assigned model no longer resolves, you get an error instead of another model.
 - `{opts?}` (`table?`) Optional fields:
   - `tier` (`string?`) target tier, e.g. `"fast"`, `"mid"`, `"best"`. Clamped to
     the parent tier so you cannot escalate. Resolved by
-    `maki.model.tier`, so a `/model` pick for the tier wins over the
+    `nigiri.model.tier`, so a `/model` pick for the tier wins over the
     session provider's curated default.
   - `spec` (`string?`) exact model spec string, e.g. `"claude-3-5-haiku-20241022"`.
     Takes precedence over `tier`.
@@ -1561,17 +1680,17 @@ assigned model no longer resolves, you get an error instead of another model.
 **Example:**
 
 ```lua
-local model, err = maki.agent.resolve_model(ctx, { tier = "fast" })
+local model, err = nigiri.agent.resolve_model(ctx, { tier = "fast" })
 if err then error(err) end
 print(model.spec, model.tier)
 ```
 
 ---
 
-### `maki.agent.system_prompt()` {#maki-agent-system_prompt}
+### `nigiri.agent.system_prompt()` {#nigiri-agent-system_prompt}
 
 ```lua
-maki.agent.system_prompt({ctx}, {opts})
+nigiri.agent.system_prompt({ctx}, {opts})
 ```
 
 Build a system prompt from the parent's resolved prompt catalogue.
@@ -1592,7 +1711,7 @@ prompt for a subagent session.
     `true` loads project instruction files.
     `false` or nil omits them.
   - `tools` (`table[]?`) the definitions the session will get, as returned
-    by `maki.agent.tools`. A plugin's hints are dropped when none of its
+    by `nigiri.agent.tools`. A plugin's hints are dropped when none of its
     tools are in it. Without it, the hints follow the config.
 
 **Returns:** (`string?`, `string?`) The assembled prompt string, or `(nil, err)` on failure.
@@ -1600,7 +1719,7 @@ prompt for a subagent session.
 **Example:**
 
 ```lua
-local prompt, err = maki.agent.system_prompt(ctx, {
+local prompt, err = nigiri.agent.system_prompt(ctx, {
   prompt_id = "research",
   instructions = true,
   tools = tool_defs,
@@ -1610,19 +1729,19 @@ if err then error(err) end
 
 ---
 
-### `maki.agent.tools()` {#maki-agent-tools}
+### `nigiri.agent.tools()` {#nigiri-agent-tools}
 
 ```lua
-maki.agent.tools({ctx}, {opts?})
+nigiri.agent.tools({ctx}, {opts?})
 ```
 
 Get the list of tool definitions for a given audience. Pass the result
-straight into `maki.agent.session()` or use it to inspect what tools are
+straight into `nigiri.agent.session()` or use it to inspect what tools are
 available.
 
-A session costs what its tools reach (see `maki.agent.session`). To keep
+A session costs what its tools reach (see `nigiri.agent.session`). To keep
 only tools the plugin can pay for, filter on each tool's `permission`
-from `maki.api.get_tool`, as the example does.
+from `nigiri.api.get_tool`, as the example does.
 
 Without a `ctx`, pass `session = id` in `opts` to get the tools a
 background session of that chat would have.
@@ -1642,7 +1761,7 @@ background session of that chat would have.
   - `workflow` (`boolean?`) use workflow-mode descriptions. Default: `false`.
   - `spec` (`string?`) evaluate capability exclusions against this model spec.
   - `mcp` (`boolean?`) describe tools as if MCP is reachable. Default: `false`.
-    Match what you pass to `maki.agent.session()`, or the descriptions
+    Match what you pass to `nigiri.agent.session()`, or the descriptions
     advertise MCP tools the session cannot call.
 
 **Returns:** (`table?`, `string?`) Array of tool definition tables, or `(nil, err)` on failure.
@@ -1650,7 +1769,7 @@ background session of that chat would have.
 **Example:**
 
 ```lua
-local defs, err = maki.agent.tools(ctx, {
+local defs, err = nigiri.agent.tools(ctx, {
   audience = "general_sub",
   except = { "bash", "write" },
 })
@@ -1662,7 +1781,7 @@ print(#defs .. " tools available")
 local held = { fs_read = true, net = true }
 local affordable = {}
 for _, def in ipairs(defs) do
-  local perms = maki.api.get_tool(def.name).permission
+  local perms = nigiri.api.get_tool(def.name).permission
   local ok = perms ~= nil
   for _, p in ipairs(perms or {}) do
     ok = ok and held[p] == true
@@ -1673,16 +1792,16 @@ end
 
 ---
 
-### `maki.agent.callable_tools()` {#maki-agent-callable_tools}
+### `nigiri.agent.callable_tools()` {#nigiri-agent-callable_tools}
 
 ```lua
-maki.agent.callable_tools({ctx})
+nigiri.agent.callable_tools({ctx})
 ```
 
 Every tool name this context can dispatch: registry tools, MCP tools
 (deferred ones included), host tools (ACP client tools, a subagent's
 `structured_output`) and `tool_search`. Reach for it when you expose tools
-inside a sandbox and need the names to bind. `maki.api.get_tools()` covers
+inside a sandbox and need the names to bind. `nigiri.api.get_tools()` covers
 the registry alone and has no view of the session.
 
 The list already accounts for this session's audience, the config's
@@ -1706,7 +1825,7 @@ than the shadowed one's.
 **Example:**
 
 ```lua
-local tools, err = maki.agent.callable_tools(ctx)
+local tools, err = nigiri.agent.callable_tools(ctx)
 if err then error(err) end
 for _, t in ipairs(tools) do
   print(t.source, t.alias or t.name)
@@ -1715,10 +1834,10 @@ end
 
 ---
 
-### `maki.agent.call_tool()` {#maki-agent-call_tool}
+### `nigiri.agent.call_tool()` {#nigiri-agent-call_tool}
 
 ```lua
-maki.agent.call_tool({ctx}, {name}, {input}, {opts?})
+nigiri.agent.call_tool({ctx}, {name}, {input}, {opts?})
 ```
 
 Run a tool by name and wait for the result. This is how you call built-in
@@ -1763,7 +1882,7 @@ through optional callbacks while the tool runs.
 **Example:**
 
 ```lua
-local out, err = maki.agent.call_tool(ctx, "bash", {
+local out, err = nigiri.agent.call_tool(ctx, "bash", {
   command = "ls -la",
   timeout = 10,
 })
@@ -1773,10 +1892,10 @@ print(out)
 
 ---
 
-### `maki.agent.session()` {#maki-agent-session}
+### `nigiri.agent.session()` {#nigiri-agent-session}
 
 ```lua
-maki.agent.session({ctx}, {opts?})
+nigiri.agent.session({ctx}, {opts?})
 ```
 
 Create a new subagent session. The session inherits the parent model and
@@ -1786,10 +1905,10 @@ you can send messages to with `:prompt()`.
 This is the main way to spin up a sub-conversation with its own history
 and tool set.
 
-Without a `ctx`, `maki.agent.session({ session = id, ... })` opens a
+Without a `ctx`, `nigiri.agent.session({ session = id, ... })` opens a
 background session. It borrows the model, permissions and MCP of the live
 chat session `id` and is not tied to any turn. Call it and its `:prompt()`
-from a task: a `maki.async.spawn` task, an autocmd callback or a tool
+from a task: a `nigiri.async.spawn` task, an autocmd callback or a tool
 handler. This form needs the `agent` plugin permission.
 
 Nobody can answer its permission prompts, so a call that would prompt is
@@ -1807,26 +1926,26 @@ YOLO, allow rules and background sessions skip the prompt. Each tool costs:
 - No declaration (`batch`, `code_execution`), or `mcp = true` on a chat
   with MCP servers: every permission except `agent` and `input`.
 
-Look a tool up with `maki.api.get_tool` or on the [Tools](/docs/tools/)
+Look a tool up with `nigiri.api.get_tool` or on the [Tools](/docs/tools/)
 page. If the plugin cannot pay, the error names each tool it cannot pay
 for and the `except` list that leaves them out. The bundled `task` plugin
 hands over the whole chat, so it holds every permission.
 
 `scope` sets the lifetime. `"task"`, the default, ends the session with
 the task that opened it: an autocmd callback when it returns, a tool
-handler with its tool call, a `maki.async.spawn` task when it finishes.
+handler with its tool call, a `nigiri.async.spawn` task when it finishes.
 `"session"` outlives the task. Both end at `:close()`, when the chat
 session ends (`/new`, closing the tab) and when the plugin unloads
 (`/reload`). Turn ends, Esc and rewinds leave it alone. Esc on a tool
 call still cancels a prompt that the tool's handler is waiting on.
 
-A polling monitor opens one per round inside a `maki.async.spawn` loop.
+A polling monitor opens one per round inside a `nigiri.async.spawn` loop.
 An event-driven one opens once with `scope = "session"`, keeps the handle
 and prompts it from autocmd callbacks.
 
 Opened by chat session id, it shows up in that chat as a task owned by
 the plugin as soon as it opens: a transcript tab, a `plugin` field in
-`/tasks` and `maki.task.list()`, `"idle"` before and between prompts, and
+`/tasks` and `nigiri.task.list()`, `"idle"` before and between prompts, and
 its spend in the chat's totals after each turn. Esc in its tab or Ctrl+S in
 `/tasks` closes it, and the pending `:prompt()` returns `"stopped by user"`
 rather than `"cancelled"`, so a loop can tell the user's stop from its own
@@ -1834,9 +1953,9 @@ task ending and stop rather than reopen. Permission prompts stay denied even
 though the task has a tab: a prompt in an unfocused tab would stall a
 monitor silently, a denial reaches the plugin as an error it can handle.
 Setting `plugins.<name>.enabled = false` stops a plugin's monitors from
-the next `/reload`. Under `maki -p` and ACP there is no live chat
+the next `/reload`. Under `nigiri -p` and ACP there is no live chat
 session, so opening one fails with "session not live". The
-[maki.agent](#maki-agent) overview has a full monitor.
+[nigiri.agent](#nigiri-agent) overview has a full monitor.
 
 **Parameters:**
 
@@ -1848,16 +1967,16 @@ session, so opening one fails with "session not live". The
   - `scope` (`string?`) only without a ctx: `"task"` (default) or
     `"session"`, see above.
   - `checkpoint` (`userdata?`) continue the conversation saved by `Session:checkpoint()`
-    or `maki.agent.load_checkpoint`. Requires `session_read`. Tools and
+    or `nigiri.agent.load_checkpoint`. Requires `session_read`. Tools and
     permissions still come from the new session.
   - `model_spec` (`string?`) model spec string to use instead of the parent model. Naming the parent's own model keeps the parent's resolved model, cap included.
   - `system` (`string?`) system prompt. Defaults to empty.
-  - `tools` (`table?`) tool definitions array (from `maki.agent.tools()`).
+  - `tools` (`table?`) tool definitions array (from `nigiri.agent.tools()`).
   - `local_tools` (`table?`) map of `name -> spec` for Lua-backed tools. Each spec
     requires `description` (string), `input_schema` (table), and
     `handler` (function). The handler receives the input table and must return
     `(string)` or `(nil, err)`. Optional `audiences` (string[]) gates who may
-    call it, the same way `maki.api.register_tool` does. The default is the
+    call it, the same way `nigiri.api.register_tool` does. The default is the
     model alone, so a script cannot reach it through `code_execution`.
   - `name` (`string?`) display name for logs and UI.
   - `audience` (`string?`) tool audience for capability gating. Default: `"general_sub"`.
@@ -1870,13 +1989,13 @@ session, so opening one fails with "session not live". The
     setting if omitted, and is capped at it otherwise.
   - `fast` (`boolean?`) use fast mode. Inherits parent setting if omitted.
 
-**Returns:** ([`Session?`](#maki-agent-Session), `string?`) Session handle, or `(nil, err)` on failure.
+**Returns:** ([`Session?`](#nigiri-agent-Session), `string?`) Session handle, or `(nil, err)` on failure.
 
 **Example:**
 
 ```lua
-local tools = maki.agent.tools(ctx, { audience = "general_sub" })
-local sess, err = maki.agent.session(ctx, {
+local tools = nigiri.agent.tools(ctx, { audience = "general_sub" })
+local sess, err = nigiri.agent.session(ctx, {
   system = "You are a research assistant.",
   tools = tools,
   name = "researcher",
@@ -1891,14 +2010,14 @@ if prompt_err then error(prompt_err) end
 
 ---
 
-### `maki.agent.list()` {#maki-agent-list}
+### `nigiri.agent.list()` {#nigiri-agent-list}
 
 ```lua
-maki.agent.list({opts})
+nigiri.agent.list({opts})
 ```
 
 List the sessions plugins opened on a chat session without a `ctx`, see
-[maki.agent.session](#maki-agent-session).
+[nigiri.agent.session](#nigiri-agent-session).
 
 Each entry has these fields:
 - `id` (`string`) Session id.
@@ -1921,21 +2040,21 @@ Each entry has these fields:
 **Example:**
 
 ```lua
-for _, s in ipairs(maki.agent.list({ session = id })) do
+for _, s in ipairs(nigiri.agent.list({ session = id })) do
   print(s.plugin, s.name, s.status, os.time() - s.started_at)
 end
 ```
 
 ---
 
-### `maki.agent.load_checkpoint()` {#maki-agent-load_checkpoint}
+### `nigiri.agent.load_checkpoint()` {#nigiri-agent-load_checkpoint}
 
 ```lua
-maki.agent.load_checkpoint({path})
+nigiri.agent.load_checkpoint({path})
 ```
 
 Read a conversation a session kept with `Session:save_to()`, in this process
-or an earlier one, to pass as `checkpoint` to `maki.agent.session`. Requires
+or an earlier one, to pass as `checkpoint` to `nigiri.agent.session`. Requires
 `fs_read` and `session_read`.
 
 **Parameters:**
@@ -1948,20 +2067,20 @@ missing, unreadable or holds no messages.
 **Example:**
 
 ```lua
-local saved, err = maki.agent.load_checkpoint(path)
+local saved, err = nigiri.agent.load_checkpoint(path)
 if not saved then return nil, err end
-local sess, open_err = maki.agent.session(ctx, { checkpoint = saved })
+local sess, open_err = nigiri.agent.session(ctx, { checkpoint = saved })
 if not sess then return nil, open_err end
 local _, save_err = sess:save_to(path)
-if save_err then maki.log.warn(save_err) end
+if save_err then nigiri.log.warn(save_err) end
 ```
 
 
-## maki.agent.Session {#maki-agent-Session}
+## nigiri.agent.Session {#nigiri-agent-Session}
 
 A subagent session with its own conversation history.
 
-Create one with `maki.agent.session()`, then send messages with
+Create one with `nigiri.agent.session()`, then send messages with
 `:prompt()`. The session remembers previous turns, so you can have
 a multi-step conversation. `:send()` nudges a prompt that is still
 running.
@@ -2018,7 +2137,7 @@ disables the callback for the rest of the prompt. Event fields by `kind`:
 - `{message}` (`string`) User message to send.
 - `{opts?}` (`table?`) Optional fields:
   - `on_event` (`function?`) observe tool calls, model turns and retries.
-  - `view` (`Buf?`) buffer from `maki.ui.buf` to draw the live card into.
+  - `view` (`Buf?`) buffer from `nigiri.ui.buf` to draw the live card into.
   - `lines` (`integer?`) steps the card shows, shared with the line for a
     wait. The top row and an open step's details come on top. Clamped to 1
     to 12. Default: 3.
@@ -2037,7 +2156,7 @@ it runs in. Every later prompt answers the same.
 local r, err = sess:prompt("What files are in this project?", {
   on_event = function(ev)
     if ev.kind == "tool_done" and ev.is_error then
-      maki.log.warn(ev.tool .. " failed")
+      nigiri.log.warn(ev.tool .. " failed")
     end
   end,
 })
@@ -2088,7 +2207,7 @@ closes is dropped.
 ```lua
 -- From another task, while `sess:prompt()` is still running.
 local ok, err = sess:send("New finding: the bug is in parser.rs, focus there.")
-if not ok then maki.log.warn(err) end
+if not ok then nigiri.log.warn(err) end
 -- Stop a subagent heading the wrong way, mid tool call.
 sess:send("Stop, the bug is in lexer.rs, not parser.rs.", { interrupt = true })
 ```
@@ -2102,7 +2221,7 @@ Session:checkpoint()
 ```
 
 Keep an in-memory copy of the conversation to continue after `:close()`.
-Pass the handle as `checkpoint` to `maki.agent.session`. It holds the
+Pass the handle as `checkpoint` to `nigiri.agent.session`. It holds the
 messages and their request prefix, not the running agent or its tools.
 
 **Returns:** (`userdata?`) A checkpoint, or nil for an empty, active or ended session.
@@ -2118,7 +2237,7 @@ Session:save_to({path})
 Keep the conversation in a file while the session runs. The file is
 rewritten after every round and once more at `:close()`, so a process that
 dies mid-run leaves the finished rounds, except possibly the newest one.
-Read it back with `maki.agent.load_checkpoint`. Requires `fs_write`.
+Read it back with `nigiri.agent.load_checkpoint`. Requires `fs_write`.
 
 Call it before the first prompt. A session opened from a `checkpoint` has
 its messages on disk once this returns. A failed write never stops the
@@ -2135,10 +2254,10 @@ has ended.
 **Example:**
 
 ```lua
-local sess, err = maki.agent.session(ctx, { tools = tools })
+local sess, err = nigiri.agent.session(ctx, { tools = tools })
 if not sess then error(err) end
-local _, save_err = sess:save_to(maki.fs.joinpath(dir, sess:id() .. ".json"))
-if save_err then maki.log.warn(save_err) end
+local _, save_err = sess:save_to(nigiri.fs.joinpath(dir, sess:id() .. ".json"))
+if save_err then nigiri.log.warn(save_err) end
 local r, prompt_err = sess:prompt("Find the bug.")
 sess:close()
 ```
@@ -2178,13 +2297,13 @@ Session:id()
 ```
 
 The task id of this session. A session opened by chat session id goes by
-this id in `maki.task.list()` and the `"TaskStopped"` event, so a plugin
+this id in `nigiri.task.list()` and the `"TaskStopped"` event, so a plugin
 can tell which of those are its own.
 
 **Returns:** (`string`) Session task id.
 
 
-## maki.async {#maki-async}
+## nigiri.async {#nigiri-async}
 
 Tools for running things concurrently in Lua plugins.
 
@@ -2194,7 +2313,7 @@ functions at once, and `semaphore` limits how many. `await` and `wrap`
 turn callback APIs into coroutine calls.
 
 ```lua
-local results = maki.async.gather({
+local results = nigiri.async.gather({
   function() return fetch("a.txt") end,
   function() return fetch("b.txt") end,
 })
@@ -2202,17 +2321,17 @@ local results = maki.async.gather({
 
 ---
 
-### `maki.async.run()` {#maki-async-run}
+### `nigiri.async.run()` {#nigiri-async-run}
 
 ```lua
-maki.async.run({fn}, {on_finish?})
+nigiri.async.run({fn}, {on_finish?})
 ```
 
 Start {fn} as a background task without waiting for it. Pass
 {on_finish} to get the result. The task stops when its caller ends, or
 after 60 seconds. A tool handler's task can outlive the reply: it runs
 until the turn ends, or until the call is stopped if it was moved to the
-background. For work that outlives the caller, use `maki.async.spawn`.
+background. For work that outlives the caller, use `nigiri.async.spawn`.
 
 **Parameters:**
 
@@ -2222,7 +2341,7 @@ background. For work that outlives the caller, use `maki.async.spawn`.
 **Example:**
 
 ```lua
-maki.async.run(function()
+nigiri.async.run(function()
   local data = expensive_fetch()
   process(data)
 end)
@@ -2230,10 +2349,10 @@ end)
 
 ---
 
-### `maki.async.spawn()` {#maki-async-spawn}
+### `nigiri.async.spawn()` {#nigiri-async-spawn}
 
 ```lua
-maki.async.spawn({fn})
+nigiri.async.spawn({fn})
 ```
 
 Run {fn} in a task that lives as long as your plugin, such as a
@@ -2245,23 +2364,23 @@ raises, when you call `task:cancel()`, or when the plugin unloads.
 Errors are logged and flashed with the plugin name.
 
 Spawned at the top level of a plugin file, it starts after the plugin
-loads. It does not keep maki alive: `maki -p` drops it on exit.
+loads. It does not keep nigiri alive: `nigiri -p` drops it on exit.
 
 Code that runs 5 seconds without yielding is still stopped. See
-`maki.async.sleep`.
+`nigiri.async.sleep`.
 
 **Parameters:**
 
 - `{fn}` (`function`) Zero-argument function to run.
 
-**Returns:** ([`maki.async.Task`](#maki-async-Task)) Handle with `:cancel()`.
+**Returns:** ([`nigiri.async.Task`](#nigiri-async-Task)) Handle with `:cancel()`.
 
 **Example:**
 
 ```lua
-local task = maki.async.spawn(function()
+local task = nigiri.async.spawn(function()
   while true do
-    maki.async.sleep(2000)
+    nigiri.async.sleep(2000)
     report()
   end
 end)
@@ -2271,10 +2390,10 @@ task:cancel()
 
 ---
 
-### `maki.async.sleep()` {#maki-async-sleep}
+### `nigiri.async.sleep()` {#nigiri-async-sleep}
 
 ```lua
-maki.async.sleep({ms})
+nigiri.async.sleep({ms})
 ```
 
 Suspend the calling task for {ms} milliseconds. Other tasks and the UI
@@ -2284,9 +2403,9 @@ All plugins share one Lua thread. Code that runs for 5 seconds without
 yielding is stopped with an error. `sleep(0)` lets every other ready
 task run once, then returns. Call it periodically in long loops.
 
-A repeating timer is a sleep loop inside `maki.async.spawn`. For a
+A repeating timer is a sleep loop inside `nigiri.async.spawn`. For a
 one-shot timer that outlives the tool call, such as a toast that
-dismisses itself, use `maki.defer_fn`.
+dismisses itself, use `nigiri.defer_fn`.
 
 **Parameters:**
 
@@ -2295,17 +2414,17 @@ dismisses itself, use `maki.defer_fn`.
 **Example:**
 
 ```lua
-maki.async.spawn(function()
+nigiri.async.spawn(function()
   while true do
     poll()
-    maki.async.sleep(5000)
+    nigiri.async.sleep(5000)
   end
 end)
 
--- A long loop that keeps the rest of maki responsive:
+-- A long loop that keeps the rest of nigiri responsive:
 for i, line in ipairs(lines) do
   if i % 1000 == 0 then
-    maki.async.sleep(0)
+    nigiri.async.sleep(0)
   end
   process(line)
 end
@@ -2313,10 +2432,10 @@ end
 
 ---
 
-### `maki.async.await()` {#maki-async-await}
+### `nigiri.async.await()` {#nigiri-async-await}
 
 ```lua
-maki.async.await({argc}, {fn}, {...})
+nigiri.async.await({argc}, {fn}, {...})
 ```
 
 Turn a callback-based function into a normal call you can use in a coroutine. It calls `fn(..., callback)`, inserting the callback at position {argc}, then suspends your coroutine until the callback fires. You get back whatever the callback was called with.
@@ -2332,22 +2451,22 @@ Turn a callback-based function into a normal call you can use in a coroutine. It
 **Example:**
 
 ```lua
-local result = maki.async.await(2, http.get, url)
+local result = nigiri.async.await(2, http.get, url)
 ```
 
 ---
 
-### `maki.async.wrap()` {#maki-async-wrap}
+### `nigiri.async.wrap()` {#nigiri-async-wrap}
 
 ```lua
-maki.async.wrap({argc}, {fn})
+nigiri.async.wrap({argc}, {fn})
 ```
 
-Create a coroutine-friendly wrapper around a callback-based function. The wrapper calls `maki.async.await` for you, so you can use the result like a normal function call.
+Create a coroutine-friendly wrapper around a callback-based function. The wrapper calls `nigiri.async.await` for you, so you can use the result like a normal function call.
 
 **Parameters:**
 
-- `{argc}` (`integer`) Callback position, forwarded to `maki.async.await`.
+- `{argc}` (`integer`) Callback position, forwarded to `nigiri.async.await`.
 - `{fn}` (`function`) Callback-based function to wrap.
 
 **Returns:** (`function`) Wrapped function you can call like a normal function.
@@ -2355,16 +2474,16 @@ Create a coroutine-friendly wrapper around a callback-based function. The wrappe
 **Example:**
 
 ```lua
-local get = maki.async.wrap(2, http.get)
+local get = nigiri.async.wrap(2, http.get)
 local body = get(url)
 ```
 
 ---
 
-### `maki.async.join()` {#maki-async-join}
+### `nigiri.async.join()` {#nigiri-async-join}
 
 ```lua
-maki.async.join({max_jobs}, {fns})
+nigiri.async.join({max_jobs}, {fns})
 ```
 
 Run all functions in {fns} with at most {max_jobs} going at once. Waits until every function has finished. Unlike `gather`, this does not return individual results.
@@ -2377,7 +2496,7 @@ Run all functions in {fns} with at most {max_jobs} going at once. Waits until ev
 **Example:**
 
 ```lua
-maki.async.join(4, {
+nigiri.async.join(4, {
   function() process(files[1]) end,
   function() process(files[2]) end,
   function() process(files[3]) end,
@@ -2386,10 +2505,10 @@ maki.async.join(4, {
 
 ---
 
-### `maki.async.gather()` {#maki-async-gather}
+### `nigiri.async.gather()` {#nigiri-async-gather}
 
 ```lua
-maki.async.gather({fns})
+nigiri.async.gather({fns})
 ```
 
 Run all functions in {fns} at the same time and collect their results.
@@ -2408,7 +2527,7 @@ Each entry in the result array has `ok` (boolean), and either `value`
 **Example:**
 
 ```lua
-local results = maki.async.gather({
+local results = nigiri.async.gather({
   function() return fetch("a.txt") end,
   function() return fetch("b.txt") end,
 })
@@ -2419,10 +2538,10 @@ end
 
 ---
 
-### `maki.async.semaphore()` {#maki-async-semaphore}
+### `nigiri.async.semaphore()` {#nigiri-async-semaphore}
 
 ```lua
-maki.async.semaphore({n})
+nigiri.async.semaphore({n})
 ```
 
 Create a counting semaphore that allows at most {n} concurrent permits.
@@ -2432,12 +2551,12 @@ Use this to limit how many tasks hit a resource at the same time.
 
 - `{n}` (`integer`) Maximum number of concurrent permits. Values below 1 are clamped to 1.
 
-**Returns:** ([`maki.async.Semaphore`](#maki-async-Semaphore)) A new semaphore.
+**Returns:** ([`nigiri.async.Semaphore`](#nigiri-async-Semaphore)) A new semaphore.
 
 **Example:**
 
 ```lua
-local sem = maki.async.semaphore(5)
+local sem = nigiri.async.semaphore(5)
 -- each task acquires a permit before doing work
 local permit = sem:acquire()
 do_work()
@@ -2446,10 +2565,10 @@ permit:release()
 
 ---
 
-### `maki.async.on_cancel()` {#maki-async-on_cancel}
+### `nigiri.async.on_cancel()` {#nigiri-async-on_cancel}
 
 ```lua
-maki.async.on_cancel({fn})
+nigiri.async.on_cancel({fn})
 ```
 
 Register {fn} to run as soon as the current task is cancelled or hits
@@ -2476,19 +2595,19 @@ other hooks still run.
 **Example:**
 
 ```lua
-maki.async.on_cancel(function(reason)
+nigiri.async.on_cancel(function(reason)
   view:append({ { reason, "tool_error" } })
   ctx:finish({ llm_output = partial .. "\n[cancelled; output is partial]", is_error = true })
 end)
-maki.async.gather(children)
+nigiri.async.gather(children)
 ```
 
 
-## maki.async.Semaphore {#maki-async-Semaphore}
+## nigiri.async.Semaphore {#nigiri-async-Semaphore}
 
 A counting semaphore for limiting how many tasks run at once.
 
-Create one with `maki.async.semaphore(n)`, then call `:acquire()` to
+Create one with `nigiri.async.semaphore(n)`, then call `:acquire()` to
 get a permit before doing work. If the task is cancelled, the acquire
 is cancelled too.
 
@@ -2503,12 +2622,12 @@ Semaphore:acquire()
 Wait for a permit from the semaphore. Your coroutine suspends until a slot
 opens up. If the owning task is cancelled, the acquire is cancelled too.
 
-**Returns:** ([`maki.async.Permit`](#maki-async-Permit)) A permit handle. Call `:release()` when done, or let it be garbage collected.
+**Returns:** ([`nigiri.async.Permit`](#nigiri-async-Permit)) A permit handle. Call `:release()` when done, or let it be garbage collected.
 
 **Example:**
 
 ```lua
-local sem = maki.async.semaphore(3)
+local sem = nigiri.async.semaphore(3)
 local permit = sem:acquire()
 -- do work that needs the slot
 permit:release()
@@ -2524,7 +2643,7 @@ Semaphore:try_acquire()
 
 Take a permit only if a slot is free right now, without waiting.
 
-**Returns:** ([`maki.async.Permit|nil`](#maki-async-Permit)) A permit handle, or nil when every slot is taken.
+**Returns:** ([`nigiri.async.Permit|nil`](#nigiri-async-Permit)) A permit handle, or nil when every slot is taken.
 
 **Example:**
 
@@ -2537,7 +2656,7 @@ end
 ```
 
 
-## maki.async.Permit {#maki-async-Permit}
+## nigiri.async.Permit {#nigiri-async-Permit}
 
 One slot in a semaphore, obtained from `Semaphore:acquire()`.
 
@@ -2556,9 +2675,9 @@ Give the permit back to the semaphore so another task can acquire it.
 Throws if you already released this permit.
 
 
-## maki.async.Task {#maki-async-Task}
+## nigiri.async.Task {#nigiri-async-Task}
 
-Handle returned by `maki.async.spawn`.
+Handle returned by `nigiri.async.spawn`.
 
 ---
 
@@ -2569,28 +2688,28 @@ Task:cancel()
 ```
 
 Stop the task. A task that is waiting ends right away and runs its
-`maki.async.on_cancel` hooks. A task that cancels itself stops at its
+`nigiri.async.on_cancel` hooks. A task that cancels itself stops at its
 next yield. Extra calls do nothing.
 
 
-## maki.base64 {#maki-base64}
+## nigiri.base64 {#nigiri-base64}
 
 Base64 encoding and decoding, modelled after `vim.base64`.
 
 Both functions accept strings and Luau buffers, so you can round-trip
-binary data read with `maki.fs.read_bytes`.
+binary data read with `nigiri.fs.read_bytes`.
 
 ```lua
-local encoded = maki.base64.encode("hello")
-local decoded = maki.base64.decode(encoded)
+local encoded = nigiri.base64.encode("hello")
+local decoded = nigiri.base64.decode(encoded)
 ```
 
 ---
 
-### `maki.base64.encode()` {#maki-base64-encode}
+### `nigiri.base64.encode()` {#nigiri-base64-encode}
 
 ```lua
-maki.base64.encode({data})
+nigiri.base64.encode({data})
 ```
 
 Encode {data} to standard Base64. Like `vim.base64.encode`.
@@ -2605,15 +2724,15 @@ Accepts both strings and Luau buffers.
 **Example:**
 
 ```lua
-maki.base64.encode("hello") -- "aGVsbG8="
+nigiri.base64.encode("hello") -- "aGVsbG8="
 ```
 
 ---
 
-### `maki.base64.decode()` {#maki-base64-decode}
+### `nigiri.base64.decode()` {#nigiri-base64-decode}
 
 ```lua
-maki.base64.decode({str})
+nigiri.base64.decode({str})
 ```
 
 Decode a Base64-encoded {str} back to its original bytes. Like `vim.base64.decode`.
@@ -2628,35 +2747,35 @@ Decode a Base64-encoded {str} back to its original bytes. Like `vim.base64.decod
 **Example:**
 
 ```lua
-maki.base64.decode("aGVsbG8=") -- "hello"
+nigiri.base64.decode("aGVsbG8=") -- "hello"
 ```
 
 
-## maki.env {#maki-env}
+## nigiri.env {#nigiri-env}
 
-Paths to maki's own directories (config, state, logs, legacy).
+Paths to nigiri's own directories (config, state, logs, legacy).
 
 Use these to locate config files or persistent state without hard-coding paths.
 
-These answer where maki keeps its files, so they need `fs_read`, which a
+These answer where nigiri keeps its files, so they need `fs_read`, which a
 plugin needs to read anything there anyway. Asking for a path must not
 cost a plugin `env`, which covers the process environment alone
-(`maki.uv.os_getenv`), where secrets live.
+(`nigiri.uv.os_getenv`), where secrets live.
 
 ```lua
-local cfg = maki.env.config_dir()
+local cfg = nigiri.env.config_dir()
 ```
 
 ---
 
-### `maki.env.state_dir()` {#maki-env-state_dir}
+### `nigiri.env.state_dir()` {#nigiri-env-state_dir}
 
 ```lua
-maki.env.state_dir()
+nigiri.env.state_dir()
 ```
 
-Return the directory where maki stores runtime state (sessions, auth tokens, etc.).
-Typically something like `~/.local/state/maki`.
+Return the directory where nigiri stores runtime state (sessions, auth tokens, etc.).
+Typically something like `~/.local/state/nigiri`.
 
 Requires the `fs_read` [plugin permission](#plugin-permissions).
 
@@ -2665,19 +2784,19 @@ Requires the `fs_read` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-local dir = maki.env.state_dir()
+local dir = nigiri.env.state_dir()
 ```
 
 ---
 
-### `maki.env.config_dir()` {#maki-env-config_dir}
+### `nigiri.env.config_dir()` {#nigiri-env-config_dir}
 
 ```lua
-maki.env.config_dir()
+nigiri.env.config_dir()
 ```
 
-Return the directory where maki looks for user configuration files.
-Typically something like `~/.config/maki`.
+Return the directory where nigiri looks for user configuration files.
+Typically something like `~/.config/nigiri`.
 
 Requires the `fs_read` [plugin permission](#plugin-permissions).
 
@@ -2686,19 +2805,19 @@ Requires the `fs_read` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-local dir = maki.env.config_dir()
+local dir = nigiri.env.config_dir()
 ```
 
 ---
 
-### `maki.env.logs_dir()` {#maki-env-logs_dir}
+### `nigiri.env.logs_dir()` {#nigiri-env-logs_dir}
 
 ```lua
-maki.env.logs_dir()
+nigiri.env.logs_dir()
 ```
 
-Return the directory where maki writes its log files (`maki.log`).
-Typically something like `~/.local/logs/maki`.
+Return the directory where nigiri writes its log files (`nigiri.log`).
+Typically something like `~/.local/logs/nigiri`.
 
 Requires the `fs_read` [plugin permission](#plugin-permissions).
 
@@ -2707,18 +2826,18 @@ Requires the `fs_read` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-local dir = maki.env.logs_dir()
+local dir = nigiri.env.logs_dir()
 ```
 
 ---
 
-### `maki.env.legacy_dir()` {#maki-env-legacy_dir}
+### `nigiri.env.legacy_dir()` {#nigiri-env-legacy_dir}
 
 ```lua
-maki.env.legacy_dir()
+nigiri.env.legacy_dir()
 ```
 
-Return the legacy config path (`~/.maki`), if it exists on disk.
+Return the legacy config path (`~/.nigiri`), if it exists on disk.
 Useful for migration logic. Returns nil when there is no legacy directory.
 
 Requires the `fs_read` [plugin permission](#plugin-permissions).
@@ -2726,24 +2845,24 @@ Requires the `fs_read` [plugin permission](#plugin-permissions).
 **Returns:** (`string?`) Legacy directory path, or nil if not present.
 
 
-## maki.fn {#maki-fn}
+## nigiri.fn {#nigiri-fn}
 
 Process and environment helpers, modeled after Neovim's `vim.fn` job
 control. Use these to run shell commands, wait for output, and check
 whether programs are installed.
 
 ```lua
-local id = maki.fn.jobstart("git status", {
+local id = nigiri.fn.jobstart("git status", {
   on_exit = function(_, code) print("done: " .. code) end,
 })
 ```
 
 ---
 
-### `maki.fn.jobstart()` {#maki-fn-jobstart}
+### `nigiri.fn.jobstart()` {#nigiri-fn-jobstart}
 
 ```lua
-maki.fn.jobstart({cmd}, {opts?})
+nigiri.fn.jobstart({cmd}, {opts?})
 ```
 
 Run a command in the background. A string runs through `bash -c` on Unix
@@ -2758,7 +2877,7 @@ Past that the child blocks on write until `on_stdout` / `on_stderr` or
 `jobwait` drain it, so a job started where nothing delivers its events,
 like a tool handler before it returns, pauses there.
 
-`stdout` and `stderr` route a stream to a file instead of into maki. A
+`stdout` and `stderr` route a stream to a file instead of into nigiri. A
 path is opened for append and handed to the child, so nothing is buffered
 here: no callback, no tail, no events for that stream, and it counts as
 truncated everywhere a tail is reported. That makes the two mutually
@@ -2777,7 +2896,7 @@ Requires the `run` [plugin permission](#plugin-permissions).
   - `env` (`table?`) extra environment variables, `{ VAR = "value" }`.
   - `on_stdout` (`function?`) called with `(job_id, line, "stdout", bytes)`
     for each stdout line, the stream name third as in Neovim (which
-    passes a list of lines where maki passes one). `bytes` is the line's
+    passes a list of lines where nigiri passes one). `bytes` is the line's
     length before `max_line_bytes` cut it, so it equals `#line` unless
     the line was cut. Bytes that are not UTF-8 arrive as U+FFFD.
   - `on_stderr` (`function?`) called with `(job_id, line, "stderr", bytes)`
@@ -2810,21 +2929,21 @@ Requires the `run` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-local id, err = maki.fn.jobstart({ "rg", "--json", pattern, dir }, {
+local id, err = nigiri.fn.jobstart({ "rg", "--json", pattern, dir }, {
   on_stdout = function(_, line) print(line) end,
   on_exit = function(_, code) print("exit: " .. code) end,
 })
 if not id then
-  maki.log.warn("rg failed to start: " .. err)
+  nigiri.log.warn("rg failed to start: " .. err)
 end
 ```
 
 ---
 
-### `maki.fn.jobstop()` {#maki-fn-jobstop}
+### `nigiri.fn.jobstop()` {#nigiri-fn-jobstop}
 
 ```lua
-maki.fn.jobstop({job_id}, {session?})
+nigiri.fn.jobstop({job_id}, {session?})
 ```
 
 Kill a running job immediately (SIGKILL on Unix). Safe to call on
@@ -2843,16 +2962,16 @@ Requires the `run` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-maki.fn.jobstop(id)
-maki.fn.jobstop(row.id, session)
+nigiri.fn.jobstop(id)
+nigiri.fn.jobstop(row.id, session)
 ```
 
 ---
 
-### `maki.fn.jobforget()` {#maki-fn-jobforget}
+### `nigiri.fn.jobforget()` {#nigiri-fn-jobforget}
 
 ```lua
-maki.fn.jobforget({job_id})
+nigiri.fn.jobforget({job_id})
 ```
 
 Drop an exited session-owned job from the store. Running jobs are left
@@ -2867,15 +2986,15 @@ Requires the `run` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-maki.fn.jobforget(id)
+nigiri.fn.jobforget(id)
 ```
 
 ---
 
-### `maki.fn.jobwait()` {#maki-fn-jobwait}
+### `nigiri.fn.jobwait()` {#nigiri-fn-jobwait}
 
 ```lua
-maki.fn.jobwait({job_id}, {timeout_ms?})
+nigiri.fn.jobwait({job_id}, {timeout_ms?})
 ```
 
 Wait for a job to finish and collect its output. Returns a result
@@ -2906,8 +3025,8 @@ Requires the `run` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-local id = maki.fn.jobstart("echo hello")
-local result, err = maki.fn.jobwait(id, 5000)
+local id = nigiri.fn.jobstart("echo hello")
+local result, err = nigiri.fn.jobwait(id, 5000)
 if result then
   print(result.stdout)
 end
@@ -2915,10 +3034,10 @@ end
 
 ---
 
-### `maki.fn.jobinfo()` {#maki-fn-jobinfo}
+### `nigiri.fn.jobinfo()` {#nigiri-fn-jobinfo}
 
 ```lua
-maki.fn.jobinfo({job_id})
+nigiri.fn.jobinfo({job_id})
 ```
 
 Snapshot a job this plugin can see. Live jobs report tails collected
@@ -2937,15 +3056,15 @@ Requires the `run` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-local info = maki.fn.jobinfo(id)
+local info = nigiri.fn.jobinfo(id)
 ```
 
 ---
 
-### `maki.fn.joblist()` {#maki-fn-joblist}
+### `nigiri.fn.joblist()` {#nigiri-fn-joblist}
 
 ```lua
-maki.fn.joblist({session?})
+nigiri.fn.joblist({session?})
 ```
 
 List jobs this plugin can see, including exited session-owned jobs (so an
@@ -2968,15 +3087,15 @@ Requires the `run` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-local jobs = maki.fn.joblist(maki.session.current())
+local jobs = nigiri.fn.joblist(nigiri.session.current())
 ```
 
 ---
 
-### `maki.fn.jobattach()` {#maki-fn-jobattach}
+### `nigiri.fn.jobattach()` {#nigiri-fn-jobattach}
 
 ```lua
-maki.fn.jobattach({job_id}, {opts})
+nigiri.fn.jobattach({job_id}, {opts})
 ```
 
 Attach (or replace) callbacks on a job this plugin can see. This is how a
@@ -3000,24 +3119,24 @@ Requires the `run` [plugin permission](#plugin-permissions).
 
 ```lua
 -- A monitor that survives /reload: adopt the live job or start one.
-local sid = maki.session.current()
-local id = maki.fn.jobfind("log-tail")
-  or maki.fn.jobstart({ "tail", "-F", path }, {
+local sid = nigiri.session.current()
+local id = nigiri.fn.jobfind("log-tail")
+  or nigiri.fn.jobstart({ "tail", "-F", path }, {
     name = "log-tail",
     scope = { session = sid },
   })
-maki.fn.jobattach(id, {
-  on_stdout = function(_, line) maki.session.notify(line, { session = sid }) end,
-  on_exit = function(_, code) maki.session.notify("tail died: " .. code, { session = sid }) end,
+nigiri.fn.jobattach(id, {
+  on_stdout = function(_, line) nigiri.session.notify(line, { session = sid }) end,
+  on_exit = function(_, code) nigiri.session.notify("tail died: " .. code, { session = sid }) end,
 })
 ```
 
 ---
 
-### `maki.fn.jobfind()` {#maki-fn-jobfind}
+### `nigiri.fn.jobfind()` {#nigiri-fn-jobfind}
 
 ```lua
-maki.fn.jobfind({name})
+nigiri.fn.jobfind({name})
 ```
 
 Find the live job of this plugin that `jobstart` registered under {name}.
@@ -3037,18 +3156,18 @@ Requires the `run` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-local id = maki.fn.jobfind("log-tail")
+local id = nigiri.fn.jobfind("log-tail")
 if not id then
-  id = maki.fn.jobstart("tail -F /tmp/log", { name = "log-tail", scope = "plugin" })
+  id = nigiri.fn.jobstart("tail -F /tmp/log", { name = "log-tail", scope = "plugin" })
 end
 ```
 
 ---
 
-### `maki.fn.executable()` {#maki-fn-executable}
+### `nigiri.fn.executable()` {#nigiri-fn-executable}
 
 ```lua
-maki.fn.executable({name})
+nigiri.fn.executable({name})
 ```
 
 Check whether {name} can be found on `$PATH` or is an absolute path
@@ -3066,22 +3185,22 @@ Requires the `fs_read` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-if maki.fn.executable("rg") == 1 then
+if nigiri.fn.executable("rg") == 1 then
   -- use ripgrep
 end
 ```
 
 ---
 
-### `maki.fn.winsaveview()` {#maki-fn-winsaveview}
+### `nigiri.fn.winsaveview()` {#nigiri-fn-winsaveview}
 
 ```lua
-maki.fn.winsaveview()
+nigiri.fn.winsaveview()
 ```
 
 Read the viewport of the focused chat transcript, like Neovim's
 `vim.fn.winsaveview()`. The transcript is the only scrollable window
-maki has, so there is no window argument.
+nigiri has, so there is no window argument.
 
 `topline` is the 1-based transcript line at the top of the viewport, so
 the last visible one is `math.min(topline + height - 1, line_count)`.
@@ -3093,16 +3212,16 @@ follows streaming output.
 **Example:**
 
 ```lua
-local view = maki.fn.winsaveview()
-maki.fn.winrestview({ topline = view.topline + 1 })
+local view = nigiri.fn.winsaveview()
+nigiri.fn.winrestview({ topline = view.topline + 1 })
 ```
 
 ---
 
-### `maki.fn.winrestview()` {#maki-fn-winrestview}
+### `nigiri.fn.winrestview()` {#nigiri-fn-winrestview}
 
 ```lua
-maki.fn.winrestview({view})
+nigiri.fn.winrestview({view})
 ```
 
 Scroll the focused chat transcript so that the `topline` field of
@@ -3122,15 +3241,15 @@ the bottom re-pins it so streaming output keeps following.
 **Example:**
 
 ```lua
-maki.fn.winrestview({ topline = 1 })
+nigiri.fn.winrestview({ topline = 1 })
 ```
 
 ---
 
-### `maki.fn.mode()` {#maki-fn-mode}
+### `nigiri.fn.mode()` {#nigiri-fn-mode}
 
 ```lua
-maki.fn.mode()
+nigiri.fn.mode()
 ```
 
 The current mode, like `vim.fn.mode()`: `"i"` while the chat input has
@@ -3142,13 +3261,13 @@ the keyboard and takes typed text, `"n"` otherwise. See
 **Example:**
 
 ```lua
-maki.keymap.set({ "n", "i" }, "<M-m>", function()
-  maki.ui.set_mode(maki.fn.mode() == "n" and "i" or "n")
+nigiri.keymap.set({ "n", "i" }, "<M-m>", function()
+  nigiri.ui.set_mode(nigiri.fn.mode() == "n" and "i" or "n")
 end)
 ```
 
 
-## maki.fs {#maki-fs}
+## nigiri.fs {#nigiri-fs}
 
 File-system utilities, modelled after `vim.fs` and `vim.uv`.
 
@@ -3156,16 +3275,16 @@ Fallible operations return `(value, err)` pairs and never throw.
 Paths support `~/` expansion. Relative paths resolve from the current working directory.
 
 ```lua
-local text, err = maki.fs.read("init.lua")
+local text, err = nigiri.fs.read("init.lua")
 if err then return end
 ```
 
 ---
 
-### `maki.fs.read()` {#maki-fs-read}
+### `nigiri.fs.read()` {#nigiri-fs-read}
 
 ```lua
-maki.fs.read({path}, {opts?})
+nigiri.fs.read({path}, {opts?})
 ```
 
 Read the file at {path} as a UTF-8 string. Pass {opts} to read only some
@@ -3186,26 +3305,26 @@ Requires the `fs_read` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-local text, err = maki.fs.read("config.toml")
+local text, err = nigiri.fs.read("config.toml")
 if err then
-  maki.log.warn("could not read config: " .. err)
+  nigiri.log.warn("could not read config: " .. err)
   return
 end
-local tail = maki.fs.read("server.log", { offset = -50 })
+local tail = nigiri.fs.read("server.log", { offset = -50 })
 ```
 
 ---
 
-### `maki.fs.read_bytes()` {#maki-fs-read_bytes}
+### `nigiri.fs.read_bytes()` {#nigiri-fs-read_bytes}
 
 ```lua
-maki.fs.read_bytes({path}, {opts?})
+nigiri.fs.read_bytes({path}, {opts?})
 ```
 
 Read the file at {path} as raw bytes in a Luau buffer. Pass {opts} to read
 a byte range.
 Returns nil plus an error message if the bytes read are over 64 MiB.
-Use it for binary files or data headed for `maki.base64.encode`.
+Use it for binary files or data headed for `nigiri.base64.encode`.
 
 Requires the `fs_read` [plugin permission](#plugin-permissions).
 
@@ -3219,18 +3338,18 @@ Requires the `fs_read` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-local buf, err = maki.fs.read_bytes("image.png")
+local buf, err = nigiri.fs.read_bytes("image.png")
 if err then return end
-local encoded = maki.base64.encode(buf)
-local header = maki.fs.read_bytes("image.png", { len = 8 })
+local encoded = nigiri.base64.encode(buf)
+local header = nigiri.fs.read_bytes("image.png", { len = 8 })
 ```
 
 ---
 
-### `maki.fs.read_lines()` {#maki-fs-read_lines}
+### `nigiri.fs.read_lines()` {#nigiri-fs-read_lines}
 
 ```lua
-maki.fs.read_lines({path}, {opts?})
+nigiri.fs.read_lines({path}, {opts?})
 ```
 
 Read a page of lines from the file at {path}, holding only that page, and
@@ -3253,17 +3372,17 @@ Requires the `fs_read` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-local page, err = maki.fs.read_lines("server.log", { offset = 101, limit = 100, max_line_bytes = 500 })
+local page, err = nigiri.fs.read_lines("server.log", { offset = 101, limit = 100, max_line_bytes = 500 })
 if err then return end
 print(("lines 101-%d of %d"):format(100 + #page.lines, page.total))
 ```
 
 ---
 
-### `maki.fs.metadata()` {#maki-fs-metadata}
+### `nigiri.fs.metadata()` {#nigiri-fs-metadata}
 
 ```lua
-maki.fs.metadata({path})
+nigiri.fs.metadata({path})
 ```
 
 Get metadata for the file or directory at {path}.
@@ -3283,7 +3402,7 @@ Requires the `fs_read` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-local meta = maki.fs.metadata("src/main.rs")
+local meta = nigiri.fs.metadata("src/main.rs")
 if meta and meta.is_file then
   print("size: " .. meta.size)
 end
@@ -3291,10 +3410,10 @@ end
 
 ---
 
-### `maki.fs.dirname()` {#maki-fs-dirname}
+### `nigiri.fs.dirname()` {#nigiri-fs-dirname}
 
 ```lua
-maki.fs.dirname({path})
+nigiri.fs.dirname({path})
 ```
 
 Return the parent directory of {path}. Like `vim.fs.dirname`.
@@ -3308,15 +3427,15 @@ Return the parent directory of {path}. Like `vim.fs.dirname`.
 **Example:**
 
 ```lua
-maki.fs.dirname("/home/user/init.lua") -- "/home/user"
+nigiri.fs.dirname("/home/user/init.lua") -- "/home/user"
 ```
 
 ---
 
-### `maki.fs.basename()` {#maki-fs-basename}
+### `nigiri.fs.basename()` {#nigiri-fs-basename}
 
 ```lua
-maki.fs.basename({path})
+nigiri.fs.basename({path})
 ```
 
 Return the final component (the file name) of {path}. Like `vim.fs.basename`.
@@ -3330,15 +3449,15 @@ Return the final component (the file name) of {path}. Like `vim.fs.basename`.
 **Example:**
 
 ```lua
-maki.fs.basename("/home/user/init.lua") -- "init.lua"
+nigiri.fs.basename("/home/user/init.lua") -- "init.lua"
 ```
 
 ---
 
-### `maki.fs.joinpath()` {#maki-fs-joinpath}
+### `nigiri.fs.joinpath()` {#nigiri-fs-joinpath}
 
 ```lua
-maki.fs.joinpath({...})
+nigiri.fs.joinpath({...})
 ```
 
 Join one or more path segments into a single path. Like `vim.fs.joinpath`.
@@ -3352,15 +3471,15 @@ Join one or more path segments into a single path. Like `vim.fs.joinpath`.
 **Example:**
 
 ```lua
-maki.fs.joinpath("src", "api", "fs.rs") -- "src/api/fs.rs"
+nigiri.fs.joinpath("src", "api", "fs.rs") -- "src/api/fs.rs"
 ```
 
 ---
 
-### `maki.fs.normalize()` {#maki-fs-normalize}
+### `nigiri.fs.normalize()` {#nigiri-fs-normalize}
 
 ```lua
-maki.fs.normalize({path})
+nigiri.fs.normalize({path})
 ```
 
 Clean up `.` and `..` segments and make {path} absolute. Like `vim.fs.normalize`.
@@ -3375,15 +3494,15 @@ This is purely string-based and does not touch the filesystem.
 **Example:**
 
 ```lua
-maki.fs.normalize("src/../src/api") -- "/home/user/project/src/api"
+nigiri.fs.normalize("src/../src/api") -- "/home/user/project/src/api"
 ```
 
 ---
 
-### `maki.fs.abspath()` {#maki-fs-abspath}
+### `nigiri.fs.abspath()` {#nigiri-fs-abspath}
 
 ```lua
-maki.fs.abspath({path})
+nigiri.fs.abspath({path})
 ```
 
 Make {path} absolute by prepending the current working directory when needed.
@@ -3398,15 +3517,15 @@ Unlike `normalize`, this does not resolve `.` or `..` segments.
 **Example:**
 
 ```lua
-maki.fs.abspath("src/main.rs") -- "/home/user/project/src/main.rs"
+nigiri.fs.abspath("src/main.rs") -- "/home/user/project/src/main.rs"
 ```
 
 ---
 
-### `maki.fs.parents()` {#maki-fs-parents}
+### `nigiri.fs.parents()` {#nigiri-fs-parents}
 
 ```lua
-maki.fs.parents({path})
+nigiri.fs.parents({path})
 ```
 
 Return all ancestor directories of {path}, from the immediate parent up to the root.
@@ -3421,16 +3540,16 @@ Handy for walking up a directory tree.
 **Example:**
 
 ```lua
-local dirs = maki.fs.parents("/home/user/project/src")
+local dirs = nigiri.fs.parents("/home/user/project/src")
 -- { "/home/user/project", "/home/user", "/home", "/" }
 ```
 
 ---
 
-### `maki.fs.root()` {#maki-fs-root}
+### `nigiri.fs.root()` {#nigiri-fs-root}
 
 ```lua
-maki.fs.root({source}, {marker})
+nigiri.fs.root({source}, {marker})
 ```
 
 Walk upward from {source} looking for a directory that contains one of the
@@ -3449,16 +3568,16 @@ Requires the `fs_read` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-local root = maki.fs.root("src/main.rs", { ".git", "Cargo.toml" })
+local root = nigiri.fs.root("src/main.rs", { ".git", "Cargo.toml" })
 if root then print("project root: " .. root) end
 ```
 
 ---
 
-### `maki.fs.relpath()` {#maki-fs-relpath}
+### `nigiri.fs.relpath()` {#nigiri-fs-relpath}
 
 ```lua
-maki.fs.relpath({base}, {target})
+nigiri.fs.relpath({base}, {target})
 ```
 
 Compute a relative path from {base} to {target}.
@@ -3473,15 +3592,15 @@ Compute a relative path from {base} to {target}.
 **Example:**
 
 ```lua
-maki.fs.relpath("/home/user", "/home/user/project/src") -- "project/src"
+nigiri.fs.relpath("/home/user", "/home/user/project/src") -- "project/src"
 ```
 
 ---
 
-### `maki.fs.ext()` {#maki-fs-ext}
+### `nigiri.fs.ext()` {#nigiri-fs-ext}
 
 ```lua
-maki.fs.ext({path})
+nigiri.fs.ext({path})
 ```
 
 Return the file extension of {path}, without the leading dot.
@@ -3495,16 +3614,16 @@ Return the file extension of {path}, without the leading dot.
 **Example:**
 
 ```lua
-maki.fs.ext("main.rs")   -- "rs"
-maki.fs.ext("Makefile")  -- nil
+nigiri.fs.ext("main.rs")   -- "rs"
+nigiri.fs.ext("Makefile")  -- nil
 ```
 
 ---
 
-### `maki.fs.dir()` {#maki-fs-dir}
+### `nigiri.fs.dir()` {#nigiri-fs-dir}
 
 ```lua
-maki.fs.dir({path}, {opts?})
+nigiri.fs.dir({path}, {opts?})
 ```
 
 List the contents of the directory at {path}.
@@ -3526,7 +3645,7 @@ Requires the `fs_read` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-local entries, err = maki.fs.dir("src", { depth = 2 })
+local entries, err = nigiri.fs.dir("src", { depth = 2 })
 if err then return end
 for _, e in ipairs(entries) do
   print(e[1], e[2]) -- "main.rs" "file", "tests/lib.rs" "file"
@@ -3535,10 +3654,10 @@ end
 
 ---
 
-### `maki.fs.write()` {#maki-fs-write}
+### `nigiri.fs.write()` {#nigiri-fs-write}
 
 ```lua
-maki.fs.write({path}, {content})
+nigiri.fs.write({path}, {content})
 ```
 
 Write {content} to the file at {path}, creating it if it does not exist
@@ -3556,16 +3675,16 @@ Requires the `fs_write` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-local ok, err = maki.fs.write("out.txt", "hello world")
+local ok, err = nigiri.fs.write("out.txt", "hello world")
 if err then print("write failed: " .. err) end
 ```
 
 ---
 
-### `maki.fs.append()` {#maki-fs-append}
+### `nigiri.fs.append()` {#nigiri-fs-append}
 
 ```lua
-maki.fs.append({path}, {content})
+nigiri.fs.append({path}, {content})
 ```
 
 Append {content} to the file at {path}, creating it (but not its parent
@@ -3583,16 +3702,16 @@ Requires the `fs_write` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-local ok, err = maki.fs.append("out.log", "line\n")
+local ok, err = nigiri.fs.append("out.log", "line\n")
 if err then print("append failed: " .. err) end
 ```
 
 ---
 
-### `maki.fs.atomic_write()` {#maki-fs-atomic_write}
+### `nigiri.fs.atomic_write()` {#nigiri-fs-atomic_write}
 
 ```lua
-maki.fs.atomic_write({path}, {content})
+nigiri.fs.atomic_write({path}, {content})
 ```
 
 Atomically replace {path} with {content}. The parent directory must exist.
@@ -3611,16 +3730,16 @@ Requires the `fs_write` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-local ok, err = maki.fs.atomic_write("state.json", encoded)
+local ok, err = nigiri.fs.atomic_write("state.json", encoded)
 if err then print("atomic write failed: " .. err) end
 ```
 
 ---
 
-### `maki.fs.rename()` {#maki-fs-rename}
+### `nigiri.fs.rename()` {#nigiri-fs-rename}
 
 ```lua
-maki.fs.rename({from}, {to})
+nigiri.fs.rename({from}, {to})
 ```
 
 Move the file or directory at {from} to {to}, replacing {to} if it is an
@@ -3639,16 +3758,16 @@ Requires the `fs_write` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-local ok, err = maki.fs.rename("out.log", "out.log.1")
+local ok, err = nigiri.fs.rename("out.log", "out.log.1")
 if err then print("rename failed: " .. err) end
 ```
 
 ---
 
-### `maki.fs.rm()` {#maki-fs-rm}
+### `nigiri.fs.rm()` {#nigiri-fs-rm}
 
 ```lua
-maki.fs.rm({path}, {opts?})
+nigiri.fs.rm({path}, {opts?})
 ```
 
 Delete the file, symlink, or directory at {path}.
@@ -3668,17 +3787,17 @@ Requires the `fs_write` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-local ok, err = maki.fs.rm("temp.txt")
+local ok, err = nigiri.fs.rm("temp.txt")
 if err then print("rm failed: " .. err) end
-maki.fs.rm("stale_dir", { recursive = true, force = true })
+nigiri.fs.rm("stale_dir", { recursive = true, force = true })
 ```
 
 ---
 
-### `maki.fs.mkdir()` {#maki-fs-mkdir}
+### `nigiri.fs.mkdir()` {#nigiri-fs-mkdir}
 
 ```lua
-maki.fs.mkdir({path}, {opts?})
+nigiri.fs.mkdir({path}, {opts?})
 ```
 
 Create the directory at {path}. Set `parents = true` to create
@@ -3696,21 +3815,21 @@ Requires the `fs_write` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-maki.fs.mkdir("a/b/c", { parents = true })
+nigiri.fs.mkdir("a/b/c", { parents = true })
 ```
 
 ---
 
-### `maki.fs.glob()` {#maki-fs-glob}
+### `nigiri.fs.glob()` {#nigiri-fs-glob}
 
 ```lua
-maki.fs.glob({pattern}, {opts?})
+nigiri.fs.glob({pattern}, {opts?})
 ```
 
 Find files matching one or more glob patterns, walked fresh on every call.
 
 Reads any path the plugin is allowed to read and keeps nothing afterwards.
-`maki.fs.fuzzy_files` ranks a walk the host caches instead, which is
+`nigiri.fs.fuzzy_files` ranks a walk the host caches instead, which is
 cheaper per keystroke but only covers the current working directory.
 
 Respects `.gitignore` by default. Pass `sort = "mtime"` to get the most
@@ -3728,17 +3847,17 @@ Requires the `fs_read` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-local files, err = maki.fs.glob("**/*.lua", { path = "plugins", limit = 10 })
+local files, err = nigiri.fs.glob("**/*.lua", { path = "plugins", limit = 10 })
 if err then return end
 for _, f in ipairs(files) do print(f) end
 ```
 
 ---
 
-### `maki.fs.grep()` {#maki-fs-grep}
+### `nigiri.fs.grep()` {#nigiri-fs-grep}
 
 ```lua
-maki.fs.grep({pattern}, {opts?})
+nigiri.fs.grep({pattern}, {opts?})
 ```
 
 Search file contents for a regex {pattern}. Returns structured matches
@@ -3760,7 +3879,7 @@ Requires the `fs_read` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-local hits, err, omitted = maki.fs.grep("TODO", { path = "src", include = "*.rs", limit = 5 })
+local hits, err, omitted = nigiri.fs.grep("TODO", { path = "src", include = "*.rs", limit = 5 })
 if err then return end
 for _, file in ipairs(hits) do
   for _, g in ipairs(file.groups) do
@@ -3774,10 +3893,10 @@ if omitted then print(omitted.groups .. " more not shown") end
 
 ---
 
-### `maki.fs.grep_count()` {#maki-fs-grep_count}
+### `nigiri.fs.grep_count()` {#nigiri-fs-grep_count}
 
 ```lua
-maki.fs.grep_count({pattern}, {opts?})
+nigiri.fs.grep_count({pattern}, {opts?})
 ```
 
 Count the lines matching a regex {pattern} in each file, without
@@ -3795,17 +3914,17 @@ Requires the `fs_read` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-local counts, err = maki.fs.grep_count("TODO", { path = "src" })
+local counts, err = nigiri.fs.grep_count("TODO", { path = "src" })
 if err then return end
 for _, file in ipairs(counts) do print(file.path .. ": " .. file.matches) end
 ```
 
 ---
 
-### `maki.fs.fuzzy_files()` {#maki-fs-fuzzy_files}
+### `nigiri.fs.fuzzy_files()` {#nigiri-fs-fuzzy_files}
 
 ```lua
-maki.fs.fuzzy_files({opts?})
+nigiri.fs.fuzzy_files({opts?})
 ```
 
 Rank the files and directories under {opts.path} against {opts.query} and
@@ -3813,7 +3932,7 @@ return the best ones, best first, with the state of the walk behind them.
 
 The host walks each root once and shares that walk with the built-in file
 picker (`Ctrl+S`), so a call ranks an existing list instead of walking the
-tree, and both rank alike. Use `maki.fs.glob` for patterns, a path outside
+tree, and both rank alike. Use `nigiri.fs.glob` for patterns, a path outside
 the cwd, or a tree read fresh right now. Only `limit` items ever cross into
 Lua whatever the size of the repo, paths come back relative to the root
 with a trailing separator on the directories, and `.gitignore` and `.git`
@@ -3821,18 +3940,18 @@ are respected. `highlights` cost a second matcher pass, so ask for them
 only to draw matches.
 
 `complete` is false while a walk is filling the list, so an empty `items`
-means "not found yet" and asking again is worth it. maki walks a bounded
+means "not found yet" and asking again is worth it. nigiri walks a bounded
 number of trees at once, so a first call can also answer before the walk it
 asked for has started. `crashed` and `truncated` are the two ways a
 complete list is still not the whole tree: a walker that died partway
 through it, and a tree bigger than the host's ceiling. Listen for
-`"FileIndexReady"` with `maki.api.create_autocmd` to be told when a walk
+`"FileIndexReady"` with `nigiri.api.create_autocmd` to be told when a walk
 lands rather than polling for it.
 
 The tools that write, move and delete files mark the tree they touched, so
 a call a moment after an edit re-walks and a file the agent just wrote is
 findable. A file a `bash` command creates or deletes is not: a shell
-command cannot say what it touched, and maki does not try to guess. That
+command cannot say what it touched, and nigiri does not try to guess. That
 leaves the staleness window as the only guarantee, and it is this: a walk
 is redone the first time anything asks for the index more than twenty
 seconds after the last one landed, so a path may be missing from the list,
@@ -3859,7 +3978,7 @@ Requires the `fs_read` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-local res, err = maki.fs.fuzzy_files({ query = "src/mai", limit = 20, highlights = true })
+local res, err = nigiri.fs.fuzzy_files({ query = "src/mai", limit = 20, highlights = true })
 if err then return end -- a newer call took over, this answer is stale
 for _, item in ipairs(res.items) do
   local r = item.highlights[1]
@@ -3869,7 +3988,7 @@ if not res.complete then print("still scanning, ask again") end
 ```
 
 
-## maki.image {#maki-image}
+## nigiri.image {#nigiri-image}
 
 Small building blocks for working with images: probe metadata, decode
 pixels, resize, and encode back to bytes. Plugins compose these freely.
@@ -3877,17 +3996,17 @@ pixels, resize, and encode back to bytes. Plugins compose these freely.
 Decoding is guarded against pixel-bomb attacks (50 MP limit).
 
 ```lua
-local img = maki.image.decode(raw_bytes)
+local img = nigiri.image.decode(raw_bytes)
 local small = img:resize(1024, 768)
 local png = small:encode("png")
 ```
 
 ---
 
-### `maki.image.probe()` {#maki-image-probe}
+### `nigiri.image.probe()` {#nigiri-image-probe}
 
 ```lua
-maki.image.probe({data})
+nigiri.image.probe({data})
 ```
 
 Read image metadata (format, dimensions) from raw bytes without fully
@@ -3906,17 +4025,17 @@ Returns a table with `format` (string), `width` (integer), `height`
 **Example:**
 
 ```lua
-local info, err = maki.image.probe(raw_bytes)
+local info, err = nigiri.image.probe(raw_bytes)
 if err then error(err) end
 print(info.format, info.width, info.height)
 ```
 
 ---
 
-### `maki.image.decode()` {#maki-image-decode}
+### `nigiri.image.decode()` {#nigiri-image-decode}
 
 ```lua
-maki.image.decode({data})
+nigiri.image.decode({data})
 ```
 
 Decode raw image bytes into an Image handle you can resize and re-encode.
@@ -3929,24 +4048,24 @@ converted to png, so the image can go into a message.
 
 - `{data}` (`string|buffer`) Raw image bytes.
 
-**Returns:** ([`maki.image.Image?`](#maki-image-Image), `string?`) Decoded image, or `(nil, err)` on failure.
+**Returns:** ([`nigiri.image.Image?`](#nigiri-image-Image), `string?`) Decoded image, or `(nil, err)` on failure.
 
 **Example:**
 
 ```lua
-local img, err = maki.image.decode(raw_bytes)
+local img, err = nigiri.image.decode(raw_bytes)
 if err then error(err) end
 print(img:width() .. "x" .. img:height())
 ```
 
 
-## maki.image.Image {#maki-image-Image}
+## nigiri.image.Image {#nigiri-image-Image}
 
 An image you can inspect, resize, and re-encode.
 
-Get one from `maki.image.decode()`. It always holds encoded bytes as
+Get one from `nigiri.image.decode()`. It always holds encoded bytes as
 png, jpeg, gif, or webp, and decodes the pixels on first use. As a
-message image source or through `maki.json.encode` it becomes
+message image source or through `nigiri.json.encode` it becomes
 `{ type = "base64", media_type, data }`. The data lives in memory
 until the handle is garbage collected.
 
@@ -3994,12 +4113,12 @@ decides its `media_type` when placed into a message.
 - `{max_w}` (`integer`) Maximum width in pixels. Must be positive.
 - `{max_h}` (`integer`) Maximum height in pixels. Must be positive.
 
-**Returns:** ([`maki.image.Image`](#maki-image-Image)) A new image handle (or the same one if no resize was needed).
+**Returns:** ([`nigiri.image.Image`](#nigiri-image-Image)) A new image handle (or the same one if no resize was needed).
 
 **Example:**
 
 ```lua
-local img = maki.image.decode(raw_bytes)
+local img = nigiri.image.decode(raw_bytes)
 local small = img:resize(800, 600)
 local encoded = small:encode("jpeg")
 ```
@@ -4031,7 +4150,7 @@ local bytes = img:encode("png")
 ```
 
 
-## maki.interpreter {#maki-interpreter}
+## nigiri.interpreter {#nigiri-interpreter}
 
 Run Python code in a memory-safe, time-limited sandbox.
 
@@ -4039,7 +4158,7 @@ The sandbox uses the monty interpreter. Python code can call back into
 Lua-defined tools, and stdout is streamed line by line.
 
 ```lua
-local r, err = maki.interpreter.run("print('hello')", {
+local r, err = nigiri.interpreter.run("print('hello')", {
   timeout = 10,
   max_memory_mb = 128,
   on_output = function(line) print(line) end,
@@ -4048,10 +4167,10 @@ local r, err = maki.interpreter.run("print('hello')", {
 
 ---
 
-### `maki.interpreter.run()` {#maki-interpreter-run}
+### `nigiri.interpreter.run()` {#nigiri-interpreter-run}
 
 ```lua
-maki.interpreter.run({code}, {opts})
+nigiri.interpreter.run({code}, {opts})
 ```
 
 Run Python code in a sandboxed interpreter with memory and time limits.
@@ -4106,7 +4225,7 @@ Requires the `run` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-local result, err = maki.interpreter.run("print(2 + 2)", {
+local result, err = nigiri.interpreter.run("print(2 + 2)", {
   timeout = 30,
   max_memory_mb = 256,
   on_output = function(line) print("py: " .. line) end,
@@ -4116,33 +4235,33 @@ if result.stdout then print(result.stdout) end
 ```
 
 
-## maki.json {#maki-json}
+## nigiri.json {#nigiri-json}
 
 JSON encoding, decoding, and schema validation. Encode Lua
 tables to JSON strings, decode JSON back into tables, and
 optionally validate data against a JSON Schema.
 
 ```lua
-local s = maki.json.encode({ ok = true })
-local t = maki.json.decode(s)
+local s = nigiri.json.encode({ ok = true })
+local t = nigiri.json.decode(s)
 ```
 
 ---
 
-### `maki.json.encode()` {#maki-json-encode}
+### `nigiri.json.encode()` {#nigiri-json-encode}
 
 ```lua
-maki.json.encode({value})
+nigiri.json.encode({value})
 ```
 
 Turn a Lua value into a JSON string. Tables, strings, numbers,
-booleans, nil, and `maki.NIL` (which becomes null) all work. A
-`maki.image.Image` becomes `{ type = "base64", media_type, data }`.
+booleans, nil, and `nigiri.NIL` (which becomes null) all work. A
+`nigiri.image.Image` becomes `{ type = "base64", media_type, data }`.
 Functions, threads, other userdata, and tables that contain themselves
 cannot be encoded.
 
-A table is an array when it came from a JSON array (`maki.json.decode`,
-`maki.deepcopy` of one), or when all its keys are positive integers and
+A table is an array when it came from a JSON array (`nigiri.json.decode`,
+`nigiri.deepcopy` of one), or when all its keys are positive integers and
 its largest key is at most 10 or at most twice the number of keys, with
 null in the gaps like `vim.json.encode`. Any other table is an object,
 with number and boolean keys written as strings.
@@ -4156,27 +4275,27 @@ with number and boolean keys written as strings.
 **Example:**
 
 ```lua
-local s, err = maki.json.encode({ name = "maki", version = 1 })
-print(s) -- {"name":"maki","version":1}
+local s, err = nigiri.json.encode({ name = "nigiri", version = 1 })
+print(s) -- {"name":"nigiri","version":1}
 ```
 
 ---
 
-### `maki.json.decode()` {#maki-json-decode}
+### `nigiri.json.decode()` {#nigiri-json-decode}
 
 ```lua
-maki.json.decode({str}, {opts?})
+nigiri.json.decode({str}, {opts?})
 ```
 
 Parse a JSON string into a Lua value. Objects become tables and
-arrays become 1-indexed sequences. Every JSON null becomes `maki.NIL`, so
+arrays become 1-indexed sequences. Every JSON null becomes `nigiri.NIL`, so
 a key holding null is still there and encoding the result gives the same
-JSON back. `maki.NIL` is a special value that stands for JSON null. It is
-truthy, so test for null with `x == maki.NIL`.
+JSON back. `nigiri.NIL` is a special value that stands for JSON null. It is
+truthy, so test for null with `x == nigiri.NIL`.
 
 Pass `opts.luanil` to get plain nil instead, like `vim.json.decode`.
 `luanil.object` does so for nulls inside objects and `luanil.array` for
-nulls inside arrays. A null at the top level is always `maki.NIL`.
+nulls inside arrays. A null at the top level is always `nigiri.NIL`.
 
 **Parameters:**
 
@@ -4188,20 +4307,20 @@ nulls inside arrays. A null at the top level is always `maki.NIL`.
 **Example:**
 
 ```lua
-local t, err = maki.json.decode('{"x": 42, "y": null}')
+local t, err = nigiri.json.decode('{"x": 42, "y": null}')
 print(t.x) -- 42
-print(t.y == maki.NIL) -- true
+print(t.y == nigiri.NIL) -- true
 
-local u = maki.json.decode('{"y": null}', { luanil = { object = true } })
+local u = nigiri.json.decode('{"y": null}', { luanil = { object = true } })
 print(u.y) -- nil
 ```
 
 ---
 
-### `maki.json.schema_validator()` {#maki-json-schema_validator}
+### `nigiri.json.schema_validator()` {#nigiri-json-schema_validator}
 
 ```lua
-maki.json.schema_validator({schema})
+nigiri.json.schema_validator({schema})
 ```
 
 Compile a JSON Schema into a reusable validator object. Supports
@@ -4212,25 +4331,25 @@ you catch mistakes before doing any real work.
 
 - `{schema}` (`table`) JSON Schema as a Lua table.
 
-**Returns:** ([`maki.json.SchemaValidator?`](#maki-json-SchemaValidator), `string?`) Validator, or nil plus an error.
+**Returns:** ([`nigiri.json.SchemaValidator?`](#nigiri-json-SchemaValidator), `string?`) Validator, or nil plus an error.
 
 **Example:**
 
 ```lua
-local v, err = maki.json.schema_validator({
+local v, err = nigiri.json.schema_validator({
   type = "object",
   properties = { name = { type = "string" } },
   required = { "name" },
 })
-local errs = v:validate({ name = "maki" })
+local errs = v:validate({ name = "nigiri" })
 assert(errs == nil)
 ```
 
 
-## maki.json.SchemaValidator {#maki-json-SchemaValidator}
+## nigiri.json.SchemaValidator {#nigiri-json-SchemaValidator}
 
 A compiled JSON Schema validator. Create one with
-`maki.json.schema_validator()` and reuse it to validate many values
+`nigiri.json.schema_validator()` and reuse it to validate many values
 without recompiling the schema each time.
 
 ---
@@ -4261,51 +4380,51 @@ end
 ```
 
 
-## maki.keymap {#maki-keymap}
+## nigiri.keymap {#nigiri-keymap}
 
 Key mappings, modeled after `vim.keymap`.
 
 ```lua
-maki.keymap.set({ "n", "i" }, "<C-t>", function()
+nigiri.keymap.set({ "n", "i" }, "<C-t>", function()
   print("hello")
 end, { desc = "Say hello" })
 ```
 
 ## Modes
 
-As in Neovim, maki is in one mode at a time, and a binding fires only
+As in Neovim, nigiri is in one mode at a time, and a binding fires only
 in the modes it was set for.
 
 | Mode | When |
 | --- | --- |
 | `"i"` (insert, the default) | The chat input has the keyboard, and keys type into it. |
-| `"n"` (normal) | Set by `maki.ui.set_mode("n")`, and while a picker, modal, prompt or focused window has the keyboard or a finished subagent's chat is shown. |
+| `"n"` (normal) | Set by `nigiri.ui.set_mode("n")`, and while a picker, modal, prompt or focused window has the keyboard or a finished subagent's chat is shown. |
 
 The mode a plugin set comes back when the chat input gets the keyboard
 again. In normal mode, keys never type or delete in the chat input.
 Moving the cursor, history, pasting and `<CR>` to send still work.
 
 Bind a shortcut in `{ "n", "i" }` to make it work everywhere, as the
-built-in plugins do. Read the mode with `maki.fn.mode()`, and watch it
+built-in plugins do. Read the mode with `nigiri.fn.mode()`, and watch it
 with the `"ModeChanged"` autocmd.
 
 ```lua
 -- A tiny vim mode: Esc leaves insert mode, i goes back.
-maki.keymap.set("i", "<Esc>", function() maki.ui.set_mode("n") end)
-maki.keymap.set("n", "i", function() maki.ui.set_mode("i") end)
+nigiri.keymap.set("i", "<Esc>", function() nigiri.ui.set_mode("n") end)
+nigiri.keymap.set("n", "i", function() nigiri.ui.set_mode("i") end)
 
 -- dd deletes the cursor's line. A lone d expires after 500 ms.
 local pending
-maki.keymap.set("n", "d", function(ev)
+nigiri.keymap.set("n", "d", function(ev)
   if not pending then
-    pending = maki.defer_fn(function() pending = nil end, 500)
+    pending = nigiri.defer_fn(function() pending = nil end, 500)
     return
   end
   pending:stop()
   pending = nil
   local st = ev.input
   local head = st.text:sub(1, st.cursor):match("^.*\n")
-  maki.ui.input_edit({
+  nigiri.ui.input_edit({
     start = head and #head or 0,
     stop = st.text:find("\n", st.cursor + 1, true) or #st.text,
     text = "", version = st.version, session_id = st.session_id,
@@ -4328,18 +4447,18 @@ current mode.
    here, and `<C-c>` still goes to step 2 first. An open permission
    prompt takes `<C-c>` even under the focused floating window, so it
    can always be denied.
-2. Maki's alerts, then the focused floating window, then Maki's
-   prompts and modals, then the focused split, then Maki's pickers.
+2. Nigiri's alerts, then the focused floating window, then Nigiri's
+   prompts and modals, then the focused split, then Nigiri's pickers.
    They take every key, except the plan form and the `/` command list,
    which pass on the keys they do not use. The focused window runs its
    buffer's bindings, then its `win:recv`. A hidden focused window, or
    one sized to nothing, takes no keys here.
 3. Windows on screen, front first: each one's buffer bindings, then
-   the keys it claimed with the `keys` option of `maki.ui.open_win`.
-4. `<Esc>` while the agent runs, in either mode. Maki takes it, and a
+   the keys it claimed with the `keys` option of `nigiri.ui.open_win`.
+4. `<Esc>` while the agent runs, in either mode. Nigiri takes it, and a
    second one in a row cancels the turn.
 5. Global bindings, the last `set` first.
-6. Maki's built-in keys and the chat input.
+6. Nigiri's built-in keys and the chat input.
 
 `ev.fallback()` jumps to step 6, or to `win:recv` for a binding on the
 focused window's buffer. `<Paste>` follows the same list.
@@ -4349,7 +4468,7 @@ To share one key between plugins, see
 
 ## Key notation
 
-`set`, `del`, the `keys` option of `maki.ui.open_win` and `win:recv`
+`set`, `del`, the `keys` option of `nigiri.ui.open_win` and `win:recv`
 key events all use one notation. `normalize` converts any accepted
 spelling to the canonical one.
 
@@ -4378,7 +4497,7 @@ Modifiers are `C-` (control), `M-` (alt) and `S-` (shift), in that
 order: `<C-M-x>`. `Ctrl-`, `Alt-`, `A-` and `Shift-` are accepted as
 input.
 
-Terminals report some keys differently, so maki picks one form:
+Terminals report some keys differently, so nigiri picks one form:
 
 - Control plus a letter is lowercase: `<C-N>` is `<C-n>`, as in Vim.
 - Shift plus a letter is the uppercase letter: `<S-a>` is `A`.
@@ -4394,10 +4513,10 @@ bar shows a summary, so a typo shows up at startup.
 
 ---
 
-### `maki.keymap.set()` {#maki-keymap-set}
+### `nigiri.keymap.set()` {#nigiri-keymap-set}
 
 ```lua
-maki.keymap.set({mode}, {lhs}, {rhs}, {opts?})
+nigiri.keymap.set({mode}, {lhs}, {rhs}, {opts?})
 ```
 
 Bind a key to a Lua function, like `vim.keymap.set`.
@@ -4425,7 +4544,7 @@ away with the buffer. Use it for the keys of a popup. A handler that
 refers to the buffer keeps it alive, so `del` it when the popup closes.
 
 The handler consumes the key, even when it throws (the error is logged).
-Call `ev.fallback()` to let maki handle the key after all. A handler that
+Call `ev.fallback()` to let nigiri handle the key after all. A handler that
 changes the text of the input needs `input`, `agent` and `session_write`,
 see [chat input](/docs/lua-api/#chat-input).
 
@@ -4443,11 +4562,11 @@ next `<C-c>` works as usual. Otherwise it works as usual right away.
 
 A key never sends text that changed after it was pressed, because the
 user never saw what it would send. If the input changed or the keyboard
-moved while a `<CR>` waited, maki drops that send and asks the user to
+moved while a `<CR>` waited, nigiri drops that send and asks the user to
 press Enter again. The same goes for `ev.fallback()` on `<CR>` after any
 change since the press, your handler's own edits included. To send what
 your handler wrote, use
-[`maki.ui.input_submit`](/docs/lua-api/#maki-ui-input_submit).
+[`nigiri.ui.input_submit`](/docs/lua-api/#nigiri-ui-input_submit).
 
 Throws on an invalid mode or key, on `<C-c>` and `<C-z>`, which stay
 reserved for quit and suspend, on a taken key with `unique`, and with
@@ -4459,10 +4578,10 @@ reserved for quit and suspend, on a taken key with `unique`, and with
 - `{lhs}` (`string`) Key in Vim notation, e.g. `"<C-t>"`, `"a"`, or `"<Paste>"` for bracketed paste.
 - `{rhs}` (`function`) Called with an event table `ev`. The return value is ignored. `ev` has:
   - `key` (`string`) the key, in canonical notation.
-  - `input` (`table?`) the chat input at the press, as `maki.ui.input` returns it. Pass its `version` and `session_id` to `maki.ui.input_edit`. Only with `session_read`, else nil.
-  - `text` (`string?`) `<Paste>` only: the pasted text, with `\n` line endings. maki does not insert it. It is cleaned the way `maki.ui.input_edit` cleans text, so `#ev.text` is what inserting it adds. Only with `session_read`, else nil.
-  - `fallback` (`function`) runs maki's own handling of the key, as if no plugin had bound it (see [Key resolution](/docs/lua-api/#key-resolution)). Call it once, before the handler returns.
-    - It lands after the handler's earlier `maki.ui` calls and before the waiting keys.
+  - `input` (`table?`) the chat input at the press, as `nigiri.ui.input` returns it. Pass its `version` and `session_id` to `nigiri.ui.input_edit`. Only with `session_read`, else nil.
+  - `text` (`string?`) `<Paste>` only: the pasted text, with `\n` line endings. nigiri does not insert it. It is cleaned the way `nigiri.ui.input_edit` cleans text, so `#ev.text` is what inserting it adds. Only with `session_read`, else nil.
+  - `fallback` (`function`) runs nigiri's own handling of the key, as if no plugin had bound it (see [Key resolution](/docs/lua-api/#key-resolution)). Call it once, before the handler returns.
+    - It lands after the handler's earlier `nigiri.ui` calls and before the waiting keys.
     - It returns `true` once the key is queued, or `nil` and an error.
     - The key is dropped if the keyboard, the mode, the cursor or the selection moved since the press, your handler's own changes included.
 - `{opts?}` (`table?`) Options:
@@ -4476,36 +4595,36 @@ reserved for quit and suspend, on a taken key with `unique`, and with
 
 ```lua
 -- Tab in an empty input starts a review prompt, else it switches plan/build:
-maki.keymap.set("i", "<Tab>", function(ev)
+nigiri.keymap.set("i", "<Tab>", function(ev)
   local st = ev.input
   if st.text ~= "" then
     return ev.fallback()
   end
-  maki.ui.input_edit({
+  nigiri.ui.input_edit({
     start = 0, stop = 0, text = "Review the staged changes: ",
     version = st.version, session_id = st.session_id,
   })
 end)
 
 -- Keys of a popup, live only while it is on screen:
-local buf = maki.ui.buf()
-local win = maki.ui.open_win(buf, { focus = false, width = 20, height = 3 })
-maki.keymap.set("i", "<Esc>", function()
-  maki.keymap.del("i", "<Esc>", { buffer = buf })
+local buf = nigiri.ui.buf()
+local win = nigiri.ui.open_win(buf, { focus = false, width = 20, height = 3 })
+nigiri.keymap.set("i", "<Esc>", function()
+  nigiri.keymap.del("i", "<Esc>", { buffer = buf })
   win:close()
 end, { buffer = buf })
 ```
 
 ---
 
-### `maki.keymap.del()` {#maki-keymap-del}
+### `nigiri.keymap.del()` {#nigiri-keymap-del}
 
 ```lua
-maki.keymap.del({mode}, {lhs}, {opts?})
+nigiri.keymap.del({mode}, {lhs}, {opts?})
 ```
 
 Remove your plugin's binding for {lhs} in {mode}, like `vim.keymap.del`.
-The key goes back to the binding yours shadowed, or to maki's default.
+The key goes back to the binding yours shadowed, or to nigiri's default.
 
 Only your own bindings go. If another plugin holds {lhs}, nothing
 changes and a warning names it. Only the modes you list are removed: a
@@ -4523,15 +4642,15 @@ Throws on an invalid mode or key.
 **Example:**
 
 ```lua
-maki.keymap.del({ "n", "i" }, "<C-t>")
+nigiri.keymap.del({ "n", "i" }, "<C-t>")
 ```
 
 ---
 
-### `maki.keymap.normalize()` {#maki-keymap-normalize}
+### `nigiri.keymap.normalize()` {#nigiri-keymap-normalize}
 
 ```lua
-maki.keymap.normalize({lhs})
+nigiri.keymap.normalize({lhs})
 ```
 
 Canonical spelling of {lhs}. Accepts every spelling `set` accepts and
@@ -4546,28 +4665,28 @@ returns the string a `key` event carries.
 **Example:**
 
 ```lua
-local canon = maki.keymap.normalize("<Enter>")  -- "<CR>"
+local canon = nigiri.keymap.normalize("<Enter>")  -- "<CR>"
 ```
 
 
-## maki.log {#maki-log}
+## nigiri.log {#nigiri-log}
 
 Structured logging for plugins.
 
 Each call emits a tracing event tagged with the calling plugin's name.
-Messages show up in maki's log output, which you can view with `maki --log`.
+Messages show up in nigiri's log output, which you can view with `nigiri --log`.
 
 ```lua
-maki.log.info("ready")
-maki.log.warn("something looks off")
+nigiri.log.info("ready")
+nigiri.log.warn("something looks off")
 ```
 
 ---
 
-### `maki.log.debug()` {#maki-log-debug}
+### `nigiri.log.debug()` {#nigiri-log-debug}
 
 ```lua
-maki.log.debug({msg})
+nigiri.log.debug({msg})
 ```
 
 Emit a DEBUG-level log message. Useful for development and troubleshooting.
@@ -4580,15 +4699,15 @@ The message is tagged with the plugin name automatically.
 **Example:**
 
 ```lua
-maki.log.debug("loaded " .. #items .. " items")
+nigiri.log.debug("loaded " .. #items .. " items")
 ```
 
 ---
 
-### `maki.log.info()` {#maki-log-info}
+### `nigiri.log.info()` {#nigiri-log-info}
 
 ```lua
-maki.log.info({msg})
+nigiri.log.info({msg})
 ```
 
 Emit an INFO-level log message. Good for normal operational events.
@@ -4600,15 +4719,15 @@ Emit an INFO-level log message. Good for normal operational events.
 **Example:**
 
 ```lua
-maki.log.info("plugin initialized")
+nigiri.log.info("plugin initialized")
 ```
 
 ---
 
-### `maki.log.warn()` {#maki-log-warn}
+### `nigiri.log.warn()` {#nigiri-log-warn}
 
 ```lua
-maki.log.warn({msg})
+nigiri.log.warn({msg})
 ```
 
 Emit a WARN-level log message. Use for recoverable problems.
@@ -4620,15 +4739,15 @@ Emit a WARN-level log message. Use for recoverable problems.
 **Example:**
 
 ```lua
-maki.log.warn("config file missing, using defaults")
+nigiri.log.warn("config file missing, using defaults")
 ```
 
 ---
 
-### `maki.log.error()` {#maki-log-error}
+### `nigiri.log.error()` {#nigiri-log-error}
 
 ```lua
-maki.log.error({msg})
+nigiri.log.error({msg})
 ```
 
 Emit an ERROR-level log message. Use for failures that need attention.
@@ -4640,11 +4759,203 @@ Emit an ERROR-level log message. Use for failures that need attention.
 **Example:**
 
 ```lua
-maki.log.error("failed to connect to API")
+nigiri.log.error("failed to connect to API")
 ```
 
 
-## maki.model {#maki-model}
+## nigiri.memory {#nigiri-memory}
+
+Durable memory facts stored in SQLite, scoped to the user or the active
+project. Every write path shares the configured character budgets.
+
+`recall` renders the block injected into the system prompt. `search`,
+`list`, `add`, `update` and `delete` back the `memory` tool, the
+`/memory` picker, the background review pass, and the CLI.
+
+---
+
+### `nigiri.memory.config()` {#nigiri-memory-config}
+
+```lua
+nigiri.memory.config()
+```
+
+Reads the module-level `memory` configuration.
+
+**Returns:** (`table`) `{enabled, project_enabled, user_enabled, project_char_limit,
+  user_char_limit, path, review = {enabled, interval, max_chars, model}}`.
+
+**Example:**
+
+```lua
+local cfg = nigiri.memory.config()
+if cfg.review.enabled then print(cfg.review.interval) end
+```
+
+---
+
+### `nigiri.memory.recall()` {#nigiri-memory-recall}
+
+```lua
+nigiri.memory.recall({opts?})
+```
+
+Renders the bounded memory block injected into the system prompt. The
+result is a pure function of the store state, budgets, and enabled scopes.
+
+Requires the `fs_read` [plugin permission](#plugin-permissions).
+
+**Parameters:**
+
+- `{opts?}` (`table?`) Optional `cwd` (string) to pick the project; defaults to
+  the process working directory.
+
+**Returns:** (`string|nil`, `string|nil`) The rendered block, or nil when memory is
+  disabled or empty. An error is returned as the second value.
+
+**Example:**
+
+```lua
+local block = nigiri.memory.recall()
+```
+
+---
+
+### `nigiri.memory.search()` {#nigiri-memory-search}
+
+```lua
+nigiri.memory.search({query}, {opts?})
+```
+
+Searches facts with FTS5 bm25 ranking, falling back to substring matching.
+
+Requires the `fs_read` [plugin permission](#plugin-permissions).
+
+**Parameters:**
+
+- `{query}` (`string`) Search terms.
+- `{opts?}` (`table?`) Optional fields:
+  - `scope` (`string?`) `"user"` or `"project"`.
+  - `tags` (`string[]?`) only facts carrying any of these tags.
+  - `limit` (`integer?`) maximum results, default 10.
+  - `cwd` (`string?`) project directory, defaults to the process cwd.
+
+**Returns:** (`table|nil`, `string|nil`) Array of fact tables, or nil and an error.
+
+**Example:**
+
+```lua
+local facts = nigiri.memory.search("release branch", { tags = { "release" } })
+```
+
+---
+
+### `nigiri.memory.list()` {#nigiri-memory-list}
+
+```lua
+nigiri.memory.list({opts?})
+```
+
+Lists facts for the active project and user scope.
+
+Requires the `fs_read` [plugin permission](#plugin-permissions).
+
+**Parameters:**
+
+- `{opts?}` (`table?`) Optional `scope` (string?) and `cwd` (string?).
+
+**Returns:** (`table|nil`, `string|nil`) Array of fact tables, or nil and an error.
+
+**Example:**
+
+```lua
+local facts = nigiri.memory.list({ scope = "project" })
+```
+
+---
+
+### `nigiri.memory.add()` {#nigiri-memory-add}
+
+```lua
+nigiri.memory.add({opts})
+```
+
+Adds a durable fact, enforcing the configured character budget.
+
+Requires the `fs_read` and `fs_write` [plugin permissions](#plugin-permissions).
+
+**Parameters:**
+
+- `{opts}` (`table`) Required fields: `title` (string), `content` (string).
+  Optional: `tags` (string[]?), `scope` (string?, default `"project"`),
+  `source` (string?, default `"agent"`), `cwd` (string?).
+
+**Returns:** (`table|nil`, `string|nil`) The stored fact, or nil and an error (over
+  budget errors echo the current facts and a consolidate instruction).
+
+**Example:**
+
+```lua
+local fact, err = nigiri.memory.add({
+  title = "Release branches",
+  content = "bump LOG_FORMAT_VERSION",
+  tags = { "release" },
+})
+```
+
+---
+
+### `nigiri.memory.update()` {#nigiri-memory-update}
+
+```lua
+nigiri.memory.update({opts})
+```
+
+Updates a fact by id, bumping its version and enforcing the budget.
+
+Requires the `fs_read` and `fs_write` [plugin permissions](#plugin-permissions).
+
+**Parameters:**
+
+- `{opts}` (`table`) Required `id` (string). Optional `title`, `content`,
+  `tags`, `cwd`.
+
+**Returns:** (`table|nil`, `string|nil`) The updated fact, or nil and an error.
+
+**Example:**
+
+```lua
+local fact = nigiri.memory.update({ id = "quiet-harbor", content = "new text" })
+```
+
+---
+
+### `nigiri.memory.delete()` {#nigiri-memory-delete}
+
+```lua
+nigiri.memory.delete({id}, {opts?})
+```
+
+Deletes a fact by id.
+
+Requires the `fs_read` and `fs_write` [plugin permissions](#plugin-permissions).
+
+**Parameters:**
+
+- `{id}` (`string`) Fact id.
+- `{opts?}` (`table?`) Optional `cwd` (string?).
+
+**Returns:** (`boolean|nil`, `string|nil`) True when a fact was deleted, false when
+  the id was already gone, or nil and an error.
+
+**Example:**
+
+```lua
+local deleted, err = nigiri.memory.delete("quiet-harbor")
+```
+
+
+## nigiri.model {#nigiri-model}
 
 The model behind the focused session. Good for a keybind that flips
 between your two go-to models, or lifts thinking for one hard question.
@@ -4653,10 +4964,10 @@ Without an interactive UI every function returns
 
 ---
 
-### `maki.model.get()` {#maki-model-get}
+### `nigiri.model.get()` {#nigiri-model-get}
 
 ```lua
-maki.model.get()
+nigiri.model.get()
 ```
 
 Reads the focused session's model, thinking level, and fast mode.
@@ -4692,7 +5003,7 @@ differ from the provider fallback.
 **Example:**
 
 ```lua
-local m = maki.model.get()
+local m = nigiri.model.get()
 if m.spec ~= "anthropic/claude-opus-4-6" then ... end
 for _, option in ipairs(m.thinking_options) do
   print(option.name, option.tokens, option.sends)
@@ -4701,10 +5012,10 @@ end
 
 ---
 
-### `maki.model.available()` {#maki-model-available}
+### `nigiri.model.available()` {#nigiri-model-available}
 
 ```lua
-maki.model.available()
+nigiri.model.available()
 ```
 
 Lists the model specs you can switch to: what the providers you are logged
@@ -4716,15 +5027,15 @@ background at startup, so right after launch it can still be empty.
 **Example:**
 
 ```lua
-local specs = maki.model.available()
+local specs = nigiri.model.available()
 ```
 
 ---
 
-### `maki.model.set()` {#maki-model-set}
+### `nigiri.model.set()` {#nigiri-model-set}
 
 ```lua
-maki.model.set({opts})
+nigiri.model.set({opts})
 ```
 
 Switches the focused session's model, thinking level, fast mode, or context
@@ -4752,21 +5063,21 @@ Requires the `session_settings` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-maki.model.set("anthropic/claude-opus-4-6")
-maki.model.set({ spec = "zai/glm-5", thinking = "high" })
-maki.model.set({ context_window_override = 50000 })
-maki.keymap.set({ "n", "i" }, "<M-t>", function() maki.model.set({ thinking = "" }) end)
+nigiri.model.set("anthropic/claude-opus-4-6")
+nigiri.model.set({ spec = "zai/glm-5", thinking = "high" })
+nigiri.model.set({ context_window_override = 50000 })
+nigiri.keymap.set({ "n", "i" }, "<M-t>", function() nigiri.model.set({ thinking = "" }) end)
 ```
 
 ---
 
-### `maki.model.tier()` {#maki-model-tier}
+### `nigiri.model.tier()` {#nigiri-model-tier}
 
 ```lua
-maki.model.tier({name}, {provider?})
+nigiri.model.tier({name}, {provider?})
 ```
 
-The model maki uses for a tier, the same one a subagent asking for that
+The model nigiri uses for a tier, the same one a subagent asking for that
 tier gets. The first match wins:
 
 1. The user's pick for that tier in the `/model` picker, from any provider.
@@ -4792,19 +5103,19 @@ like `get`, this cannot run in a callback that must not yield.
 **Example:**
 
 ```lua
-local m = maki.model.tier("weak", maki.model.get().provider)
-if m then maki.model.set(m.spec) end
+local m = nigiri.model.tier("weak", nigiri.model.get().provider)
+if m then nigiri.model.set(m.spec) end
 ```
 
 ---
 
-### `maki.model.info()` {#maki-model-info}
+### `nigiri.model.info()` {#nigiri-model-info}
 
 ```lua
-maki.model.info({spec})
+nigiri.model.info({spec})
 ```
 
-Resolve a model spec to everything maki knows about it: identity, tier,
+Resolve a model spec to everything nigiri knows about it: identity, tier,
 limits, capabilities, and the price table the session would be billed by --
 including rates resolved from provider config or the bundled catalog
 (e.g. subsidised custom providers), which the provider's own /v1/models
@@ -4846,12 +5157,12 @@ works from slash commands and headless embeddings.
 **Example:**
 
 ```lua
-local m, err = maki.model.info("anthropic/claude-opus-4-6")
+local m, err = nigiri.model.info("anthropic/claude-opus-4-6")
 if m and m.subsidised_by then print(m.subsidised_by, m.pricing.input) end
 ```
 
 
-## maki.net {#maki-net}
+## nigiri.net {#nigiri-net}
 
 HTTP, plain TCP, and Unix sockets for plugins.
 
@@ -4859,7 +5170,7 @@ HTTP, plain TCP, and Unix sockets for plugins.
 and metadata IP addresses are blocked to prevent SSRF, including
 after a redirect. Hosts listed in the `net.allowed_private_hosts` config
 option are exempt, and so is a provider plugin's own origin (see
-`maki.net.request`). Failed requests (5xx) are retried automatically.
+`nigiri.net.request`). Failed requests (5xx) are retried automatically.
 
 Requests reuse a pool of clients, so calls to the same host share one
 keep-alive connection rather than pay a fresh handshake each time.
@@ -4872,16 +5183,16 @@ lists in `net_hosts`.
 `socat` already reaches every local socket.
 
 ```lua
-local res, err = maki.net.request("https://example.com")
+local res, err = nigiri.net.request("https://example.com")
 if res then print(res.body) end
 ```
 
 ---
 
-### `maki.net.request()` {#maki-net-request}
+### `nigiri.net.request()` {#nigiri-net-request}
 
 ```lua
-maki.net.request({url}, {opts?})
+nigiri.net.request({url}, {opts?})
 ```
 
 Make an HTTP request and return the response body. Plain `http://`
@@ -4891,7 +5202,7 @@ listed in `net.allowed_private_hosts`.
 
 A request to the origin of a provider this plugin registered is sent
 like the provider's chat requests: no address check, no https upgrade,
-maki's user agent, and connect and stall timeouts instead of a total
+nigiri's user agent, and connect and stall timeouts instead of a total
 one. This holds only for an origin the user set (`<SLUG>_BASE_URL`,
 `providers.toml`) or a built-in provider's default.
 
@@ -4915,9 +5226,9 @@ response's headers under lowercase names, as in
 `res.headers["retry-after"]`. Repeated headers are joined with `, `,
 which breaks `set-cookie`. A compressed response arrives decoded, without
 its `content-encoding` and `content-length`. A failed response can go
-straight to `maki.provider.http_error`.
+straight to `nigiri.provider.http_error`.
 `body` holds the raw bytes, so a binary download can go straight to
-`maki.fs.write`. Tool results and `maki.text.html_to_markdown` turn
+`nigiri.fs.write`. Tool results and `nigiri.text.html_to_markdown` turn
 invalid UTF-8 into U+FFFD.
 
 Requires the `net` [plugin permission](#plugin-permissions).
@@ -4932,7 +5243,7 @@ Requires the `net` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-local res, err = maki.net.request("https://httpbin.org/get")
+local res, err = nigiri.net.request("https://httpbin.org/get")
 if err then
   print("failed: " .. err)
 else
@@ -4942,10 +5253,10 @@ end
 
 ---
 
-### `maki.net.connect()` {#maki-net-connect}
+### `nigiri.net.connect()` {#nigiri-net-connect}
 
 ```lua
-maki.net.connect({host}, {port}, {opts?})
+nigiri.net.connect({host}, {port}, {opts?})
 ```
 
 Open a plain TCP connection to {host}:{port}, such as a dashboard or a
@@ -4957,7 +5268,7 @@ nothing. Private and loopback addresses are blocked like in `request`,
 unless `net.allowed_private_hosts` allows them.
 
 `read` and `write` yield, so a connection that stays open belongs in a
-`maki.async.spawn` task. It closes on `conn:close()`, when the handle is
+`nigiri.async.spawn` task. It closes on `conn:close()`, when the handle is
 garbage collected, and when the plugin unloads.
 
 {opts} fields:
@@ -4972,14 +5283,14 @@ Requires the `net` [plugin permission](#plugin-permissions).
 - `{port}` (`integer`) Port to connect to.
 - `{opts?}` (`table?`) Options (see above).
 
-**Returns:** ([`maki.net.Conn?`](#maki-net-Conn), `string?`) The connection, or nil plus an error string.
+**Returns:** ([`nigiri.net.Conn?`](#nigiri-net-Conn), `string?`) The connection, or nil plus an error string.
 
 **Example:**
 
 ```lua
-maki.async.spawn(function()
-  local conn, err = maki.net.connect("127.0.0.1", 7777)
-  if not conn then return maki.log.error(err) end
+nigiri.async.spawn(function()
+  local conn, err = nigiri.net.connect("127.0.0.1", 7777)
+  if not conn then return nigiri.log.error(err) end
   conn:write("hello\n")
   while true do
     local chunk = conn:read()
@@ -4992,10 +5303,10 @@ end)
 
 ---
 
-### `maki.net.connect_unix()` {#maki-net-connect_unix}
+### `nigiri.net.connect_unix()` {#nigiri-net-connect_unix}
 
 ```lua
-maki.net.connect_unix({path}, {opts?})
+nigiri.net.connect_unix({path}, {opts?})
 ```
 
 Connect to the Unix socket at {path}.
@@ -5011,14 +5322,14 @@ Requires the `run` [plugin permission](#plugin-permissions).
 - `{path}` (`string`) Absolute path of the socket, or one starting with `~/`.
 - `{opts?}` (`table?`) Options (see above).
 
-**Returns:** ([`maki.net.Conn?`](#maki-net-Conn), `string?`) The connection, or nil plus an error string.
+**Returns:** ([`nigiri.net.Conn?`](#nigiri-net-Conn), `string?`) The connection, or nil plus an error string.
 
 **Example:**
 
 ```lua
-maki.async.spawn(function()
-  local conn, err = maki.net.connect_unix("/run/user/1000/app/control.sock")
-  if not conn then return maki.log.error(err) end
+nigiri.async.spawn(function()
+  local conn, err = nigiri.net.connect_unix("/run/user/1000/app/control.sock")
+  if not conn then return nigiri.log.error(err) end
   conn:write("status\n")
   print(conn:read())
   conn:close()
@@ -5027,10 +5338,10 @@ end)
 
 ---
 
-### `maki.net.listen_unix()` {#maki-net-listen_unix}
+### `nigiri.net.listen_unix()` {#nigiri-net-listen_unix}
 
 ```lua
-maki.net.listen_unix({path})
+nigiri.net.listen_unix({path})
 ```
 
 Listen on the Unix socket at {path}.
@@ -5046,13 +5357,13 @@ Requires the `run` [plugin permission](#plugin-permissions).
 
 - `{path}` (`string`) Absolute path of the socket, or one starting with `~/`.
 
-**Returns:** ([`maki.net.Listener?`](#maki-net-Listener), `string?`) The listener, or nil plus an error string.
+**Returns:** ([`nigiri.net.Listener?`](#nigiri-net-Listener), `string?`) The listener, or nil plus an error string.
 
 **Example:**
 
 ```lua
-maki.async.spawn(function()
-  local listener = assert(maki.net.listen_unix("/run/user/1000/app/inbox.sock"))
+nigiri.async.spawn(function()
+  local listener = assert(nigiri.net.listen_unix("/run/user/1000/app/inbox.sock"))
   while true do
     local conn = listener:accept()
     if not conn then break end
@@ -5063,10 +5374,10 @@ end)
 ```
 
 
-## maki.net.Conn {#maki-net-Conn}
+## nigiri.net.Conn {#nigiri-net-Conn}
 
-A TCP or Unix socket connection, from `maki.net.connect`,
-`maki.net.connect_unix` or `Listener:accept`.
+A TCP or Unix socket connection, from `nigiri.net.connect`,
+`nigiri.net.connect_unix` or `Listener:accept`.
 
 `read` and `write` yield until done and can run at the same time.
 The connection closes on `:close()`, when the handle is garbage
@@ -5092,7 +5403,7 @@ an error. A read and a write can run at the same time.
 
 ```lua
 local chunk, err = conn:read()
-if err then return maki.log.error(err) end
+if err then return nigiri.log.error(err) end
 if not chunk then print("peer closed") end
 ```
 
@@ -5118,8 +5429,8 @@ because the peer would read the next write as the rest of the cut one.
 **Example:**
 
 ```lua
-local ok, err = conn:write(maki.json.encode(msg) .. "\n")
-if not ok then return maki.log.error(err) end
+local ok, err = conn:write(nigiri.json.encode(msg) .. "\n")
+if not ok then return nigiri.log.error(err) end
 ```
 
 ---
@@ -5134,9 +5445,9 @@ Close the connection. A read or write in flight ends with an error.
 Extra calls do nothing.
 
 
-## maki.net.Listener {#maki-net-Listener}
+## nigiri.net.Listener {#nigiri-net-Listener}
 
-A Unix socket listener opened by `maki.net.listen_unix`.
+A Unix socket listener opened by `nigiri.net.listen_unix`.
 
 It closes and removes its socket file on `:close()`, when the handle
 is garbage collected, and when the plugin unloads.
@@ -5154,13 +5465,13 @@ once the listener is closed, also when it closes during the wait.
 Only one `accept` at a time: a second one while one waits returns an
 error.
 
-**Returns:** ([`maki.net.Conn?`](#maki-net-Conn), `string?`) The connection, nil plus an error string, or nil, nil once closed.
+**Returns:** ([`nigiri.net.Conn?`](#nigiri-net-Conn), `string?`) The connection, nil plus an error string, or nil, nil once closed.
 
 **Example:**
 
 ```lua
 local conn, err = listener:accept()
-if err then return maki.log.error(err) end
+if err then return nigiri.log.error(err) end
 if not conn then print("listener closed") end
 ```
 
@@ -5176,7 +5487,7 @@ Stop listening and remove the socket file. A pending `accept` returns
 `nil, nil`. Extra calls do nothing.
 
 
-## maki.provider {#maki-provider}
+## nigiri.provider {#nigiri-provider}
 
 Providers implemented in Lua.
 
@@ -5186,7 +5497,7 @@ accounting. The [Providers guide](/docs/providers/#plugin-providers)
 covers writing one.
 
 ```lua
-maki.provider.register({
+nigiri.provider.register({
   slug = "acme",
   display_name = "Acme",
   codec = "openai",
@@ -5198,10 +5509,10 @@ maki.provider.register({
 
 ---
 
-### `maki.provider.register()` {#maki-provider-register}
+### `nigiri.provider.register()` {#nigiri-provider-register}
 
 ```lua
-maki.provider.register({spec})
+nigiri.provider.register({spec})
 ```
 
 Register a provider this plugin implements. Its models are addressed as
@@ -5215,7 +5526,7 @@ walks through a full example.
 A slug models.dev serves has to be one the package was granted: the
 manifest lists it under `providers`, and the install approval covers it.
 List every slug the package registers, so a name the catalog adds later
-is already approved. A slug maki ships is reserved. See
+is already approved. A slug nigiri ships is reserved. See
 [granted slugs](/docs/providers/#granted-slugs).
 
 Set exactly one of `codec` or `base`. An unknown key, or an option the
@@ -5236,7 +5547,7 @@ Every hook is optional and gets a `ctx` table as its first argument:
   plus an error the hook can return as its own.
 
 A hook fails by returning `nil, err`, with `err` from `ctx.get_json` or
-`maki.provider.http_error`. Maki then retries and honours `retry-after` and
+`nigiri.provider.http_error`. Nigiri then retries and honours `retry-after` and
 `x-should-retry` as it does for a built-in provider.
 
 {spec} fields:
@@ -5254,13 +5565,13 @@ A hook fails by returning `nil, err`, with `err` from `ctx.get_json` or
 - `api_key_env` (`string`) Env var holding the API key, re-read each time
   the provider is built. Sent as `x-api-key` for anthropic,
   `x-goog-api-key` for google, and a bearer token otherwise.
-  Also lists the provider in `maki auth login`, which saves the
+  Also lists the provider in `nigiri auth login`, which saves the
   key. Needs the `env` permission.
 - `default_model` (`string`) Model id without the slug, selected after
-  `maki auth login`.
-- `login_url` (`string`) Page `maki auth login` opens to get a key.
+  `nigiri auth login`.
+- `login_url` (`string`) Page `nigiri auth login` opens to get a key.
 - `plans` (`table`) List of `{ key, display_name, base_url, default_model,
-  login_url }` for `maki auth login` to offer. `key` and
+  login_url }` for `nigiri auth login` to offer. `key` and
   `display_name` are required. A plan's `base_url` defaults to
   the provider's and must match `net_hosts`. The choice is saved
   as `plan` in `providers.toml`.
@@ -5311,7 +5622,7 @@ A hook fails by returning `nil, err`, with `err` from `ctx.get_json` or
     - `requires_support` (`boolean`) Send effort only to models that
       support thinking. Defaults to `false`.
   - `headers` (`table`) Sent with every request. They replace headers
-    maki sets, and a header the credentials set wins. `host`,
+    nigiri sets, and a header the credentials set wins. `host`,
     `content-length`, `transfer-encoding` and `connection` are
     refused.
   - `extra_body` (`table`) Merged into every request body.
@@ -5334,11 +5645,11 @@ A hook fails by returning `nil, err`, with `err` from `ctx.get_json` or
   `{ base_url = ..., headers = { ... } }`. `purpose` is
   `"resolve"` before the first request, `"refresh"` after a 401
   on the newest credentials, or `"reload"` to re-read stored
-  credentials after a login or another maki process changed them.
+  credentials after a login or another nigiri process changed them.
   Spend a refresh token only on `"refresh"`. Failing with a 400
   or 401 asks the user to log in again.
   Omitting `base_url` keeps the current one. A returned header
-  replaces one maki or `openai.headers` sets.
+  replaces one nigiri or `openai.headers` sets.
 - `list_models` (`function`) `function(ctx)` returning model rows for a
   catalogue only known at runtime. Without it, the provider
   lists what its codec or base lists. Rows carry `id`,
@@ -5363,12 +5674,12 @@ A hook fails by returning `nil, err`, with `err` from `ctx.get_json` or
   spend_microdollars = ... } } }` or nil. Only `label` is
   required in a limit, and `by_model_today` is optional.
 - `login` (`function`) `function(ctx)`. Defining it lists the provider in
-  `maki auth login`. This `ctx` also has `ctx.print(text)`,
+  `nigiri auth login`. This `ctx` also has `ctx.print(text)`,
   `ctx.prompt({ label = ..., secret = ... })` and
   `ctx.open_url(url)`.
-- `logout` (`function`) `function(ctx)`, run by `maki auth logout` before
-  Maki deletes the stored credentials itself. Only needed for
-  work Maki cannot do, such as revoking a token upstream.
+- `logout` (`function`) `function(ctx)`, run by `nigiri auth logout` before
+  Nigiri deletes the stored credentials itself. Only needed for
+  work Nigiri cannot do, such as revoking a token upstream.
 
 Requires the `net` [plugin permission](#plugin-permissions).
 
@@ -5379,7 +5690,7 @@ Requires the `net` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-maki.provider.register({
+nigiri.provider.register({
   slug = "acme",
   display_name = "Acme",
   codec = "openai",
@@ -5388,7 +5699,7 @@ maki.provider.register({
     { prefixes = { "acme-large" }, tier = "strong", context_window = 200000 },
   },
   auth = function(ctx)
-    local creds = maki.provider.auth.get(ctx.slug) or {}
+    local creds = nigiri.provider.auth.get(ctx.slug) or {}
     return { headers = { Authorization = "Bearer " .. (creds.token or "") } }
   end,
 })
@@ -5396,14 +5707,14 @@ maki.provider.register({
 
 ---
 
-### `maki.provider.is_selected()` {#maki-provider-is_selected}
+### `nigiri.provider.is_selected()` {#nigiri-provider-is_selected}
 
 ```lua
-maki.provider.is_selected({slug})
+nigiri.provider.is_selected({slug})
 ```
 
 Whether this package was granted {slug}: the manifest lists it under
-`providers` and the install approval covers it. Kept from maki 0.6.3,
+`providers` and the install approval covers it. Kept from nigiri 0.6.3,
 where multi-provider packages called it to skip the ones the user did not
 select; it now answers from the same list.
 
@@ -5415,10 +5726,10 @@ select; it now answers from the same list.
 
 ---
 
-### `maki.provider.usage()` {#maki-provider-usage}
+### `nigiri.provider.usage()` {#nigiri-provider-usage}
 
 ```lua
-maki.provider.usage({slug})
+nigiri.provider.usage({slug})
 ```
 
 The provider's own usage limits, the data behind `/usage`. A limit carries
@@ -5444,24 +5755,24 @@ space its calls out.
 **Example:**
 
 ```lua
-local usage, err = maki.provider.usage("zai")
+local usage, err = nigiri.provider.usage("zai")
 if usage then
   for _, limit in ipairs(usage.limits or {}) do
-    maki.log.info(limit.label .. " " .. tostring(limit.percentage) .. "%")
+    nigiri.log.info(limit.label .. " " .. tostring(limit.percentage) .. "%")
   end
 end
 ```
 
 ---
 
-### `maki.provider.http_error()` {#maki-provider-http_error}
+### `nigiri.provider.http_error()` {#nigiri-provider-http_error}
 
 ```lua
-maki.provider.http_error({res})
+nigiri.provider.http_error({res})
 ```
 
-Turn a failed `maki.net.request` response into a provider error. A hook
-returns it as `return nil, err`, and Maki handles it like a built-in
+Turn a failed `nigiri.net.request` response into a provider error. A hook
+returns it as `return nil, err`, and Nigiri handles it like a built-in
 provider's failure: a 429 or 5xx is retried, `retry-after` sets the wait,
 and `x-should-retry: false` stops the retry. A hook that raises instead fails as
 a broken hook.
@@ -5474,7 +5785,7 @@ a broken hook.
 
 **Parameters:**
 
-- `{res}` (`table`) A response from `maki.net.request`.
+- `{res}` (`table`) A response from `nigiri.net.request`.
 
 **Returns:** (`userdata`) A `ProviderError`. Opaque, but `tostring` renders it.
 
@@ -5482,36 +5793,36 @@ a broken hook.
 
 ```lua
 fetch_usage = function(ctx)
-  local res = assert(maki.net.request(ctx.base_url .. "/usage", { headers = ctx.headers }))
+  local res = assert(nigiri.net.request(ctx.base_url .. "/usage", { headers = ctx.headers }))
   if res.status ~= 200 then
-    return nil, maki.provider.http_error(res)
+    return nil, nigiri.provider.http_error(res)
   end
   return { limits = {} }
 end
 ```
 
 
-## maki.provider.auth {#maki-provider-auth}
+## nigiri.provider.auth {#nigiri-provider-auth}
 
 Credential storage for the providers this plugin registered.
 
 Each slug gets one JSON file at
-`~/.local/state/maki/auth/plugins/<slug>.json`, with mode 0600, atomic
-writes and a lock against other Maki processes. The plugin decides what
+`~/.local/state/nigiri/auth/plugins/<slug>.json`, with mode 0600, atomic
+writes and a lock against other Nigiri processes. The plugin decides what
 goes in it. A plugin can only reach slugs it registered itself.
 
 ```lua
-maki.provider.auth.set("acme", { access_token = tok, expires = when })
-local creds = maki.provider.auth.get("acme")
-maki.provider.auth.clear("acme")
+nigiri.provider.auth.set("acme", { access_token = tok, expires = when })
+local creds = nigiri.provider.auth.get("acme")
+nigiri.provider.auth.clear("acme")
 ```
 
 ---
 
-### `maki.provider.auth.get()` {#maki-provider-auth-get}
+### `nigiri.provider.auth.get()` {#nigiri-provider-auth-get}
 
 ```lua
-maki.provider.auth.get({slug})
+nigiri.provider.auth.get({slug})
 ```
 
 Read the credentials this plugin stored for one of its providers. Returns
@@ -5529,16 +5840,16 @@ like a `table.sort` comparator or a metamethod.
 **Example:**
 
 ```lua
-local creds = maki.provider.auth.get("acme")
+local creds = nigiri.provider.auth.get("acme")
 if creds then print(creds.access_token) end
 ```
 
 ---
 
-### `maki.provider.auth.set()` {#maki-provider-auth-set}
+### `nigiri.provider.auth.set()` {#nigiri-provider-auth-set}
 
 ```lua
-maki.provider.auth.set({slug}, {credentials})
+nigiri.provider.auth.set({slug}, {credentials})
 ```
 
 Store credentials for one of this plugin's providers, replacing what was
@@ -5555,16 +5866,16 @@ An `auth` hook can call it to save a refreshed token.
 **Example:**
 
 ```lua
-local ok, err = maki.provider.auth.set("acme", { access_token = token })
-if not ok then maki.log.error(err) end
+local ok, err = nigiri.provider.auth.set("acme", { access_token = token })
+if not ok then nigiri.log.error(err) end
 ```
 
 ---
 
-### `maki.provider.auth.clear()` {#maki-provider-auth-clear}
+### `nigiri.provider.auth.clear()` {#nigiri-provider-auth-clear}
 
 ```lua
-maki.provider.auth.clear({slug})
+nigiri.provider.auth.clear({slug})
 ```
 
 Forget the credentials stored for one of this plugin's providers.
@@ -5578,11 +5889,11 @@ Forget the credentials stored for one of this plugin's providers.
 **Example:**
 
 ```lua
-maki.provider.auth.clear("acme")
+nigiri.provider.auth.clear("acme")
 ```
 
 
-## maki.session {#maki-session}
+## nigiri.session {#nigiri-session}
 
 Host session primitives. The interactive UI can run several sessions
 at once. These functions list, create, focus, rename, and delete them.
@@ -5595,10 +5906,10 @@ focused session, so there `current` fails and the read functions need
 
 ---
 
-### `maki.session.list()` {#maki-session-list}
+### `nigiri.session.list()` {#nigiri-session-list}
 
 ```lua
-maki.session.list()
+nigiri.session.list()
 ```
 
 Lists sessions stored for the current project. Answered from a
@@ -5609,15 +5920,15 @@ background scan, so a slow disk never blocks the UI.
 **Example:**
 
 ```lua
-local stored, err = maki.session.list()
+local stored, err = nigiri.session.list()
 ```
 
 ---
 
-### `maki.session.live()` {#maki-session-live}
+### `nigiri.session.live()` {#nigiri-session-live}
 
 ```lua
-maki.session.live()
+nigiri.session.live()
 ```
 
 Lists the sessions currently running in this UI. Status is "working",
@@ -5626,7 +5937,7 @@ session "working" until its result is in, with no "idle" in between.
 A "needs_input" session has `attention`, text that says what it waits
 on, like "Permission requested: bash". The wording can change between
 releases, so show it and do not parse it. Other sessions have none.
-`resumable` is true once the session has a transcript `maki -r <id>` can
+`resumable` is true once the session has a transcript `nigiri -r <id>` can
 open.
 
 **Returns:** (`table|nil`, `string|nil`) Array of `{id, title, status, attention, resumable, updated_at, focused}`, or nil and an error.
@@ -5634,18 +5945,18 @@ open.
 **Example:**
 
 ```lua
-local live, err = maki.session.live()
+local live, err = nigiri.session.live()
 ```
 
 ---
 
-### `maki.session.current()` {#maki-session-current}
+### `nigiri.session.current()` {#nigiri-session-current}
 
 ```lua
-maki.session.current()
+nigiri.session.current()
 ```
 
-Returns the id of the focused session. Under `maki -p` and the sdk,
+Returns the id of the focused session. Under `nigiri -p` and the sdk,
 that is the one session they run.
 
 **Returns:** (`string|nil`, `string|nil`) Session id, or nil and an error.
@@ -5653,15 +5964,15 @@ that is the one session they run.
 **Example:**
 
 ```lua
-local id = maki.session.current()
+local id = nigiri.session.current()
 ```
 
 ---
 
-### `maki.session.read()` {#maki-session-read}
+### `nigiri.session.read()` {#nigiri-session-read}
 
 ```lua
-maki.session.read({opts?})
+nigiri.session.read({opts?})
 ```
 
 One-call snapshot of a session: queue, usage, context, cost, mode, and
@@ -5670,7 +5981,7 @@ background tab, or a stored session nothing has open.
 
 Metadata only, so it needs no permission. Not to be confused with the
 `session_read` permission, which guards transcript content
-(`maki.session.export`, `maki.session.messages`).
+(`nigiri.session.export`, `nigiri.session.messages`).
 
 The returned table:
 ```text
@@ -5694,7 +6005,7 @@ one it was saved with, resolved only when it opens.
 `usage` and `cost` include subagent spend. `context_size` is the main
 session's own, since a subagent runs its own window. There is no
 `list_cost` here: the un-subsidised total for a run arrives on the
-`TurnEnd` autocmd, and `maki.model.info` carries the rates behind it.
+`TurnEnd` autocmd, and `nigiri.model.info` carries the rates behind it.
 
 **Parameters:**
 
@@ -5705,36 +6016,36 @@ session's own, since a subagent runs its own window. There is no
 **Example:**
 
 ```lua
-local s = maki.session.read()
+local s = nigiri.session.read()
 if s.context_size > s.context_window * 0.8 then
-  maki.notify("context is nearly full")
+  nigiri.notify("context is nearly full")
 end
 ```
 
 ---
 
-### `maki.session.export()` {#maki-session-export}
+### `nigiri.session.export()` {#nigiri-session-export}
 
 ```lua
-maki.session.export({opts?})
+nigiri.session.export({opts?})
 ```
 
-Reads a session as the document `maki session export` prints, the same
-table `maki.session.new` takes back:
+Reads a session as the document `nigiri session export` prints, the same
+table `nigiri.session.new` takes back:
 
 ```text
 { format, model, mode, thinking, fast, title, facts, messages }
 ```
 
-`messages` is what `maki.session.messages` returns. `facts` is the date,
+`messages` is what `nigiri.session.messages` returns. `facts` is the date,
 working directory, model, instructions and hints the model was last told,
 nil when the session never ran. A live session is read from memory,
 unsaved messages included, any other from disk without claiming it, so a
-session another maki has open can be read too.
+session another nigiri has open can be read too.
 
-JSON null comes back as `maki.NIL` and arrays are tagged, so
-`maki.session.export(...)` encodes to the same document as the CLI file.
-Copy it with `maki.deepcopy` before editing, which keeps both intact.
+JSON null comes back as `nigiri.NIL` and arrays are tagged, so
+`nigiri.session.export(...)` encodes to the same document as the CLI file.
+Copy it with `nigiri.deepcopy` before editing, which keeps both intact.
 
 Requires the `session_read` [plugin permission](#plugin-permissions).
 
@@ -5747,16 +6058,16 @@ Requires the `session_read` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-local doc = assert(maki.session.export({ session = maki.session.current() }))
-maki.fs.write("/tmp/session.json", maki.json.encode(doc))
+local doc = assert(nigiri.session.export({ session = nigiri.session.current() }))
+nigiri.fs.write("/tmp/session.json", nigiri.json.encode(doc))
 ```
 
 ---
 
-### `maki.session.messages()` {#maki-session-messages}
+### `nigiri.session.messages()` {#nigiri-session-messages}
 
 ```lua
-maki.session.messages({opts?})
+nigiri.session.messages({opts?})
 ```
 
 Reads a session's transcript, oldest first: everything the model has
@@ -5770,7 +6081,7 @@ Each message has the same shape as in the session file:
 
 `kind` is `"turn"` for something the user or the model said,
 `"observation"` for a report sent to the model as a user message, like
-`maki.session.notify`, and `"context_update"` for a change since the
+`nigiri.session.notify`, and `"context_update"` for a change since the
 system prompt was built (date, model, plan mode, ...), which carries the
 changed `facts`. `display_text` is what the UI shows instead of the
 content: nil shows the content, `""` hides the message (a nudge, a
@@ -5789,12 +6100,12 @@ milliseconds, and nil for messages saved before the field existed.
 { type = "redacted_thinking", data }
 { type = "tool_use", id, name, input, thought_signature? }
 { type = "tool_result", tool_use_id, content, is_error?, loaded_tools? }
-{ type = "image", source = maki.image.Image }
+{ type = "image", source = nigiri.image.Image }
 ```
 
 `signature`, `thought_signature`, `data` and `loaded_tools` are opaque:
 pass them through untouched. A block type this build does not know comes
-as its raw table. JSON null is `maki.NIL`.
+as its raw table. JSON null is `nigiri.NIL`.
 
 A live session is read from memory, unsaved messages included, any other
 from disk.
@@ -5805,7 +6116,7 @@ Requires the `session_read` [plugin permission](#plugin-permissions).
 
 - `{opts?}` (`table?`) Options:
   - `session` (`string?`) Session id, live or stored. Defaults to the focused one.
-  - `window` (`string?`) `"current"` or an archive id from `maki.session.windows`.
+  - `window` (`string?`) `"current"` or an archive id from `nigiri.session.windows`.
     Defaults to the current window.
   - `last` (`integer?`) only the newest `last` messages.
 
@@ -5814,7 +6125,7 @@ Requires the `session_read` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-local msgs = maki.session.messages({ last = 1 })
+local msgs = nigiri.session.messages({ last = 1 })
 local last = msgs and msgs[1]
 if last and last.role == "assistant" and last.content[1].type == "text" then
   print(last.content[1].text)
@@ -5823,10 +6134,10 @@ end
 
 ---
 
-### `maki.session.windows()` {#maki-session-windows}
+### `nigiri.session.windows()` {#nigiri-session-windows}
 
 ```lua
-maki.session.windows({opts?})
+nigiri.session.windows({opts?})
 ```
 
 Lists a session's transcript windows, newest first. `[1]` is the current
@@ -5855,17 +6166,17 @@ Requires the `session_read` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-for _, window in ipairs(assert(maki.session.windows())) do
+for _, window in ipairs(assert(nigiri.session.windows())) do
   print(window.id, window.kind, window.created_at)
 end
 ```
 
 ---
 
-### `maki.session.subagents()` {#maki-session-subagents}
+### `nigiri.session.subagents()` {#nigiri-session-subagents}
 
 ```lua
-maki.session.subagents({opts?})
+nigiri.session.subagents({opts?})
 ```
 
 Reads the subagent transcripts of one window, in spawn order. A
@@ -5878,11 +6189,11 @@ Each entry is:
   nr,       -- 1-based number in the stored subagent list. Can skip
             -- numbers and repeat across windows, so key on `id`
   name,     -- the task description that spawned it, or "subagent"
-  messages, -- same shape as `maki.session.messages`
+  messages, -- same shape as `nigiri.session.messages`
 }
 ```
 
-Only the TUI stores subagent transcripts. Sessions run by `maki -p`, the
+Only the TUI stores subagent transcripts. Sessions run by `nigiri -p`, the
 SDK or ACP give an empty list. Transcripts come from disk, so a running
 subagent shows only the turns saved so far.
 
@@ -5892,7 +6203,7 @@ Requires the `session_read` [plugin permission](#plugin-permissions).
 
 - `{opts?}` (`table?`) Options:
   - `session` (`string?`) Session id, live or stored. Defaults to the focused one.
-  - `window` (`string?`) `"current"` or an archive id from `maki.session.windows`.
+  - `window` (`string?`) `"current"` or an archive id from `nigiri.session.windows`.
     Defaults to the current window.
 
 **Returns:** (`table|nil`, `string|nil`) Array of subagents, or nil and an error.
@@ -5900,17 +6211,17 @@ Requires the `session_read` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-for _, sub in ipairs(assert(maki.session.subagents())) do
+for _, sub in ipairs(assert(nigiri.session.subagents())) do
   print(sub.id, sub.nr, sub.name, #sub.messages)
 end
 ```
 
 ---
 
-### `maki.session.focus()` {#maki-session-focus}
+### `nigiri.session.focus()` {#nigiri-session-focus}
 
 ```lua
-maki.session.focus({id})
+nigiri.session.focus({id})
 ```
 
 Switches the UI to the session with {id}.
@@ -5924,15 +6235,15 @@ Switches the UI to the session with {id}.
 **Example:**
 
 ```lua
-local _, err = maki.session.focus(id)
+local _, err = nigiri.session.focus(id)
 ```
 
 ---
 
-### `maki.session.delete()` {#maki-session-delete}
+### `nigiri.session.delete()` {#nigiri-session-delete}
 
 ```lua
-maki.session.delete({id})
+nigiri.session.delete({id})
 ```
 
 Deletes a session and its stored history, cancelling it first if it
@@ -5949,34 +6260,34 @@ Requires the `session_write` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-local _, err = maki.session.delete(id)
+local _, err = nigiri.session.delete(id)
 ```
 
 ---
 
-### `maki.session.new()` {#maki-session-new}
+### `nigiri.session.new()` {#nigiri-session-new}
 
 ```lua
-maki.session.new({opts?})
+nigiri.session.new({opts?})
 ```
 
-Creates a session from the document `maki.session.export` returns, or
+Creates a session from the document `nigiri.session.export` returns, or
 from nothing.
 
 Whatever the document leaves out is what a new tab would get: in the TUI
 the focused tab's project, model, mode, thinking, fast and workflow, under
-`maki -p` and sdk mode the project of the session they run, under ACP the
-directory maki runs in. Outside the TUI no model is stored, so the session
+`nigiri -p` and sdk mode the project of the session they run, under ACP the
+directory nigiri runs in. Outside the TUI no model is stored, so the session
 opens on the default model. A document with messages gets no permissions
 (`yolo`, session rules) from either side. Without messages it is a new tab
 like `Ctrl-N`, which keeps the focused tab's `yolo`.
 
 Without `prompt` or `focus` the session is only stored, and
-`maki.session.focus(id)` opens it later. With either it opens in a tab.
+`nigiri.session.focus(id)` opens it later. With either it opens in a tab.
 A session is only stored once it has messages, so storing a document
 with none left after repair fails. Pass `focus` to open a blank one
 instead.
-Headless drivers (`maki -p`, ACP) have nothing to open it in, so there
+Headless drivers (`nigiri -p`, ACP) have nothing to open it in, so there
 `prompt` and `focus` answer `nil, "no interactive UI attached"` and store
 nothing.
 
@@ -5990,10 +6301,10 @@ are bound to a system prompt the new session will not have. `model` is
 stored as given and resolved when the session opens, falling back with a
 warning like any resume.
 
-Image sources may be a `maki.image.Image` or the
-`{ type = "base64", media_type, data }` table `maki.json` gives. An empty
+Image sources may be a `nigiri.image.Image` or the
+`{ type = "base64", media_type, data }` table `nigiri.json` gives. An empty
 table where a list belongs (`messages`, a message's `content`) is refused,
-since nothing tells it from an empty object: copy with `maki.deepcopy`,
+since nothing tells it from an empty object: copy with `nigiri.deepcopy`,
 which keeps the tag. Fields `new` does not know are ignored.
 
 Requires the `session_write` [plugin permission](#plugin-permissions).
@@ -6023,19 +6334,19 @@ Requires the `session_write` [plugin permission](#plugin-permissions).
 
 ```lua
 -- copy a session, keeping it in the background
-local doc = assert(maki.session.export({ session = id }))
-local copy, err = maki.session.new(doc)
+local doc = assert(nigiri.session.export({ session = id }))
+local copy, err = nigiri.session.new(doc)
 
 -- start a fresh one right away
-local id, err = maki.session.new({ prompt = "fix the tests", focus = true })
+local id, err = nigiri.session.new({ prompt = "fix the tests", focus = true })
 ```
 
 ---
 
-### `maki.session.prompt()` {#maki-session-prompt}
+### `nigiri.session.prompt()` {#nigiri-session-prompt}
 
 ```lua
-maki.session.prompt({text}, {opts?})
+nigiri.session.prompt({text}, {opts?})
 ```
 
 Sends {text} as a regular user prompt to a live session. The text is
@@ -6056,15 +6367,15 @@ Requires the `agent` and `session_write` [plugin permissions](#plugin-permission
 **Example:**
 
 ```lua
-local state, err = maki.session.prompt("run the tests", { session = id })
+local state, err = nigiri.session.prompt("run the tests", { session = id })
 ```
 
 ---
 
-### `maki.session.notify()` {#maki-session-notify}
+### `nigiri.session.notify()` {#nigiri-session-notify}
 
 ```lua
-maki.session.notify({text}, {opts?})
+nigiri.session.notify({text}, {opts?})
 ```
 
 Reports {text} to a live session or one of its subagents without creating
@@ -6091,15 +6402,15 @@ Requires the `session_write` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-maki.session.notify("[monitor] deploy failed", { session = id, wake = true })
+nigiri.session.notify("[monitor] deploy failed", { session = id, wake = true })
 ```
 
 ---
 
-### `maki.session.set_mode()` {#maki-session-set_mode}
+### `nigiri.session.set_mode()` {#nigiri-session-set_mode}
 
 ```lua
-maki.session.set_mode({mode}, {opts?})
+nigiri.session.set_mode({mode}, {opts?})
 ```
 
 Switches a live session between plan and build mode. Entering plan mode
@@ -6121,16 +6432,16 @@ Requires the `session_settings` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-maki.session.set_mode("build", { session = opts.session })
-maki.session.prompt("Implement the plan at `" .. opts.path .. "`.", { session = opts.session })
+nigiri.session.set_mode("build", { session = opts.session })
+nigiri.session.prompt("Implement the plan at `" .. opts.path .. "`.", { session = opts.session })
 ```
 
 ---
 
-### `maki.session.request_compact()` {#maki-session-request_compact}
+### `nigiri.session.request_compact()` {#nigiri-session-request_compact}
 
 ```lua
-maki.session.request_compact({opts?})
+nigiri.session.request_compact({opts?})
 ```
 
 Asks a live session to compact its history, like `/compact`.
@@ -6158,7 +6469,7 @@ Requires the `agent` and `session_write` [plugin permissions](#plugin-permission
 **Example:**
 
 ```lua
-maki.session.request_compact({
+nigiri.session.request_compact({
   session = ctx:session_id(),
   instructions = "keep the failing test names",
 })
@@ -6166,10 +6477,10 @@ maki.session.request_compact({
 
 ---
 
-### `maki.session.set_title()` {#maki-session-set_title}
+### `nigiri.session.set_title()` {#nigiri-session-set_title}
 
 ```lua
-maki.session.set_title({opts})
+nigiri.session.set_title({opts})
 ```
 
 Renames a session, live or stored.
@@ -6186,20 +6497,20 @@ Requires the `session_settings` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-local _, err = maki.session.set_title({ id = id, title = "refactor" })
+local _, err = nigiri.session.set_title({ id = id, title = "refactor" })
 ```
 
 ---
 
-### `maki.session.data_dir()` {#maki-session-data_dir}
+### `nigiri.session.data_dir()` {#nigiri-session-data_dir}
 
 ```lua
-maki.session.data_dir({opts?})
+nigiri.session.data_dir({opts?})
 ```
 
 Returns this plugin's data directory for a session,
 `state/sessions/data/<session>/<plugin>/`. Deleting the session deletes
-it. The directory may not exist yet, so create it with `maki.fs.mkdir`
+it. The directory may not exist yet, so create it with `nigiri.fs.mkdir`
 before the first write. Writing there needs `fs_write` like any other path.
 
 **Parameters:**
@@ -6214,17 +6525,17 @@ before the first write. Writing there needs `fs_write` like any other path.
 **Example:**
 
 ```lua
-local dir, err = maki.session.data_dir()
+local dir, err = nigiri.session.data_dir()
 if dir then
-  maki.fs.mkdir(dir, { parents = true })
-  maki.fs.write(maki.fs.joinpath(dir, "scratch.md"), text)
+  nigiri.fs.mkdir(dir, { parents = true })
+  nigiri.fs.write(nigiri.fs.joinpath(dir, "scratch.md"), text)
 end
 ```
 
 
-## maki.Timer {#maki-Timer}
+## nigiri.Timer {#nigiri-Timer}
 
-Handle returned by `maki.defer_fn`. Its `:stop()` cancels the
+Handle returned by `nigiri.defer_fn`. Its `:stop()` cancels the
 callback before it fires, which is what debouncing is built on.
 
 ---
@@ -6241,12 +6552,12 @@ nothing once the callback has already run.
 **Example:**
 
 ```lua
-local h = maki.defer_fn(function() rebuild() end, 300)
+local h = nigiri.defer_fn(function() rebuild() end, 300)
 h:stop()
 ```
 
 
-## maki.task {#maki-task}
+## nigiri.task {#nigiri-task}
 
 The subagents of the focused session and their transcripts. Tasks are
 spawned by the `task` tool and addressed by an id that survives a reload.
@@ -6256,17 +6567,17 @@ handler's ctx: they reach the background tasks its agent moved.
 
 ---
 
-### `maki.task.list()` {#maki-task-list}
+### `nigiri.task.list()` {#nigiri-task-list}
 
 ```lua
-maki.task.list()
+nigiri.task.list()
 ```
 
 Lists the focused session's chats in chat order. Entry 1 is always the main
 chat, with id `"main"` and no `status`: its work is the session's own, and
-`maki.session.live()` already reports that. The rest are subagents: one a
+`nigiri.session.live()` already reports that. The rest are subagents: one a
 tool spawned has its tool call's id, one a plugin opened with
-[maki.agent.session](#maki-agent-session) has its session id and a
+[nigiri.agent.session](#nigiri-agent-session) has its session id and a
 `plugin` field.
 
 **Returns:** (`table|nil`, `string|nil`) Array of `{id, session, name, focused, status?, plugin?,
@@ -6287,17 +6598,17 @@ tool spawned has its tool call's id, one a plugin opened with
 **Example:**
 
 ```lua
-for _, t in ipairs(maki.task.list() or {}) do
+for _, t in ipairs(nigiri.task.list() or {}) do
   print(t.name, t.status or "main")
 end
 ```
 
 ---
 
-### `maki.task.focus()` {#maki-task-focus}
+### `nigiri.task.focus()` {#nigiri-task-focus}
 
 ```lua
-maki.task.focus({id})
+nigiri.task.focus({id})
 ```
 
 Shows a task's transcript, the way the chat cycling keys do. An id from
@@ -6312,15 +6623,15 @@ another session returns an error instead of landing on the wrong task.
 **Example:**
 
 ```lua
-local _, err = maki.task.focus("main")
+local _, err = nigiri.task.focus("main")
 ```
 
 ---
 
-### `maki.task.remove()` {#maki-task-remove}
+### `nigiri.task.remove()` {#nigiri-task-remove}
 
 ```lua
-maki.task.remove({id})
+nigiri.task.remove({id})
 ```
 
 Deletes a finished task and its saved transcript. Refuses the main chat and
@@ -6337,15 +6648,15 @@ Requires the `session_write` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-local _, err = maki.task.remove("toolu_01")
+local _, err = nigiri.task.remove("toolu_01")
 ```
 
 ---
 
-### `maki.task.stop()` {#maki-task-stop}
+### `nigiri.task.stop()` {#nigiri-task-stop}
 
 ```lua
-maki.task.stop({id}, {opts})
+nigiri.task.stop({id}, {opts})
 ```
 
 Stops a task in the focused session, the same way Esc in its tab does. A
@@ -6353,8 +6664,8 @@ plugin task can be stopped while idle, even before its first prompt. The
 main chat, a finished task, or an unknown id returns an error.
 
 Only the user may stop a task, so this works in a command the user typed
-or a key they pressed. Tools, hooks, autocmds, `maki.async` tasks, and
-commands run through `maki.api.run_command` get an error instead, or any
+or a key they pressed. Tools, hooks, autocmds, `nigiri.async` tasks, and
+commands run through `nigiri.api.run_command` get an error instead, or any
 plugin could stop work that is not its own.
 
 From a tool handler, `stop(ctx, id)` is the model's stop. It stops a
@@ -6387,17 +6698,17 @@ unknown id returns an error that lists the agent's running tasks.
 **Example:**
 
 ```lua
-local _, err = maki.task.stop(task.id, { session = task.session })
+local _, err = nigiri.task.stop(task.id, { session = task.session })
 -- in a tool handler
-local stopped, err = maki.task.stop(ctx, input.id)
+local stopped, err = nigiri.task.stop(ctx, input.id)
 ```
 
 ---
 
-### `maki.task.send()` {#maki-task-send}
+### `nigiri.task.send()` {#nigiri-task-send}
 
 ```lua
-maki.task.send({ctx}, {id}, {text}, {opts?})
+nigiri.task.send({ctx}, {id}, {text}, {opts?})
 ```
 
 Messages a background subagent that the calling agent moved, the way the
@@ -6430,22 +6741,22 @@ still running in it.
 **Example:**
 
 ```lua
-local sent, err = maki.task.send(ctx, input.id, input.message)
+local sent, err = nigiri.task.send(ctx, input.id, input.message)
 if not sent then return { llm_output = err, is_error = true } end
 return "Message queued for " .. sent.name .. "."
 ```
 
 ---
 
-### `maki.task.messages()` {#maki-task-messages}
+### `nigiri.task.messages()` {#nigiri-task-messages}
 
 ```lua
-maki.task.messages({ctx}, {id}, {opts?})
+nigiri.task.messages({ctx}, {id}, {opts?})
 ```
 
 Reads the transcript of a background subagent that the calling agent
 moved, oldest first, while it works. The messages have the shape
-`maki.session.messages` returns. It takes the ids `send(ctx, id)` takes,
+`nigiri.session.messages` returns. It takes the ids `send(ctx, id)` takes,
 except the id of a call, since it reads one subagent. Works without an
 interactive UI.
 
@@ -6463,7 +6774,7 @@ Requires the `session_read` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-local msgs = maki.task.messages(ctx, input.id, { last = 1 })
+local msgs = nigiri.task.messages(ctx, input.id, { last = 1 })
 local last = msgs and msgs[1]
 if last and last.content[1].type == "text" then
   print(last.content[1].text)
@@ -6471,28 +6782,28 @@ end
 ```
 
 
-## maki.text {#maki-text}
+## nigiri.text {#nigiri-text}
 
 Text utilities: format conversion, UTF-8 decoding and the fuzzy matcher
 the built-in pickers use.
 
 ```lua
-local md = maki.text.html_to_markdown(html)
-local plain = maki.text.html_to_text(html)
-local text = maki.text.to_utf8(bytes)
-local hits = maki.text.fuzzy_list("mrs", names, { limit = 10 })
+local md = nigiri.text.html_to_markdown(html)
+local plain = nigiri.text.html_to_text(html)
+local text = nigiri.text.to_utf8(bytes)
+local hits = nigiri.text.fuzzy_list("mrs", names, { limit = 10 })
 ```
 
 ---
 
-### `maki.text.html_to_markdown()` {#maki-text-html_to_markdown}
+### `nigiri.text.html_to_markdown()` {#nigiri-text-html_to_markdown}
 
 ```lua
-maki.text.html_to_markdown({html}, {opts?})
+nigiri.text.html_to_markdown({html}, {opts?})
 ```
 
 Convert an HTML string to Markdown.
-Useful for cleaning up web content fetched with `maki.webfetch`.
+Useful for cleaning up web content fetched with `nigiri.webfetch`.
 Invalid UTF-8 becomes U+FFFD.
 
 **Parameters:**
@@ -6507,19 +6818,19 @@ Invalid UTF-8 becomes U+FFFD.
 **Example:**
 
 ```lua
-local md, err = maki.text.html_to_markdown("<h1>Hello</h1><p>world</p>")
+local md, err = nigiri.text.html_to_markdown("<h1>Hello</h1><p>world</p>")
 if err then return end
 print(md) -- "# Hello\n\nworld"
 
-local article = maki.text.html_to_markdown(page, { skip_tags = { "script", "style", "nav" } })
+local article = nigiri.text.html_to_markdown(page, { skip_tags = { "script", "style", "nav" } })
 ```
 
 ---
 
-### `maki.text.html_to_text()` {#maki-text-html_to_text}
+### `nigiri.text.html_to_text()` {#nigiri-text-html_to_text}
 
 ```lua
-maki.text.html_to_text({html}, {opts?})
+nigiri.text.html_to_text({html}, {opts?})
 ```
 
 Convert an HTML string to plain text.
@@ -6539,21 +6850,21 @@ Invalid UTF-8 becomes U+FFFD.
 **Example:**
 
 ```lua
-local text, err = maki.text.html_to_text("<h1>Fish &amp; chips</h1><p>to <b>go</b></p>")
+local text, err = nigiri.text.html_to_text("<h1>Fish &amp; chips</h1><p>to <b>go</b></p>")
 if err then return end
 print(text) -- "Fish & chips\nto go"
 ```
 
 ---
 
-### `maki.text.to_utf8()` {#maki-text-to_utf8}
+### `nigiri.text.to_utf8()` {#nigiri-text-to_utf8}
 
 ```lua
-maki.text.to_utf8({s})
+nigiri.text.to_utf8({s})
 ```
 
 Return {s} as valid UTF-8, with every invalid byte sequence replaced by
-U+FFFD. Lua strings are bytes, and `maki.net` and `maki.fs` hand them over
+U+FFFD. Lua strings are bytes, and `nigiri.net` and `nigiri.fs` hand them over
 as-is, so decode before measuring or cutting a body as text. An invalid
 byte can grow to 3 bytes, so a cut made before decoding can triple in size.
 
@@ -6568,16 +6879,16 @@ Needs no plugin permission.
 **Example:**
 
 ```lua
-local resp = maki.net.request(url)
-local text = maki.text.to_utf8(resp.body)
+local resp = nigiri.net.request(url)
+local text = nigiri.text.to_utf8(resp.body)
 ```
 
 ---
 
-### `maki.text.fuzzy()` {#maki-text-fuzzy}
+### `nigiri.text.fuzzy()` {#nigiri-text-fuzzy}
 
 ```lua
-maki.text.fuzzy({needle}, {haystack}, {opts?})
+nigiri.text.fuzzy({needle}, {haystack}, {opts?})
 ```
 
 Scores {needle} against {haystack} with the fuzzy matcher the built-in
@@ -6587,7 +6898,7 @@ Higher is better. Scores are only comparable across haystacks scored
 against the same needle. An empty needle matches everything with score 0.
 
 The second return value lists where the match landed, in the same shape
-as `maki.fs.fuzzy_files`: 1-based inclusive `{ from, to }` byte ranges,
+as `nigiri.fs.fuzzy_files`: 1-based inclusive `{ from, to }` byte ranges,
 ascending, with adjacent characters merged. `haystack:sub(from, to)` is
 the matched text.
 
@@ -6605,16 +6916,16 @@ Needs no plugin permission.
 **Example:**
 
 ```lua
-local score, at = maki.text.fuzzy("mrs", "maki-ui/src/main.rs", { paths = true })
-if score then print(("maki-ui/src/main.rs"):sub(at[1][1], at[1][2])) end
+local score, at = nigiri.text.fuzzy("mrs", "nigiri-ui/src/main.rs", { paths = true })
+if score then print(("nigiri-ui/src/main.rs"):sub(at[1][1], at[1][2])) end
 ```
 
 ---
 
-### `maki.text.fuzzy_list()` {#maki-text-fuzzy_list}
+### `nigiri.text.fuzzy_list()` {#nigiri-text-fuzzy_list}
 
 ```lua
-maki.text.fuzzy_list({needle}, {haystacks}, {opts?})
+nigiri.text.fuzzy_list({needle}, {haystacks}, {opts?})
 ```
 
 Scores {needle} against every entry of {haystacks} and returns the
@@ -6625,7 +6936,7 @@ stay in that order for an empty needle. `index` is the 1-based position in
 {haystacks}, and `highlights` uses the byte ranges of `fuzzy`. Entries
 that are not valid UTF-8 are skipped.
 
-To rank files, use `maki.fs.fuzzy_files` instead. It queries the index
+To rank files, use `nigiri.fs.fuzzy_files` instead. It queries the index
 the host already keeps, so no candidate list crosses into Lua.
 
 Needs no plugin permission.
@@ -6644,13 +6955,13 @@ Needs no plugin permission.
 **Example:**
 
 ```lua
-for _, m in ipairs(maki.text.fuzzy_list(query, names, { limit = 10 })) do
+for _, m in ipairs(nigiri.text.fuzzy_list(query, names, { limit = 10 })) do
   print(m.text, m.score)
 end
 ```
 
 
-## maki.treesitter {#maki-treesitter}
+## nigiri.treesitter {#nigiri-treesitter}
 
 Tree-sitter parsing and query API.
 
@@ -6659,17 +6970,17 @@ Start with `get_parser()` to parse source code, then use `get_node_text()` and
 the `query` sub-module to extract information from the syntax tree.
 
 ```lua
-local parser, err = maki.treesitter.get_parser(source, "lua")
+local parser, err = nigiri.treesitter.get_parser(source, "lua")
 local trees = assert(parser:parse())
 local root = trees[1]:root()
 ```
 
 ---
 
-### `maki.treesitter.get_parser()` {#maki-treesitter-get_parser}
+### `nigiri.treesitter.get_parser()` {#nigiri-treesitter-get_parser}
 
 ```lua
-maki.treesitter.get_parser({source}, {lang})
+nigiri.treesitter.get_parser({source}, {lang})
 ```
 
 Creates a `LanguageTree` for {source} using the grammar named {lang}.
@@ -6681,21 +6992,21 @@ Signature matches `vim.treesitter.get_parser()`, so Neovim plugins can be copy-p
 - `{source}` (`string`) Source text to parse.
 - `{lang}` (`string`) Language name, e.g. `"rust"` or `"lua"`.
 
-**Returns:** ([`LanguageTree|nil`](#maki-treesitter-LanguageTree), `string|nil`) Parser, or nil and an error message.
+**Returns:** ([`LanguageTree|nil`](#nigiri-treesitter-LanguageTree), `string|nil`) Parser, or nil and an error message.
 
 **Example:**
 
 ```lua
-local parser, err = maki.treesitter.get_parser(src, "lua")
+local parser, err = nigiri.treesitter.get_parser(src, "lua")
 if err then print("error: " .. err) end
 ```
 
 ---
 
-### `maki.treesitter.get_string_parser()` {#maki-treesitter-get_string_parser}
+### `nigiri.treesitter.get_string_parser()` {#nigiri-treesitter-get_string_parser}
 
 ```lua
-maki.treesitter.get_string_parser({source}, {lang})
+nigiri.treesitter.get_string_parser({source}, {lang})
 ```
 
 Alias for `get_parser`. Use whichever name you prefer.
@@ -6705,14 +7016,14 @@ Alias for `get_parser`. Use whichever name you prefer.
 - `{source}` (`string`) Source text to parse.
 - `{lang}` (`string`) Language name.
 
-**Returns:** ([`LanguageTree|nil`](#maki-treesitter-LanguageTree), `string|nil`) Parser, or nil and an error message.
+**Returns:** ([`LanguageTree|nil`](#nigiri-treesitter-LanguageTree), `string|nil`) Parser, or nil and an error message.
 
 ---
 
-### `maki.treesitter.get_node_text()` {#maki-treesitter-get_node_text}
+### `nigiri.treesitter.get_node_text()` {#nigiri-treesitter-get_node_text}
 
 ```lua
-maki.treesitter.get_node_text({node}, {source})
+nigiri.treesitter.get_node_text({node}, {source})
 ```
 
 Gets the text that {node} covers in {source}.
@@ -6720,7 +7031,7 @@ Useful when you have a captured node and need the actual source substring.
 
 **Parameters:**
 
-- `{node}` ([`Node`](#maki-treesitter-Node)) The node whose text you want.
+- `{node}` ([`Node`](#nigiri-treesitter-Node)) The node whose text you want.
 - `{source}` (`string`) Original source text the tree was parsed from.
 
 **Returns:** (`string`) Substring covered by the node.
@@ -6728,38 +7039,38 @@ Useful when you have a captured node and need the actual source substring.
 **Example:**
 
 ```lua
-local text = maki.treesitter.get_node_text(node, source)
+local text = nigiri.treesitter.get_node_text(node, source)
 print(text)
 ```
 
 ---
 
-### `maki.treesitter.get_node_range()` {#maki-treesitter-get_node_range}
+### `nigiri.treesitter.get_node_range()` {#nigiri-treesitter-get_node_range}
 
 ```lua
-maki.treesitter.get_node_range({node})
+nigiri.treesitter.get_node_range({node})
 ```
 
 Returns the range of {node} as four 0-based integers: start_row, start_col, end_row, end_col.
 
 **Parameters:**
 
-- `{node}` ([`Node`](#maki-treesitter-Node)) The node to query.
+- `{node}` ([`Node`](#nigiri-treesitter-Node)) The node to query.
 
 **Returns:** (`integer`, `integer`, `integer`, `integer`) start_row, start_col, end_row, end_col.
 
 **Example:**
 
 ```lua
-local sr, sc, er, ec = maki.treesitter.get_node_range(node)
+local sr, sc, er, ec = nigiri.treesitter.get_node_range(node)
 ```
 
 ---
 
-### `maki.treesitter.get_range()` {#maki-treesitter-get_range}
+### `nigiri.treesitter.get_range()` {#nigiri-treesitter-get_range}
 
 ```lua
-maki.treesitter.get_range({node})
+nigiri.treesitter.get_range({node})
 ```
 
 Returns a six-element table for {node}: `{start_row, start_col, start_byte, end_row, end_col, end_byte}`.
@@ -6767,23 +7078,23 @@ This gives you byte offsets in addition to row/column positions.
 
 **Parameters:**
 
-- `{node}` ([`Node`](#maki-treesitter-Node)) The node to query.
+- `{node}` ([`Node`](#nigiri-treesitter-Node)) The node to query.
 
 **Returns:** (`table`) Six-element array: start_row, start_col, start_byte, end_row, end_col, end_byte.
 
 **Example:**
 
 ```lua
-local r = maki.treesitter.get_range(node)
+local r = nigiri.treesitter.get_range(node)
 print("bytes: " .. r[3] .. "-" .. r[6])
 ```
 
 ---
 
-### `maki.treesitter.is_ancestor()` {#maki-treesitter-is_ancestor}
+### `nigiri.treesitter.is_ancestor()` {#nigiri-treesitter-is_ancestor}
 
 ```lua
-maki.treesitter.is_ancestor({dest}, {source})
+nigiri.treesitter.is_ancestor({dest}, {source})
 ```
 
 Checks whether {dest} is an ancestor of {source} (or the same node).
@@ -6791,17 +7102,17 @@ Walks up from {source} toward the root looking for {dest}.
 
 **Parameters:**
 
-- `{dest}` ([`Node`](#maki-treesitter-Node)) Potential ancestor node.
-- `{source}` ([`Node`](#maki-treesitter-Node)) Node to check ancestry for.
+- `{dest}` ([`Node`](#nigiri-treesitter-Node)) Potential ancestor node.
+- `{source}` ([`Node`](#nigiri-treesitter-Node)) Node to check ancestry for.
 
 **Returns:** (`boolean`)
 
 ---
 
-### `maki.treesitter.is_in_node_range()` {#maki-treesitter-is_in_node_range}
+### `nigiri.treesitter.is_in_node_range()` {#nigiri-treesitter-is_in_node_range}
 
 ```lua
-maki.treesitter.is_in_node_range({node}, {line}, {col})
+nigiri.treesitter.is_in_node_range({node}, {line}, {col})
 ```
 
 Checks whether the 0-based position ({line}, {col}) falls inside {node}.
@@ -6809,7 +7120,7 @@ Handy for cursor-position checks.
 
 **Parameters:**
 
-- `{node}` ([`Node`](#maki-treesitter-Node)) Node to test against.
+- `{node}` ([`Node`](#nigiri-treesitter-Node)) Node to test against.
 - `{line}` (`integer`) 0-based line number.
 - `{col}` (`integer`) 0-based column number.
 
@@ -6817,27 +7128,27 @@ Handy for cursor-position checks.
 
 ---
 
-### `maki.treesitter.node_contains()` {#maki-treesitter-node_contains}
+### `nigiri.treesitter.node_contains()` {#nigiri-treesitter-node_contains}
 
 ```lua
-maki.treesitter.node_contains({node}, {range})
+nigiri.treesitter.node_contains({node}, {range})
 ```
 
 Checks whether {node} fully contains the given {range}.
 
 **Parameters:**
 
-- `{node}` ([`Node`](#maki-treesitter-Node)) Node to test.
+- `{node}` ([`Node`](#nigiri-treesitter-Node)) Node to test.
 - `{range}` (`table`) Four-element array `{start_row, start_col, end_row, end_col}`.
 
 **Returns:** (`boolean`)
 
 ---
 
-### `maki.treesitter.get_node()` {#maki-treesitter-get_node}
+### `nigiri.treesitter.get_node()` {#nigiri-treesitter-get_node}
 
 ```lua
-maki.treesitter.get_node({opts?})
+nigiri.treesitter.get_node({opts?})
 ```
 
 Placeholder for cursor-based node lookup (not yet implemented, always returns nil).
@@ -6846,10 +7157,10 @@ Placeholder for cursor-based node lookup (not yet implemented, always returns ni
 
 - `{opts?}` (`table?`) Options (currently unused).
 
-**Returns:** ([`Node|nil`](#maki-treesitter-Node)) Always nil.
+**Returns:** ([`Node|nil`](#nigiri-treesitter-Node)) Always nil.
 
 
-## maki.treesitter.language {#maki-treesitter-language}
+## nigiri.treesitter.language {#nigiri-treesitter-language}
 
 Language registry for tree-sitter grammars.
 
@@ -6857,16 +7168,16 @@ Mirrors `vim.treesitter.language`. Use these functions to register grammars,
 map filetypes to languages, and inspect available node types.
 
 ```lua
-maki.treesitter.language.add("lua")
-maki.treesitter.language.register("lua", "luau")
+nigiri.treesitter.language.add("lua")
+nigiri.treesitter.language.register("lua", "luau")
 ```
 
 ---
 
-### `maki.treesitter.language.add()` {#maki-treesitter-language-add}
+### `nigiri.treesitter.language.add()` {#nigiri-treesitter-language-add}
 
 ```lua
-maki.treesitter.language.add({lang}, {opts?})
+nigiri.treesitter.language.add({lang}, {opts?})
 ```
 
 Registers {lang} for tree-sitter, like `vim.treesitter.language.add`.
@@ -6904,16 +7215,16 @@ native code, so add only grammars you trust (see the
 **Example:**
 
 ```lua
-local ok, err = maki.treesitter.language.add("haskell")
-ok, err = maki.treesitter.language.add("elm", { path = "/opt/grammars/elm.wasm" })
+local ok, err = nigiri.treesitter.language.add("haskell")
+ok, err = nigiri.treesitter.language.add("elm", { path = "/opt/grammars/elm.wasm" })
 ```
 
 ---
 
-### `maki.treesitter.language.register()` {#maki-treesitter-language-register}
+### `nigiri.treesitter.language.register()` {#nigiri-treesitter-language-register}
 
 ```lua
-maki.treesitter.language.register({lang}, {filetype})
+nigiri.treesitter.language.register({lang}, {filetype})
 ```
 
 Associates {lang} with one or more filetypes, so you can look up the right
@@ -6927,15 +7238,15 @@ parser language for a given filetype later with `get_lang()`.
 **Example:**
 
 ```lua
-maki.treesitter.language.register("tsx", { "tsx", "jsx" })
+nigiri.treesitter.language.register("tsx", { "tsx", "jsx" })
 ```
 
 ---
 
-### `maki.treesitter.language.get_lang()` {#maki-treesitter-language-get_lang}
+### `nigiri.treesitter.language.get_lang()` {#nigiri-treesitter-language-get_lang}
 
 ```lua
-maki.treesitter.language.get_lang({filetype})
+nigiri.treesitter.language.get_lang({filetype})
 ```
 
 Looks up the tree-sitter language name for {filetype}.
@@ -6951,16 +7262,16 @@ a grammar with that name exists. Returns nil when nothing matches.
 **Example:**
 
 ```lua
-maki.treesitter.language.register("tsx", { "tsx", "jsx" })
-local lang = maki.treesitter.language.get_lang("jsx") -- "tsx"
+nigiri.treesitter.language.register("tsx", { "tsx", "jsx" })
+local lang = nigiri.treesitter.language.get_lang("jsx") -- "tsx"
 ```
 
 ---
 
-### `maki.treesitter.language.get_filetypes()` {#maki-treesitter-language-get_filetypes}
+### `nigiri.treesitter.language.get_filetypes()` {#nigiri-treesitter-language-get_filetypes}
 
 ```lua
-maki.treesitter.language.get_filetypes({lang})
+nigiri.treesitter.language.get_filetypes({lang})
 ```
 
 Returns all filetypes that have been registered for {lang}.
@@ -6974,16 +7285,16 @@ Returns all filetypes that have been registered for {lang}.
 **Example:**
 
 ```lua
-local fts = maki.treesitter.language.get_filetypes("tsx")
+local fts = nigiri.treesitter.language.get_filetypes("tsx")
 -- { "tsx", "jsx" }
 ```
 
 ---
 
-### `maki.treesitter.language.inspect()` {#maki-treesitter-language-inspect}
+### `nigiri.treesitter.language.inspect()` {#nigiri-treesitter-language-inspect}
 
 ```lua
-maki.treesitter.language.inspect({lang})
+nigiri.treesitter.language.inspect({lang})
 ```
 
 Returns metadata about the grammar for {lang}.
@@ -6998,13 +7309,13 @@ Useful for debugging or discovering which node types and fields a grammar define
 **Example:**
 
 ```lua
-local info = maki.treesitter.language.inspect("lua")
+local info = nigiri.treesitter.language.inspect("lua")
 print("ABI: " .. info.abi_version)
 for _, nt in ipairs(info.node_types) do print(nt) end
 ```
 
 
-## maki.treesitter.query {#maki-treesitter-query}
+## nigiri.treesitter.query {#nigiri-treesitter-query}
 
 Query compilation and lookup.
 
@@ -7012,15 +7323,15 @@ Mirrors `vim.treesitter.query`. Use `parse()` to compile a tree-sitter
 query string into a `Query` object you can run against parsed trees.
 
 ```lua
-local q = maki.treesitter.query.parse("lua", "(string) @str")
+local q = nigiri.treesitter.query.parse("lua", "(string) @str")
 ```
 
 ---
 
-### `maki.treesitter.query.parse()` {#maki-treesitter-query-parse}
+### `nigiri.treesitter.query.parse()` {#nigiri-treesitter-query-parse}
 
 ```lua
-maki.treesitter.query.parse({lang}, {query})
+nigiri.treesitter.query.parse({lang}, {query})
 ```
 
 Compiles a tree-sitter query string for {lang}.
@@ -7034,20 +7345,20 @@ in a `table.sort` comparator.
 - `{lang}` (`string`) Language name, e.g. `"lua"`.
 - `{query}` (`string`) Tree-sitter S-expression query.
 
-**Returns:** ([`Query`](#maki-treesitter-Query)) Compiled query object.
+**Returns:** ([`Query`](#nigiri-treesitter-Query)) Compiled query object.
 
 **Example:**
 
 ```lua
-local q = maki.treesitter.query.parse("lua", "(identifier) @id")
+local q = nigiri.treesitter.query.parse("lua", "(identifier) @id")
 ```
 
 ---
 
-### `maki.treesitter.query.get()` {#maki-treesitter-query-get}
+### `nigiri.treesitter.query.get()` {#nigiri-treesitter-query-get}
 
 ```lua
-maki.treesitter.query.get({lang}, {name})
+nigiri.treesitter.query.get({lang}, {name})
 ```
 
 Looks up a named built-in query for {lang} (not yet implemented, always returns nil).
@@ -7057,18 +7368,18 @@ Looks up a named built-in query for {lang} (not yet implemented, always returns 
 - `{lang}` (`string`) Language name.
 - `{name}` (`string`) Query name, e.g. `"highlights"`.
 
-**Returns:** ([`Query|nil`](#maki-treesitter-Query)) Query object, or nil if not found.
+**Returns:** ([`Query|nil`](#nigiri-treesitter-Query)) Query object, or nil if not found.
 
 
-## maki.treesitter.Query {#maki-treesitter-Query}
+## nigiri.treesitter.Query {#nigiri-treesitter-Query}
 
 A compiled tree-sitter query.
 
-Get one by calling `maki.treesitter.query.parse(lang, query_string)`.
+Get one by calling `nigiri.treesitter.query.parse(lang, query_string)`.
 Then use `:iter_captures()` or `:iter_matches()` to run it against a syntax tree.
 
 ```lua
-local q = maki.treesitter.query.parse("lua", "(identifier) @id")
+local q = nigiri.treesitter.query.parse("lua", "(identifier) @id")
 for idx, node, meta in q:iter_captures(root, source) do
   print(node:type())
 end
@@ -7086,7 +7397,7 @@ Iterates over every capture matched by this query. Each call to the returned ite
 
 **Parameters:**
 
-- `{node}` ([`Node`](#maki-treesitter-Node)) Root node to search within.
+- `{node}` ([`Node`](#nigiri-treesitter-Node)) Root node to search within.
 - `{source}` (`string`) Source text the tree was parsed from.
 - `{start_row?}` (`integer`) Only match rows >= this value (0-based).
 - `{stop_row?}` (`integer`) Only match rows < this value (0-based).
@@ -7097,7 +7408,7 @@ Iterates over every capture matched by this query. Each call to the returned ite
 **Example:**
 
 ```lua
-local q = maki.treesitter.query.parse("lua", "(identifier) @id")
+local q = nigiri.treesitter.query.parse("lua", "(identifier) @id")
 for idx, node, meta in q:iter_captures(root, source) do
   print(idx, node:type())
 end
@@ -7115,7 +7426,7 @@ Iterates over every full pattern match in this query. Each call to the returned 
 
 **Parameters:**
 
-- `{node}` ([`Node`](#maki-treesitter-Node)) Root node to search within.
+- `{node}` ([`Node`](#nigiri-treesitter-Node)) Root node to search within.
 - `{source}` (`string`) Source text the tree was parsed from.
 - `{start_row?}` (`integer`) Only match rows >= this value (0-based).
 - `{stop_row?}` (`integer`) Only match rows < this value (0-based).
@@ -7126,7 +7437,7 @@ Iterates over every full pattern match in this query. Each call to the returned 
 **Example:**
 
 ```lua
-local q = maki.treesitter.query.parse("lua", "(function_declaration name: (identifier) @name)"
+local q = nigiri.treesitter.query.parse("lua", "(function_declaration name: (identifier) @name)"
 )
 for pat, captures, meta in q:iter_matches(root, source) do
   for cap_idx, nodes in pairs(captures) do
@@ -7136,7 +7447,7 @@ end
 ```
 
 
-## maki.treesitter.Tree {#maki-treesitter-Tree}
+## nigiri.treesitter.Tree {#nigiri-treesitter-Tree}
 
 A parsed syntax tree.
 
@@ -7159,7 +7470,7 @@ Tree:root()
 Returns the root node of this tree. This is where you start walking
 the syntax tree or running queries.
 
-**Returns:** ([`Node`](#maki-treesitter-Node)) Root node.
+**Returns:** ([`Node`](#nigiri-treesitter-Node)) Root node.
 
 **Example:**
 
@@ -7179,10 +7490,10 @@ Tree:copy()
 Returns an independent copy of this tree.
 Edits to the copy will not affect the original.
 
-**Returns:** ([`Tree`](#maki-treesitter-Tree)) A new Tree with the same content.
+**Returns:** ([`Tree`](#nigiri-treesitter-Tree)) A new Tree with the same content.
 
 
-## maki.treesitter.Node {#maki-treesitter-Node}
+## nigiri.treesitter.Node {#nigiri-treesitter-Node}
 
 A single node in a parsed syntax tree.
 
@@ -7311,7 +7622,7 @@ Returns nil if {index} is out of bounds.
 
 - `{index}` (`integer`) 0-based child index.
 
-**Returns:** ([`Node|nil`](#maki-treesitter-Node)) Child node, or nil.
+**Returns:** ([`Node|nil`](#nigiri-treesitter-Node)) Child node, or nil.
 
 ---
 
@@ -7328,7 +7639,7 @@ Returns nil if {index} is out of bounds.
 
 - `{index}` (`integer`) 0-based named child index.
 
-**Returns:** ([`Node|nil`](#maki-treesitter-Node)) Named child node, or nil.
+**Returns:** ([`Node|nil`](#nigiri-treesitter-Node)) Named child node, or nil.
 
 ---
 
@@ -7440,7 +7751,7 @@ Node:parent()
 
 Returns the parent of this node, or nil if this is the root.
 
-**Returns:** ([`Node|nil`](#maki-treesitter-Node)) Parent node.
+**Returns:** ([`Node|nil`](#nigiri-treesitter-Node)) Parent node.
 
 ---
 
@@ -7452,7 +7763,7 @@ Node:next_sibling()
 
 Returns the next sibling (named or anonymous), or nil if this is the last child.
 
-**Returns:** ([`Node|nil`](#maki-treesitter-Node)) Next sibling.
+**Returns:** ([`Node|nil`](#nigiri-treesitter-Node)) Next sibling.
 
 ---
 
@@ -7464,7 +7775,7 @@ Node:prev_sibling()
 
 Returns the previous sibling (named or anonymous), or nil if this is the first child.
 
-**Returns:** ([`Node|nil`](#maki-treesitter-Node)) Previous sibling.
+**Returns:** ([`Node|nil`](#nigiri-treesitter-Node)) Previous sibling.
 
 ---
 
@@ -7476,7 +7787,7 @@ Node:next_named_sibling()
 
 Returns the next named sibling, skipping anonymous nodes. Returns nil at the end.
 
-**Returns:** ([`Node|nil`](#maki-treesitter-Node)) Next named sibling.
+**Returns:** ([`Node|nil`](#nigiri-treesitter-Node)) Next named sibling.
 
 ---
 
@@ -7488,7 +7799,7 @@ Node:prev_named_sibling()
 
 Returns the previous named sibling, skipping anonymous nodes. Returns nil at the start.
 
-**Returns:** ([`Node|nil`](#maki-treesitter-Node)) Previous named sibling.
+**Returns:** ([`Node|nil`](#nigiri-treesitter-Node)) Previous named sibling.
 
 ---
 
@@ -7503,9 +7814,9 @@ Returns nil if {descendant} is not actually inside this node.
 
 **Parameters:**
 
-- `{descendant}` ([`Node`](#maki-treesitter-Node)) A node that may be a descendant.
+- `{descendant}` ([`Node`](#nigiri-treesitter-Node)) A node that may be a descendant.
 
-**Returns:** ([`Node|nil`](#maki-treesitter-Node)) Direct child containing the descendant.
+**Returns:** ([`Node|nil`](#nigiri-treesitter-Node)) Direct child containing the descendant.
 
 ---
 
@@ -7525,7 +7836,7 @@ Includes both named and anonymous nodes.
 - `{end_row}` (`integer`) End row (0-based).
 - `{end_col}` (`integer`) End column (0-based).
 
-**Returns:** ([`Node|nil`](#maki-treesitter-Node)) Smallest node covering the range, or nil.
+**Returns:** ([`Node|nil`](#nigiri-treesitter-Node)) Smallest node covering the range, or nil.
 
 ---
 
@@ -7544,7 +7855,7 @@ Like `descendant_for_range`, but only considers named nodes.
 - `{end_row}` (`integer`) End row (0-based).
 - `{end_col}` (`integer`) End column (0-based).
 
-**Returns:** ([`Node|nil`](#maki-treesitter-Node)) Smallest named node covering the range, or nil.
+**Returns:** ([`Node|nil`](#nigiri-treesitter-Node)) Smallest named node covering the range, or nil.
 
 ---
 
@@ -7618,7 +7929,7 @@ Returns true if this node and {other} are the same node in the tree.
 
 **Parameters:**
 
-- `{other}` ([`Node`](#maki-treesitter-Node)) Node to compare against.
+- `{other}` ([`Node`](#nigiri-treesitter-Node)) Node to compare against.
 
 **Returns:** (`boolean`)
 
@@ -7651,18 +7962,18 @@ Node:tree()
 
 Returns the Tree that this node belongs to.
 
-**Returns:** ([`Tree`](#maki-treesitter-Tree)) The owning tree.
+**Returns:** ([`Tree`](#nigiri-treesitter-Tree)) The owning tree.
 
 
-## maki.treesitter.LanguageTree {#maki-treesitter-LanguageTree}
+## nigiri.treesitter.LanguageTree {#nigiri-treesitter-LanguageTree}
 
 Manages parsing of a source string for a single language.
 
-Obtained from `maki.treesitter.get_parser()` or `maki.treesitter.get_string_parser()`.
+Obtained from `nigiri.treesitter.get_parser()` or `nigiri.treesitter.get_string_parser()`.
 Call `:parse()` to get the syntax tree, then use `:root()` on the tree to start walking nodes.
 
 ```lua
-local parser, err = maki.treesitter.get_parser(source, "lua")
+local parser, err = nigiri.treesitter.get_parser(source, "lua")
 if not err then
   local trees = assert(parser:parse())
   local root = trees[1]:root()
@@ -7828,19 +8139,19 @@ Drops the cached parse tree and frees its memory.
 After calling this, the next `parse()` will re-parse from scratch.
 
 
-## maki.ui {#maki-ui}
+## nigiri.ui {#nigiri-ui}
 
 Functions for building interactive UI. Create buffers to hold
 content, open floating or split windows to display them, highlight
 code, render markdown, and show status hints.
 
 ```lua
-local buf = maki.ui.buf()
+local buf = nigiri.ui.buf()
 buf:line("hello from my plugin!")
-local win = maki.ui.open_win(buf, { title = "Greeting", width = "50%", height = 5 })
+local win = nigiri.ui.open_win(buf, { title = "Greeting", width = "50%", height = 5 })
 ```
 
-Without a UI (`maki -p`, the sdk, ACP), buffers and the text helpers
+Without a UI (`nigiri -p`, the sdk, ACP), buffers and the text helpers
 still work. The calls that need a screen behave like this:
 
 - `input`, `input_edit`, `input_decorate`, `input_submit`, and `action`
@@ -7857,21 +8168,21 @@ Plugins can read, style, change and send the chat input:
 
 | Job | Call |
 | --- | --- |
-| Read the text, the cursor and the selection | [`input`](#maki-ui-input) |
-| Style text by what it says, like a `$skill:go` chip | [`input_rules`](#maki-ui-input_rules) |
-| Style text from plugin state, like ghost text or diagnostics | [`input_decorate`](#maki-ui-input_decorate) |
-| Change the text, the cursor or the selection | [`input_edit`](#maki-ui-input_edit) |
-| Send the input, as Enter does | [`input_submit`](#maki-ui-input_submit) |
-| React when the input changes | the `InputChanged` [event](#maki-api-create_autocmd) |
-| Switch to normal mode for a vim mode | [`set_mode`](#maki-ui-set_mode), see [Modes](/docs/lua-api/#modes) |
-| Change the cursor shape, like a block in normal mode | [`set_cursor_shape`](#maki-ui-set_cursor_shape) |
+| Read the text, the cursor and the selection | [`input`](#nigiri-ui-input) |
+| Style text by what it says, like a `$skill:go` chip | [`input_rules`](#nigiri-ui-input_rules) |
+| Style text from plugin state, like ghost text or diagnostics | [`input_decorate`](#nigiri-ui-input_decorate) |
+| Change the text, the cursor or the selection | [`input_edit`](#nigiri-ui-input_edit) |
+| Send the input, as Enter does | [`input_submit`](#nigiri-ui-input_submit) |
+| React when the input changes | the `InputChanged` [event](#nigiri-api-create_autocmd) |
+| Switch to normal mode for a vim mode | [`set_mode`](#nigiri-ui-set_mode), see [Modes](/docs/lua-api/#modes) |
+| Change the cursor shape, like a block in normal mode | [`set_cursor_shape`](#nigiri-ui-set_cursor_shape) |
 
 A key that types `TODO: ` at the cursor:
 
 ```lua
-maki.keymap.set("i", "<M-t>", function(ev)
+nigiri.keymap.set("i", "<M-t>", function(ev)
   local st = ev.input
-  maki.ui.input_edit({
+  nigiri.ui.input_edit({
     start = st.cursor, stop = st.cursor, text = "TODO: ",
     version = st.version, session_id = st.session_id,
   })
@@ -7890,14 +8201,14 @@ Moving the cursor or the selection needs the `input`
 [permission](#plugin-permissions), because your next key lands at the
 cursor. Changing the text needs `agent` and `session_write` as well,
 what sending a message needs, because your next Enter sends it. This
-covers `input_edit` and the built-in [actions](#maki-ui-action) that
+covers `input_edit` and the built-in [actions](#nigiri-ui-action) that
 edit, like `undo` or a history recall. `input_edit` needs
 `session_read` too. Without them they raise `permission denied`.
 
-Reading the input needs `session_read`. This covers `maki.ui.input`,
+Reading the input needs `session_read`. This covers `nigiri.ui.input`,
 `ev.input` and `ev.text` in a key handler, and a binding on a key that
 types text, see
-[`maki.keymap.set`](#maki-keymap-set). Styling the input needs no
+[`nigiri.keymap.set`](#nigiri-keymap-set). Styling the input needs no
 permission.
 
 A plugin that may change the text may write any text. Before Enter
@@ -7906,8 +8217,8 @@ runs or sends it, it checks each plugin that wrote it:
 | Text starts with | Each plugin that wrote it needs |
 | --- | --- |
 | `!` | `run` |
-| a `/` command | what that command needs from a plugin, see [`maki.api.run_command`](#maki-api-run_command). Only the user can run some commands, like `/yolo` |
-| anything else | `agent` and `session_write`, like [`input_submit`](#maki-ui-input_submit) |
+| a `/` command | what that command needs from a plugin, see [`nigiri.api.run_command`](#nigiri-api-run_command). Only the user can run some commands, like `/yolo` |
+| anything else | `agent` and `session_write`, like [`input_submit`](#nigiri-ui-input_submit) |
 
 If one of them falls short, Enter leaves the text where it is and the
 status bar names that plugin. The text becomes the user's again once
@@ -8001,10 +8312,10 @@ not saved.
 
 ---
 
-### `maki.ui.buf()` {#maki-ui-buf}
+### `nigiri.ui.buf()` {#nigiri-ui-buf}
 
 ```lua
-maki.ui.buf({opts?})
+nigiri.ui.buf({opts?})
 ```
 
 Creates a new buffer for building UI content. The first buffer
@@ -8019,31 +8330,31 @@ made it, so this throws at a plugin's top level.
 
 - `{opts?}` (`table?`) Optional. `scratch` (boolean) keeps the buffer out of the live slot, default false.
 
-**Returns:** ([`Buf`](#maki-ui-Buf)) Buffer handle.
+**Returns:** ([`Buf`](#nigiri-ui-Buf)) Buffer handle.
 
 **Example:**
 
 ```lua
 -- The tool's output pane:
-local out = maki.ui.buf()
+local out = nigiri.ui.buf()
 out:line("hello world")
 
 -- A float raised during a tool call needs its own buffer:
-local toast = maki.ui.buf({ scratch = true })
+local toast = nigiri.ui.buf({ scratch = true })
 toast:line("copied!")
 ```
 
 ---
 
-### `maki.ui.theme_color()` {#maki-ui-theme_color}
+### `nigiri.ui.theme_color()` {#nigiri-ui-theme_color}
 
 ```lua
-maki.ui.theme_color({name})
+nigiri.ui.theme_color({name})
 ```
 
 Looks up a color the syntax theme names, such as "background",
 "foreground" or "accent". For the styles the UI paints with, use
-`maki.ui.theme_style`.
+`nigiri.ui.theme_style`.
 
 **Parameters:**
 
@@ -8057,7 +8368,7 @@ Looks up a color the syntax theme names, such as "background",
 **Example:**
 
 ```lua
-local accent = maki.ui.theme_color("accent")
+local accent = nigiri.ui.theme_color("accent")
 if accent then
   buf:line({ { "note", { fg = accent, bold = true } } })
 end
@@ -8065,10 +8376,10 @@ end
 
 ---
 
-### `maki.ui.theme_style()` {#maki-ui-theme_style}
+### `nigiri.ui.theme_style()` {#nigiri-ui-theme_style}
 
 ```lua
-maki.ui.theme_style({name})
+nigiri.ui.theme_style({name})
 ```
 
 Looks up a named style from the current theme. The names are the ones a span
@@ -8076,7 +8387,7 @@ already takes as a string ("dim", "item_selected", "keybind_section",
 "diff_old", ...), so `{ text, "dim" }` and `theme_style("dim")` paint the
 same. Reach for the table when you need the parts, say to keep a style's
 foreground over a background of your own. A span styled "cursor" also marks
-the caret of a focused window, see the `focus` option of `maki.ui.open_win`.
+the caret of a focused window, see the `focus` option of `nigiri.ui.open_win`.
 
 **Parameters:**
 
@@ -8084,23 +8395,23 @@ the caret of a focused window, see the `focus` option of `maki.ui.open_win`.
 
 **Returns:** (`table|nil`) `{fg?, bg?, bold?, italic?, underline?, dim?,
   strikethrough?, reversed?}`, ready to use as a span style. Colors are
-  spelled as in `maki.ui.theme_color`. Nil when the name is unknown, and an
+  spelled as in `nigiri.ui.theme_color`. Nil when the name is unknown, and an
   empty table when the theme leaves that style unset.
 
 **Example:**
 
 ```lua
-local sel = maki.ui.theme_style("item_selected")
-local dim = maki.ui.theme_style("dim")
+local sel = nigiri.ui.theme_style("item_selected")
+local dim = nigiri.ui.theme_style("dim")
 buf:line({ { "note", { fg = dim.fg, bg = sel.bg } } })
 ```
 
 ---
 
-### `maki.ui.highlight()` {#maki-ui-highlight}
+### `nigiri.ui.highlight()` {#nigiri-ui-highlight}
 
 ```lua
-maki.ui.highlight({code}, {lang}, {opts?})
+nigiri.ui.highlight({code}, {lang}, {opts?})
 ```
 
 Syntax-highlights a chunk of source code. Returns a table of styled
@@ -8125,7 +8436,7 @@ every case.
 **Example:**
 
 ```lua
-local lines = maki.ui.highlight("fn main() {}", "rust")
+local lines = nigiri.ui.highlight("fn main() {}", "rust")
 for _, spans in ipairs(lines) do
   buf:line(spans)
 end
@@ -8133,10 +8444,10 @@ end
 
 ---
 
-### `maki.ui.markdown()` {#maki-ui-markdown}
+### `nigiri.ui.markdown()` {#nigiri-ui-markdown}
 
 ```lua
-maki.ui.markdown({text}, {width})
+nigiri.ui.markdown({text}, {width})
 ```
 
 Renders Markdown into styled lines ready to display in a buffer.
@@ -8154,8 +8465,8 @@ for syntax-highlighted code blocks.
 **Example:**
 
 ```lua
-local size = maki.ui.terminal_size()
-local lines = maki.ui.markdown("# Hello\n\nSome **bold** text.", size.cols)
+local size = nigiri.ui.terminal_size()
+local lines = nigiri.ui.markdown("# Hello\n\nSome **bold** text.", size.cols)
 for _, spans in ipairs(lines) do
   buf:line(spans)
 end
@@ -8163,10 +8474,10 @@ end
 
 ---
 
-### `maki.ui.humantime()` {#maki-ui-humantime}
+### `nigiri.ui.humantime()` {#nigiri-ui-humantime}
 
 ```lua
-maki.ui.humantime({secs})
+nigiri.ui.humantime({secs})
 ```
 
 Formats a number of seconds into a short, human-friendly string.
@@ -8181,16 +8492,16 @@ Useful for displaying elapsed time in status messages.
 **Example:**
 
 ```lua
-maki.ui.humantime(90)   -- "1m30s"
-maki.ui.humantime(3661) -- "1h1m1s"
+nigiri.ui.humantime(90)   -- "1m30s"
+nigiri.ui.humantime(3661) -- "1h1m1s"
 ```
 
 ---
 
-### `maki.ui.terminal_size()` {#maki-ui-terminal_size}
+### `nigiri.ui.terminal_size()` {#nigiri-ui-terminal_size}
 
 ```lua
-maki.ui.terminal_size()
+nigiri.ui.terminal_size()
 ```
 
 Returns the current terminal size. Handy for sizing floating windows
@@ -8201,16 +8512,16 @@ or wrapping text to fit the screen.
 **Example:**
 
 ```lua
-local size = maki.ui.terminal_size()
+local size = nigiri.ui.terminal_size()
 local half_width = math.floor(size.cols / 2)
 ```
 
 ---
 
-### `maki.ui.display_width()` {#maki-ui-display_width}
+### `nigiri.ui.display_width()` {#nigiri-ui-display_width}
 
 ```lua
-maki.ui.display_width({text})
+nigiri.ui.display_width({text})
 ```
 
 Returns the display width of a string in terminal cells, matching
@@ -8225,15 +8536,15 @@ how `ratatui` measures text.
 **Example:**
 
 ```lua
-local w = maki.ui.display_width("hello")
+local w = nigiri.ui.display_width("hello")
 ```
 
 ---
 
-### `maki.ui.truncate_text()` {#maki-ui-truncate_text}
+### `nigiri.ui.truncate_text()` {#nigiri-ui-truncate_text}
 
 ```lua
-maki.ui.truncate_text({text}, {max_width})
+nigiri.ui.truncate_text({text}, {max_width})
 ```
 
 Splits a string at a display-cell boundary.
@@ -8248,16 +8559,16 @@ Splits a string at a display-cell boundary.
 **Example:**
 
 ```lua
-local t = maki.ui.truncate_text("hello world", 5)
+local t = nigiri.ui.truncate_text("hello world", 5)
 -- t.head == "hello", t.tail == " world"
 ```
 
 ---
 
-### `maki.ui.set_mode()` {#maki-ui-set_mode}
+### `nigiri.ui.set_mode()` {#nigiri-ui-set_mode}
 
 ```lua
-maki.ui.set_mode({mode})
+nigiri.ui.set_mode({mode})
 ```
 
 Switches the chat input to normal mode (`"n"`) or insert mode (`"i"`),
@@ -8265,8 +8576,8 @@ like leaving and entering insert mode in Neovim.
 
 The mode is global and stays until a plugin switches it again, apart from
 the times [Modes](/docs/lua-api/#modes) lists. It applies at once:
-`maki.fn.mode()` returns it and the next key is matched against it. If
-your plugin unloads while the input is in normal mode, maki switches it
+`nigiri.fn.mode()` returns it and the next key is matched against it. If
+your plugin unloads while the input is in normal mode, nigiri switches it
 back to insert mode.
 
 Throws on any mode but `"n"` and `"i"`.
@@ -8278,15 +8589,15 @@ Throws on any mode but `"n"` and `"i"`.
 **Example:**
 
 ```lua
-maki.keymap.set("n", "i", function() maki.ui.set_mode("i") end)
+nigiri.keymap.set("n", "i", function() nigiri.ui.set_mode("i") end)
 ```
 
 ---
 
-### `maki.ui.set_cursor_shape()` {#maki-ui-set_cursor_shape}
+### `nigiri.ui.set_cursor_shape()` {#nigiri-ui-set_cursor_shape}
 
 ```lua
-maki.ui.set_cursor_shape({shape}, {opts?})
+nigiri.ui.set_cursor_shape({shape}, {opts?})
 ```
 
 Sets the shape of the chat input's cursor, like Neovim's `guicursor`.
@@ -8308,19 +8619,19 @@ Throws on an unknown shape or option.
 **Example:**
 
 ```lua
-maki.api.create_autocmd("ModeChanged", {
+nigiri.api.create_autocmd("ModeChanged", {
   callback = function(ev)
-    maki.ui.set_cursor_shape(ev.data.new_mode == "n" and "block" or "bar")
+    nigiri.ui.set_cursor_shape(ev.data.new_mode == "n" and "block" or "bar")
   end,
 })
 ```
 
 ---
 
-### `maki.ui.flash()` {#maki-ui-flash}
+### `nigiri.ui.flash()` {#nigiri-ui-flash}
 
 ```lua
-maki.ui.flash({msg})
+nigiri.ui.flash({msg})
 ```
 
 Shows a short-lived message in the status bar, such as "copied!" or a
@@ -8333,15 +8644,15 @@ transient warning. Without a UI, the message goes to the log.
 **Example:**
 
 ```lua
-maki.ui.flash("Copied to clipboard!")
+nigiri.ui.flash("Copied to clipboard!")
 ```
 
 ---
 
-### `maki.ui.action()` {#maki-ui-action}
+### `nigiri.ui.action()` {#nigiri-ui-action}
 
 ```lua
-maki.ui.action({name})
+nigiri.ui.action({name})
 ```
 
 Runs a built-in or plugin action by name, and returns whether it handled
@@ -8375,12 +8686,12 @@ no input. `"pop_queue"` needs `session_write`, because it throws away a
 queued prompt. `"background"` needs `agent`, because each call it moves
 wakes the chat with its result. The other built-ins need no permission.
 
-A built-in runs in the UI after your earlier `maki.ui` calls, and
+A built-in runs in the UI after your earlier `nigiri.ui` calls, and
 `action` waits for its answer. While your plugin loads, it returns `nil`
 and an error at once.
 
 A plugin action has a dot in its name, like `"completion.accept"`. It
-comes from [`maki.api.register_action`](#maki-api-register_action), which
+comes from [`nigiri.api.register_action`](#nigiri-api-register_action), which
 also says what permissions a caller needs. It runs at once, also while
 your plugin loads, and `action` returns what it returned.
 
@@ -8398,7 +8709,7 @@ one its loaded plugin never registered.
 
 To try several actions on one key, see
 [Composing keys](/docs/keybindings/#composing-keys). To send the input,
-use `maki.ui.input_submit`. For slash commands, see `maki.api.run_command`.
+use `nigiri.ui.input_submit`. For slash commands, see `nigiri.api.run_command`.
 
 **Parameters:**
 
@@ -8410,18 +8721,18 @@ use `maki.ui.input_submit`. For slash commands, see `maki.api.run_command`.
 
 ```lua
 -- A vim plugin's undo in normal mode, which needs `input`, `agent` and `session_write`:
-maki.keymap.set("n", "u", function() maki.ui.action("undo") end)
+nigiri.keymap.set("n", "u", function() nigiri.ui.action("undo") end)
 
 -- A key for a built-in that has none:
-maki.keymap.set({ "n", "i" }, "<M-r>", function() maki.ui.action("input_raw") end)
+nigiri.keymap.set({ "n", "i" }, "<M-r>", function() nigiri.ui.action("input_raw") end)
 ```
 
 ---
 
-### `maki.ui.open_editor()` {#maki-ui-open_editor}
+### `nigiri.ui.open_editor()` {#nigiri-ui-open_editor}
 
 ```lua
-maki.ui.open_editor({path})
+nigiri.ui.open_editor({path})
 ```
 
 Opens {path} in the user's `$EDITOR` (e.g. vim, nano) and suspends the
@@ -8437,18 +8748,18 @@ saved: read the file back to see what changed.
 **Example:**
 
 ```lua
-local code = maki.ui.open_editor("/tmp/scratch.lua")
+local code = nigiri.ui.open_editor("/tmp/scratch.lua")
 if code ~= 0 then
-  maki.ui.flash("editor exited with " .. code)
+  nigiri.ui.flash("editor exited with " .. code)
 end
 ```
 
 ---
 
-### `maki.ui.open_win()` {#maki-ui-open_win}
+### `nigiri.ui.open_win()` {#nigiri-ui-open_win}
 
 ```lua
-maki.ui.open_win({buf}, {opts})
+nigiri.ui.open_win({buf}, {opts})
 ```
 
 Opens a floating or split window that displays the contents of {buf}.
@@ -8461,7 +8772,7 @@ session, closing the tab), or right away if the session is not in any tab.
 
 **Parameters:**
 
-- `{buf}` ([`Buf`](#maki-ui-Buf)) Buffer to display.
+- `{buf}` ([`Buf`](#nigiri-ui-Buf)) Buffer to display.
 - `{opts}` (`table`) Float configuration. Fields:
   - `width` (`integer|string`) window width. Integer for absolute columns; "N%" for percent of terminal width. Default "60%".
   - `height` (`integer|string`) window height. Integer for absolute rows; "N%" for percent of terminal height. Default "70%".
@@ -8479,20 +8790,20 @@ session, closing the tab), or right away if the session is not in any tab.
   - `split` (`string`) dock the window to an edge instead of floating. One of "above", "below", "left", "right", "panel", or "" (floating, default).
   - `order` (`integer`) paint order among split windows at the same edge. Default 50.
   - `focus` (`boolean`) whether the window takes keyboard focus on open. Default true. A focused window parks the terminal cursor on its first span styled `cursor`, which is where an input method (IME) shows the text being composed. With no such span on screen, the cursor is not parked.
-  - `keys` (`table`) keys this window takes while it is on screen, in `maki.keymap` notation, e.g. `{ "<Tab>", "<CR>" }`. `maki.keymap.set` with `{ buffer = buf }` is the newer way to give a popup keys, with a handler per key, a mode, and `ev.fallback()`. Requires `focus = false`, since a focused window already gets every key. A claimed key goes to this window's `recv` and never reaches the chat input or global `maki.keymap.set` bindings. The window's buffer bindings are asked first. Claims are released automatically when the window closes, and a hidden or zero-size window claims nothing. Host pickers and the slash command palette take keys first while open over the window. `<C-c>` and `<C-z>` are refused.
+  - `keys` (`table`) keys this window takes while it is on screen, in `nigiri.keymap` notation, e.g. `{ "<Tab>", "<CR>" }`. `nigiri.keymap.set` with `{ buffer = buf }` is the newer way to give a popup keys, with a handler per key, a mode, and `ev.fallback()`. Requires `focus = false`, since a focused window already gets every key. A claimed key goes to this window's `recv` and never reaches the chat input or global `nigiri.keymap.set` bindings. The window's buffer bindings are asked first. Claims are released automatically when the window closes, and a hidden or zero-size window claims nothing. Host pickers and the slash command palette take keys first while open over the window. `<C-c>` and `<C-z>` are refused.
   - `visible` (`boolean`) whether the window is initially visible. Default true. See `win:hide()` for what hiding does.
   - `needs_input` (`boolean`) whether the window means the session needs user input. Default false.
   - `stack` (`boolean`) offset the window past the other stacked windows sharing its anchor, in open order, with a one row gap. Closing one moves the rest up. Floating windows only. Default false.
-  - `session` (`string`) id of the session that owns the window, e.g. `ev.data.session_id` or `ctx:session_id()`. Default: the session of the running tool call, else the focused tab's. A `maki.async.run` task keeps the tool call's session, a `maki.async.spawn` task does not.
+  - `session` (`string`) id of the session that owns the window, e.g. `ev.data.session_id` or `ctx:session_id()`. Default: the session of the running tool call, else the focused tab's. A `nigiri.async.run` task keeps the tool call's session, a `nigiri.async.spawn` task does not.
 
-**Returns:** ([`Win`](#maki-ui-Win)) Window handle.
+**Returns:** ([`Win`](#nigiri-ui-Win)) Window handle.
 
 **Example:**
 
 ```lua
-local buf = maki.ui.buf()
+local buf = nigiri.ui.buf()
 buf:line("Pick an option:")
-local win = maki.ui.open_win(buf, {
+local win = nigiri.ui.open_win(buf, {
   title = "Menu",
   width = "50%",
   height = 10,
@@ -8503,10 +8814,10 @@ local win = maki.ui.open_win(buf, {
 
 ---
 
-### `maki.ui.set_status_hint()` {#maki-ui-set_status_hint}
+### `nigiri.ui.set_status_hint()` {#nigiri-ui-set_status_hint}
 
 ```lua
-maki.ui.set_status_hint({spans}, {opts?})
+nigiri.ui.set_status_hint({spans}, {opts?})
 ```
 
 Shows your plugin's key hints in the status bar. Other plugins' hints are
@@ -8523,29 +8834,29 @@ leaves the tab.
 **Example:**
 
 ```lua
-maki.ui.set_status_hint({ {"q", "quit"}, {"j", "down"} })
+nigiri.ui.set_status_hint({ {"q", "quit"}, {"j", "down"} })
 -- later, clear them:
-maki.ui.set_status_hint(nil)
+nigiri.ui.set_status_hint(nil)
 
 -- Only in the tab of the session that is running a turn:
-maki.api.create_autocmd("TurnStart", {
+nigiri.api.create_autocmd("TurnStart", {
   callback = function(ev)
-    maki.ui.set_status_hint({ {"Esc", "cancel"} }, { session = ev.data.session_id })
+    nigiri.ui.set_status_hint({ {"Esc", "cancel"} }, { session = ev.data.session_id })
   end,
 })
-maki.api.create_autocmd("TurnEnd", {
+nigiri.api.create_autocmd("TurnEnd", {
   callback = function(ev)
-    maki.ui.set_status_hint(nil, { session = ev.data.session_id })
+    nigiri.ui.set_status_hint(nil, { session = ev.data.session_id })
   end,
 })
 ```
 
 ---
 
-### `maki.ui.set_window_title()` {#maki-ui-set_window_title}
+### `nigiri.ui.set_window_title()` {#nigiri-ui-set_window_title}
 
 ```lua
-maki.ui.set_window_title({title})
+nigiri.ui.set_window_title({title})
 ```
 
 Sets the terminal emulator's window title. Pass an empty string to
@@ -8553,7 +8864,7 @@ clear it.
 
 The title passes through tmux, GNU screen, and zellij untouched, and
 control characters are stripped, so model text cannot inject escape
-sequences into the terminal. On exit maki hands the title back to the
+sequences into the terminal. On exit nigiri hands the title back to the
 shell, on terminals that support the title stack.
 
 **Parameters:**
@@ -8563,17 +8874,17 @@ shell, on terminals that support the title stack.
 **Example:**
 
 ```lua
-maki.ui.set_window_title("maki: " .. session_name)
+nigiri.ui.set_window_title("nigiri: " .. session_name)
 -- Give the title back to the shell:
-maki.ui.set_window_title("")
+nigiri.ui.set_window_title("")
 ```
 
 ---
 
-### `maki.ui.input()` {#maki-ui-input}
+### `nigiri.ui.input()` {#nigiri-ui-input}
 
 ```lua
-maki.ui.input()
+nigiri.ui.input()
 ```
 
 Reads the chat input of the focused tab.
@@ -8590,7 +8901,7 @@ The returned table has:
 
 The table has no line or column. The example works them out. To open a
 window at the cursor, pass `anchor = "input_caret"` to
-[`open_win`](#maki-ui-open_win), an option unrelated to the selection
+[`open_win`](#nigiri-ui-open_win), an option unrelated to the selection
 `anchor` here.
 
 Requires the `session_read` [plugin permission](#plugin-permissions).
@@ -8600,7 +8911,7 @@ Requires the `session_read` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-local st = maki.ui.input()
+local st = nigiri.ui.input()
 local before = st.text:sub(1, st.cursor)
 local line = select(2, before:gsub("\n", "")) -- 0-based
 local col = #before:match("[^\n]*$") -- in bytes
@@ -8608,10 +8919,10 @@ local col = #before:match("[^\n]*$") -- in bytes
 
 ---
 
-### `maki.ui.input_rules()` {#maki-ui-input_rules}
+### `nigiri.ui.input_rules()` {#nigiri-ui-input_rules}
 
 ```lua
-maki.ui.input_rules({opts})
+nigiri.ui.input_rules({opts})
 ```
 
 Sets a rule that marks the chat input in every tab, from a regex or a
@@ -8643,7 +8954,7 @@ pushed marks.
   - `mark` (`table|nil`) the [mark](#input-marks) each match gets, without `start` and `stop`. Required with `pattern`.
   - `treesitter` (`table|nil`) a tree-sitter rule, in place of `pattern` and `mark`.
   - `treesitter.lang` (`string`) the language the input is parsed as, like `"markdown"`. Only compiled-in languages work, here and in injections.
-  - `treesitter.query` (`string|table`) the query for `lang`, or a table of language = query that gives each language in the input its own. The predicates are those of `maki.treesitter.query`, and `#set!` only takes `injection.language`.
+  - `treesitter.query` (`string|table`) the query for `lang`, or a table of language = query that gives each language in the input its own. The predicates are those of `nigiri.treesitter.query`, and `#set!` only takes `injection.language`.
     - Code captured as `@injection.content` is in the language `@injection.language` caught, or the one `#set! injection.language` names. When the rule has a query for that language, the code is parsed again and that query runs there. Otherwise the code gets a `lang` mark.
     - A `markdown` rule runs its `markdown_inline` query inside blocks by itself.
   - `treesitter.captures` (`table|nil`) capture name = template, with the fields of `mark`. Templates are drawn as written, `$` included.
@@ -8654,15 +8965,15 @@ pushed marks.
 
 ```lua
 -- Draw `$skill:go` as a ` go ` chip the cursor steps over:
-maki.ui.input_rules({
+nigiri.ui.input_rules({
   ns = "skill",
   pattern = [[\$skill:([\w-]+)]],
   mark = { conceal = " $1 ", hl = "accent", atomic = true },
 })
 -- And remove it again:
-maki.ui.input_rules({ ns = "skill" })
+nigiri.ui.input_rules({ ns = "skill" })
 -- Bold text without its stars, unless the cursor is on it:
-maki.ui.input_rules({
+nigiri.ui.input_rules({
   ns = "md",
   treesitter = {
     lang = "markdown",
@@ -8677,15 +8988,15 @@ maki.ui.input_rules({
 
 ---
 
-### `maki.ui.input_decorate()` {#maki-ui-input_decorate}
+### `nigiri.ui.input_decorate()` {#nigiri-ui-input_decorate}
 
 ```lua
-maki.ui.input_decorate({opts})
+nigiri.ui.input_decorate({opts})
 ```
 
 Replaces all the marks your plugin has in namespace `ns` of the chat
 input. Use it for looks that come from plugin state. When the look follows
-from the text, a [rule](#maki-ui-input_rules) fits better.
+from the text, a [rule](#nigiri-ui-input_rules) fits better.
 
 Keep a look that tracks something live, like ghost text at the cursor, in
 one namespace and replace it on `InputChanged`. Marks placed once, like
@@ -8711,9 +9022,9 @@ inside a multi-byte character, or `start` is past `stop`.
 **Example:**
 
 ```lua
-maki.api.create_autocmd("InputChanged", {
+nigiri.api.create_autocmd("InputChanged", {
   callback = function(ev)
-    maki.ui.input_decorate({
+    nigiri.ui.input_decorate({
       ns = "ghost",
       marks = { { start = ev.data.cursor, virt_text = { { "complete this", "dim" } }, virt_text_pos = "inline" } },
       version = ev.data.version,
@@ -8725,10 +9036,10 @@ maki.api.create_autocmd("InputChanged", {
 
 ---
 
-### `maki.ui.input_edit()` {#maki-ui-input_edit}
+### `nigiri.ui.input_edit()` {#nigiri-ui-input_edit}
 
 ```lua
-maki.ui.input_edit({opts})
+nigiri.ui.input_edit({opts})
 ```
 
 Replaces byte ranges of the chat input, as if the user had selected each
@@ -8761,7 +9072,7 @@ returns become newlines, and other control characters are dropped. With
 instead, since their offsets would no longer match. `ev.text` of
 `<Paste>` is already clean.
 
-It also needs `session_read`, like `maki.ui.input`. Its answer and its
+It also needs `session_read`, like `nigiri.ui.input`. Its answer and its
 errors tell where the user typed since `version`, so a plugin could
 learn the input from them.
 
@@ -8789,10 +9100,10 @@ Requires the `input` and `session_read` [plugin permissions](#plugin-permissions
 ```lua
 -- Insert each paste under a chip, in a namespace of its own.
 local pastes = 0
-maki.keymap.set("i", "<Paste>", function(ev)
+nigiri.keymap.set("i", "<Paste>", function(ev)
   local st = ev.input
   pastes = pastes + 1
-  local done = maki.ui.input_edit({
+  local done = nigiri.ui.input_edit({
     start = st.cursor, stop = st.cursor, text = ev.text,
     ns = "paste" .. pastes,
     marks = { { start = st.cursor, stop = st.cursor + #ev.text, conceal = "[pasted text]", atomic = true } },
@@ -8802,10 +9113,10 @@ maki.keymap.set("i", "<Paste>", function(ev)
 end)
 
 -- Wrap the selection in bold and keep the same words selected:
-local st = maki.ui.input()
+local st = nigiri.ui.input()
 if not st.anchor then return end
 local s, e = math.min(st.anchor, st.cursor), math.max(st.anchor, st.cursor)
-maki.ui.input_edit({
+nigiri.ui.input_edit({
   edits = {
     { start = s, stop = s, text = "**" },
     { start = e, stop = e, text = "**" },
@@ -8819,10 +9130,10 @@ maki.ui.input_edit({
 
 ---
 
-### `maki.ui.input_submit()` {#maki-ui-input_submit}
+### `nigiri.ui.input_submit()` {#nigiri-ui-input_submit}
 
 ```lua
-maki.ui.input_submit({opts})
+nigiri.ui.input_submit({opts})
 ```
 
 Sends the chat input the way Enter does, `/` commands, `!` lines, images,
@@ -8831,7 +9142,7 @@ Enter turns it into a new line, and `input_submit` sends it as it is.
 
 Use it to send what a key handler wrote, since `ev.fallback()` on `<CR>`
 refuses text that changed after the press, see
-[`maki.keymap.set`](/docs/lua-api/#maki-keymap-set).
+[`nigiri.keymap.set`](/docs/lua-api/#nigiri-keymap-set).
 
 It sends only while the input still holds `version`, so what goes out is
 the text your plugin planned against. After your own edit, pass the
@@ -8844,10 +9155,10 @@ A send needs the [plugin permissions](/docs/lua-api/#plugin-permissions)
 that doing the same thing directly needs:
 
 - A message needs `agent` and `session_write`, like
-  `maki.session.prompt`, also when it waits in the queue or is the retry
+  `nigiri.session.prompt`, also when it waits in the queue or is the retry
   Enter sends after a login.
 - A `!` or `!!` line needs `run`.
-- A `/` command needs what `maki.api.run_command` needs for it, so
+- A `/` command needs what `nigiri.api.run_command` needs for it, so
   `/yolo`, `/trust`, `/packupdate` and `/packdel` always fail.
 
 Besides the cases in [offsets and versions](#offsets-and-versions), the
@@ -8863,7 +9174,7 @@ call fails, and the input stays as it is, when:
 **Parameters:**
 
 - `{opts}` (`table`) Options:
-  - `version` (`integer`) the version of the text to send, from `maki.ui.input`, `ev.input` or `input_edit`.
+  - `version` (`integer`) the version of the text to send, from `nigiri.ui.input`, `ev.input` or `input_edit`.
   - `session_id` (`string`) the tab the version was read from.
 
 **Returns:** (`boolean|nil`, `string|nil`) `true` once sent, or nil and an error.
@@ -8872,28 +9183,28 @@ call fails, and the input stays as it is, when:
 
 ```lua
 -- Spell out `lgtm` before sending:
-maki.keymap.set("i", "<CR>", function(ev)
+nigiri.keymap.set("i", "<CR>", function(ev)
   local st = ev.input
   local s, e = st.text:find("lgtm", 1, true)
   local version = st.version
   if s then
-    local r = maki.ui.input_edit({
+    local r = nigiri.ui.input_edit({
       start = s - 1, stop = e, text = "looks good to me",
       version = st.version, session_id = st.session_id,
     })
     if not r then return end
     version = r.version
   end
-  maki.ui.input_submit({ version = version, session_id = st.session_id })
+  nigiri.ui.input_submit({ version = version, session_id = st.session_id })
 end)
 ```
 
 ---
 
-### `maki.ui.chat_item()` {#maki-ui-chat_item}
+### `nigiri.ui.chat_item()` {#nigiri-ui-chat_item}
 
 ```lua
-maki.ui.chat_item({opts})
+nigiri.ui.chat_item({opts})
 ```
 
 Adds or updates a plugin-owned item in the transcript of one chat
@@ -8921,7 +9232,7 @@ the transcript when the plugin unloads, until the chat itself goes away.
 
 - `{opts}` (`table`) Options:
   - `id` (`string`) unique within this plugin, no plugin-name prefix needed.
-  - `session` (`string`) the session whose transcript owns the item, e.g. the `data.session_id` an autocmd hands you or `maki.ui.input` reports.
+  - `session` (`string`) the session whose transcript owns the item, e.g. the `data.session_id` an autocmd hands you or `nigiri.ui.input` reports.
   - `title` (`string`) headline on the item's row, required on every call.
   - `label` (`string`) item kind shown next to the status, e.g. `"monitor"`. Default `"item"`; omitting it on an update resets it to `"item"`.
   - `status` (`string`) `"running"` (the default), `"done"`, `"failed"`, or `"cancelled"`.
@@ -8930,16 +9241,16 @@ the transcript when the plugin unloads, until the chat itself goes away.
 **Example:**
 
 ```lua
-maki.ui.chat_item({ id = id, session = sid, label = "monitor", title = cmd, status = "running" })
-maki.ui.chat_item({ id = id, session = sid, title = cmd, status = "done", detail = "exited (code 0)" })
+nigiri.ui.chat_item({ id = id, session = sid, label = "monitor", title = cmd, status = "running" })
+nigiri.ui.chat_item({ id = id, session = sid, title = cmd, status = "done", detail = "exited (code 0)" })
 ```
 
 ---
 
-### `maki.ui.status_segment()` {#maki-ui-status_segment}
+### `nigiri.ui.status_segment()` {#nigiri-ui-status_segment}
 
 ```lua
-maki.ui.status_segment({opts?})
+nigiri.ui.status_segment({opts?})
 ```
 
 Adds, updates, or removes one of the plugin's status bar segments, the
@@ -8970,23 +9281,23 @@ bar, so the call does nothing in headless modes.
 **Example:**
 
 ```lua
-maki.ui.status_segment({ id = "jobs", text = "3 running" })
-maki.ui.status_segment({ id = "jobs", remove = true })
-maki.ui.status_segment(nil) -- remove all of this plugin's
+nigiri.ui.status_segment({ id = "jobs", text = "3 running" })
+nigiri.ui.status_segment({ id = "jobs", remove = true })
+nigiri.ui.status_segment(nil) -- remove all of this plugin's
 ```
 
 
-## maki.ui.Win {#maki-ui-Win}
+## nigiri.ui.Win {#nigiri-ui-Win}
 
 Handle to a floating or split window. You get one from
-`maki.ui.open_win()`. Use `recv()` in a loop to handle keyboard
+`nigiri.ui.open_win()`. Use `recv()` in a loop to handle keyboard
 input, and call `close()` when done.
 
 Fields: `width`, `height` (initial content dimensions in columns/rows),
 `visible` (current visibility).
 
 ```lua
-local win = maki.ui.open_win(buf, { title = "Demo" })
+local win = nigiri.ui.open_win(buf, { title = "Demo" })
 while true do
   local ev = win:recv()
   if not ev or ev.key == "q" then break end
@@ -9005,7 +9316,7 @@ Win:recv({timeout_ms?})
 Waits for the next event from this window. Call this in a loop to build an interactive UI. Returns nil once the window is closed or the channel disconnects. Pass {timeout_ms} to also get `{type="timeout"}` events so your plugin can animate while idle.
 
 Event tables by type:
-- `{type="key", key}` -- keypress. {key} is in canonical `maki.keymap` notation: `"q"`, `"<CR>"`, `"<Esc>"`, `"<C-n>"`, `"<S-Tab>"`.
+- `{type="key", key}` -- keypress. {key} is in canonical `nigiri.keymap` notation: `"q"`, `"<CR>"`, `"<Esc>"`, `"<C-n>"`, `"<S-Tab>"`.
 - `{type="resize", width, height}` -- terminal was resized.
 - `{type="paste", text}` -- bracketed paste.
 - `{type="close"}` -- window was closed externally.
@@ -9175,14 +9486,14 @@ Returns true if the window is both open and visible (not hidden).
 **Returns:** (`boolean`) true if visible.
 
 
-## maki.ui.Buf {#maki-ui-Buf}
+## nigiri.ui.Buf {#nigiri-ui-Buf}
 
 A content buffer that holds styled lines of text. Create one with
-`maki.ui.buf()` and pass it to `maki.ui.open_win()` to show it in
+`nigiri.ui.buf()` and pass it to `nigiri.ui.open_win()` to show it in
 a floating or split window.
 
 ```lua
-local buf = maki.ui.buf()
+local buf = nigiri.ui.buf()
 buf:line("hello")
 buf:line({ { "world", "bold" } })
 ```
@@ -9203,7 +9514,7 @@ Colors accept "#rrggbb", a terminal color name like "blue" or "light-gray",
 or a palette index as a string like "4". Names must be spelled exactly,
 hyphens included. Named and indexed colors are left for the terminal to
 resolve, so they follow the user's palette. To mix a named style with colors
-of your own, `maki.ui.theme_style` hands back its parts.
+of your own, `nigiri.ui.theme_style` hands back its parts.
 
 Invalid UTF-8 shows as U+FFFD.
 
@@ -9343,7 +9654,7 @@ Calling `on()` again for the same event replaces the previous handler.
 
 ```lua
 buf:on("click", function(ev)
-  maki.ui.flash("Clicked row " .. ev.row)
+  nigiri.ui.flash("Clicked row " .. ev.row)
 end)
 ```
 
@@ -9416,7 +9727,7 @@ buf:blit(fb32, 160, 100, { format = "bgra", char = "█" })
 ```
 
 
-## maki.uv {#maki-uv}
+## nigiri.uv {#nigiri-uv}
 
 System and environment utilities, modelled after `vim.uv`.
 
@@ -9428,15 +9739,15 @@ Filesystem location queries (`cwd`, `os_homedir`) need `fs_read`, while
 `env`.
 
 ```lua
-local home = maki.uv.os_homedir()
+local home = nigiri.uv.os_homedir()
 ```
 
 ---
 
-### `maki.uv.cwd()` {#maki-uv-cwd}
+### `nigiri.uv.cwd()` {#nigiri-uv-cwd}
 
 ```lua
-maki.uv.cwd()
+nigiri.uv.cwd()
 ```
 
 Return the current working directory as an absolute path. Like `vim.uv.cwd`.
@@ -9448,16 +9759,16 @@ Requires the `fs_read` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-local cwd = maki.uv.cwd()
+local cwd = nigiri.uv.cwd()
 if cwd then print("working in: " .. cwd) end
 ```
 
 ---
 
-### `maki.uv.os_homedir()` {#maki-uv-os_homedir}
+### `nigiri.uv.os_homedir()` {#nigiri-uv-os_homedir}
 
 ```lua
-maki.uv.os_homedir()
+nigiri.uv.os_homedir()
 ```
 
 Return the current user's home directory. Like `vim.uv.os_homedir`.
@@ -9469,15 +9780,15 @@ Requires the `fs_read` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-local home = maki.uv.os_homedir() -- e.g. "/home/user"
+local home = nigiri.uv.os_homedir() -- e.g. "/home/user"
 ```
 
 ---
 
-### `maki.uv.os_getenv()` {#maki-uv-os_getenv}
+### `nigiri.uv.os_getenv()` {#nigiri-uv-os_getenv}
 
 ```lua
-maki.uv.os_getenv({name})
+nigiri.uv.os_getenv({name})
 ```
 
 Look up the environment variable {name}. Like `vim.uv.os_getenv`.
@@ -9494,15 +9805,15 @@ Requires the `env` [plugin permission](#plugin-permissions).
 **Example:**
 
 ```lua
-local editor = maki.uv.os_getenv("EDITOR") or "vi"
+local editor = nigiri.uv.os_getenv("EDITOR") or "vi"
 ```
 
 ---
 
-### `maki.uv.gettimeofday()` {#maki-uv-gettimeofday}
+### `nigiri.uv.gettimeofday()` {#nigiri-uv-gettimeofday}
 
 ```lua
-maki.uv.gettimeofday()
+nigiri.uv.gettimeofday()
 ```
 
 Return the wall clock time since the Unix epoch. Like
@@ -9513,32 +9824,32 @@ Return the wall clock time since the Unix epoch. Like
 **Example:**
 
 ```lua
-local sec, usec = maki.uv.gettimeofday()
+local sec, usec = nigiri.uv.gettimeofday()
 local now_ms = sec * 1000 + usec // 1000
 ```
 
 
-## maki.version {#maki-version}
+## nigiri.version {#nigiri-version}
 
 Version parsing and comparison with the same API as Neovim's
-`vim.version`. `maki.version()` returns the running maki version as a
+`vim.version`. `nigiri.version()` returns the running nigiri version as a
 version table.
 
 Every function except `parse` takes a version table, a
 `{major, minor, patch}` tuple or a string, parsed loosely like
-`maki.version.parse`. A string that does not parse returns
+`nigiri.version.parse`. A string that does not parse returns
 `(nil, err)`. Any other type raises a Lua error.
 
 ```lua
-if maki.version.ge(maki.version(), "0.7.0") then ... end
+if nigiri.version.ge(nigiri.version(), "0.7.0") then ... end
 ```
 
 ---
 
-### `maki.version.parse()` {#maki-version-parse}
+### `nigiri.version.parse()` {#nigiri-version-parse}
 
 ```lua
-maki.version.parse({version}, {opts?})
+nigiri.version.parse({version}, {opts?})
 ```
 
 Parse a version string, such as "1.2.3-rc.1+build.5", into a version
@@ -9562,18 +9873,18 @@ unless it is a valid SemVer `-prerelease` or `+build` suffix.
 **Example:**
 
 ```lua
-local v = maki.version.parse("1.0.1-rc1+build.2")
+local v = nigiri.version.parse("1.0.1-rc1+build.2")
 print(v.major, v.prerelease, tostring(v)) -- 1  rc1  1.0.1-rc1+build.2
-maki.version.parse("git version 2.43.0") -- 2.43.0
-maki.version.parse("1.0", { strict = true }) -- nil, invalid version: "1.0"
+nigiri.version.parse("git version 2.43.0") -- 2.43.0
+nigiri.version.parse("1.0", { strict = true }) -- nil, invalid version: "1.0"
 ```
 
 ---
 
-### `maki.version.cmp()` {#maki-version-cmp}
+### `nigiri.version.cmp()` {#nigiri-version-cmp}
 
 ```lua
-maki.version.cmp({v1}, {v2})
+nigiri.version.cmp({v1}, {v2})
 ```
 
 Compare two versions by SemVer precedence. Build metadata is ignored, and
@@ -9589,20 +9900,20 @@ a prerelease sorts before its release.
 **Example:**
 
 ```lua
-maki.version.cmp({1, 0, 3}, "0.2.1") -- 1, nil
-maki.version.cmp("1.2.3-rc.2", "1.2.3-rc.10") -- -1, nil
-maki.version.cmp("v1.2", "1.2.0") -- 0, nil
+nigiri.version.cmp({1, 0, 3}, "0.2.1") -- 1, nil
+nigiri.version.cmp("1.2.3-rc.2", "1.2.3-rc.10") -- -1, nil
+nigiri.version.cmp("v1.2", "1.2.0") -- 0, nil
 ```
 
 ---
 
-### `maki.version.eq()` {#maki-version-eq}
+### `nigiri.version.eq()` {#nigiri-version-eq}
 
 ```lua
-maki.version.eq({v1}, {v2})
+nigiri.version.eq({v1}, {v2})
 ```
 
-Whether `v1 == v2`, by `maki.version.cmp` rules.
+Whether `v1 == v2`, by `nigiri.version.cmp` rules.
 
 **Parameters:**
 
@@ -9613,13 +9924,13 @@ Whether `v1 == v2`, by `maki.version.cmp` rules.
 
 ---
 
-### `maki.version.lt()` {#maki-version-lt}
+### `nigiri.version.lt()` {#nigiri-version-lt}
 
 ```lua
-maki.version.lt({v1}, {v2})
+nigiri.version.lt({v1}, {v2})
 ```
 
-Whether `v1 < v2`, by `maki.version.cmp` rules.
+Whether `v1 < v2`, by `nigiri.version.cmp` rules.
 
 **Parameters:**
 
@@ -9630,13 +9941,13 @@ Whether `v1 < v2`, by `maki.version.cmp` rules.
 
 ---
 
-### `maki.version.le()` {#maki-version-le}
+### `nigiri.version.le()` {#nigiri-version-le}
 
 ```lua
-maki.version.le({v1}, {v2})
+nigiri.version.le({v1}, {v2})
 ```
 
-Whether `v1 <= v2`, by `maki.version.cmp` rules.
+Whether `v1 <= v2`, by `nigiri.version.cmp` rules.
 
 **Parameters:**
 
@@ -9647,13 +9958,13 @@ Whether `v1 <= v2`, by `maki.version.cmp` rules.
 
 ---
 
-### `maki.version.gt()` {#maki-version-gt}
+### `nigiri.version.gt()` {#nigiri-version-gt}
 
 ```lua
-maki.version.gt({v1}, {v2})
+nigiri.version.gt({v1}, {v2})
 ```
 
-Whether `v1 > v2`, by `maki.version.cmp` rules.
+Whether `v1 > v2`, by `nigiri.version.cmp` rules.
 
 **Parameters:**
 
@@ -9664,13 +9975,13 @@ Whether `v1 > v2`, by `maki.version.cmp` rules.
 
 ---
 
-### `maki.version.ge()` {#maki-version-ge}
+### `nigiri.version.ge()` {#nigiri-version-ge}
 
 ```lua
-maki.version.ge({v1}, {v2})
+nigiri.version.ge({v1}, {v2})
 ```
 
-Whether `v1 >= v2`, by `maki.version.cmp` rules.
+Whether `v1 >= v2`, by `nigiri.version.cmp` rules.
 
 **Parameters:**
 
@@ -9681,10 +9992,10 @@ Whether `v1 >= v2`, by `maki.version.cmp` rules.
 
 ---
 
-### `maki.version.last()` {#maki-version-last}
+### `nigiri.version.last()` {#nigiri-version-last}
 
 ```lua
-maki.version.last({versions})
+nigiri.version.last({versions})
 ```
 
 Return the highest version in a list, as the element itself.
@@ -9698,26 +10009,26 @@ Return the highest version in a list, as the element itself.
 **Example:**
 
 ```lua
-maki.version.last({ "1.9.0", "1.10.0", "1.2.0" }) -- "1.10.0", nil
+nigiri.version.last({ "1.9.0", "1.10.0", "1.2.0" }) -- "1.10.0", nil
 ```
 
 
-## maki.yaml {#maki-yaml}
+## nigiri.yaml {#nigiri-yaml}
 
-YAML encoding and decoding. Works the same way as `maki.json`,
+YAML encoding and decoding. Works the same way as `nigiri.json`,
 but for YAML formatted strings.
 
 ```lua
-local t = maki.yaml.decode("greeting: hello")
+local t = nigiri.yaml.decode("greeting: hello")
 print(t.greeting)
 ```
 
 ---
 
-### `maki.yaml.encode()` {#maki-yaml-encode}
+### `nigiri.yaml.encode()` {#nigiri-yaml-encode}
 
 ```lua
-maki.yaml.encode({value})
+nigiri.yaml.encode({value})
 ```
 
 Turn a Lua value into a YAML string. Most Lua types work, but
@@ -9732,16 +10043,16 @@ circular references will return an error.
 **Example:**
 
 ```lua
-local s, err = maki.yaml.encode({ name = "maki", tags = { "ai", "agent" } })
+local s, err = nigiri.yaml.encode({ name = "nigiri", tags = { "ai", "agent" } })
 print(s)
 ```
 
 ---
 
-### `maki.yaml.decode()` {#maki-yaml-decode}
+### `nigiri.yaml.decode()` {#nigiri-yaml-decode}
 
 ```lua
-maki.yaml.decode({str})
+nigiri.yaml.decode({str})
 ```
 
 Parse a YAML string into a Lua value. Mappings become tables and
@@ -9756,17 +10067,17 @@ sequences become 1-indexed arrays.
 **Example:**
 
 ```lua
-local t, err = maki.yaml.decode("name: maki\nversion: 1")
-print(t.name) -- maki
+local t, err = nigiri.yaml.decode("name: nigiri\nversion: 1")
+print(t.name) -- nigiri
 ```
 
 
 ## Shared helper modules
 
-These ship inside maki; `require` them from any plugin. Small modules are
+These ship inside nigiri; `require` them from any plugin. Small modules are
 shown as full source, larger ones as their public interface.
 
-### `require("maki.color")`
+### `require("nigiri.color")`
 
 ```lua
 --!strict
@@ -9787,7 +10098,7 @@ function M.lerp(from: string, to: string, t: number): string?
 end
 
 function M.dim(color: string, factor: number): string?
-  local background = maki.ui.theme_style("background")
+  local background = nigiri.ui.theme_style("background")
   local bg = background and background.bg
   return if bg then M.lerp(color, bg, factor) else nil
 end
@@ -9795,7 +10106,7 @@ end
 return M
 ```
 
-### `require("maki.dir_listing")`
+### `require("nigiri.dir_listing")`
 
 ```lua
 -- Shared directory listing for index and list plugins, so every caller
@@ -9805,7 +10116,7 @@ function M.list(path, ctx)
 function M.view(text, ctx)
 ```
 
-### `require("maki.fuzzy_replace")`
+### `require("nigiri.fuzzy_replace")`
 
 ```lua
 M.NO_MATCH = "old_string not found in file"
@@ -9822,7 +10133,7 @@ M.EMPTY_OLD_STRING = "old_string must not be empty"
 function M.replace(content, old_string, new_string, replace_all)
 ```
 
-### `require("maki.list_nav")`
+### `require("nigiri.list_nav")`
 
 ```lua
 --!strict
@@ -9869,11 +10180,11 @@ ListNav.VIM_KEYS = table.freeze({
 --   selectable: function(row) -> boolean, false for rows to skip, like
 --     spacers or headings
 --   keys: key -> "up"|"down"|"page_up"|"page_down", with keys spelled as
---     `maki.keymap.normalize` returns them. Defaults to `ListNav.KEYS`
+--     `nigiri.keymap.normalize` returns them. Defaults to `ListNav.KEYS`
 function ListNav.handle_key(key: string, cursor: number, opts: Opts, move_to: (row: number) -> ()): boolean
 ```
 
-### `require("maki.list_picker")`
+### `require("nigiri.list_picker")`
 
 ```lua
 -- Draws the filter query and its blank spacer into {lines}, pins that height on
@@ -9908,7 +10219,7 @@ function ListPicker.render_header(win, lines, input, prefix, inner)
 --     live swap
 --
 -- A key you bind overrides the built-in keys, except <Esc> and <C-c>, which
--- always close. Keys you pass go through `maki.keymap.normalize`, so
+-- always close. Keys you pass go through `nigiri.keymap.normalize`, so
 -- `"<Enter>"` and `"<CR>"` are the same binding. An invalid key is dropped
 -- with a warning.
 --
@@ -9923,7 +10234,7 @@ ListPicker.range_spans = range_spans
 ListPicker.clamp_parts = clamp_parts
 ```
 
-### `require("maki.output_limits")`
+### `require("nigiri.output_limits")`
 
 ```lua
 -- Shared per-tool output limit options, so the tools that support them
@@ -9937,7 +10248,7 @@ M.FULL_OUTPUT_MAX_LINES = FULL_OUTPUT_MAX_LINES
 M.FULL_LIMIT_NOTE = "[output passed the full-mode limit; redirect it to a file to keep all of it]"
 
 --- Per-tool output limit options. `extend` adds them to a
---- `maki.api.register_options` spec.
+--- `nigiri.api.register_options` spec.
 M.specs = {
   max_output_lines = { type = "integer", desc = "Override `agent.max_output_lines` for this tool." },
   max_output_bytes = { type = "integer", desc = "Override `agent.max_output_bytes` for this tool." },
@@ -9983,7 +10294,7 @@ function Collector:result()
 function M.cut_middle(text, max_lines, max_bytes)
 ```
 
-### `require("maki.partial")`
+### `require("nigiri.partial")`
 
 ```lua
 --!strict
@@ -9998,7 +10309,7 @@ function M.cut_middle(text, max_lines, max_bytes)
 function M.cut(view, out: string, reason: string, timeout_secs: number, started_at: number)
 ```
 
-### `require("maki.provider_parse")`
+### `require("nigiri.provider_parse")`
 
 ```lua
 --!strict
@@ -10031,24 +10342,24 @@ function M.pricing(input: number?, output: number?, cache_write: number?, cache_
 function M.models(body: unknown, parse_row: (unknown) -> Row?): { Row }
 ```
 
-### `require("maki.scroll")`
+### `require("nigiri.scroll")`
 
 ```lua
 --!strict
--- Relative scrolling on top of maki.fn.winsaveview / winrestview.
+-- Relative scrolling on top of nigiri.fn.winsaveview / winrestview.
 -- Positive {delta} scrolls down, negative up. Returns (true, nil) or (nil, err).
 local function scroll(delta: number): (boolean?, string?)
-  local view, err = maki.fn.winsaveview()
+  local view, err = nigiri.fn.winsaveview()
   if not view then
     return nil, err
   end
-  return maki.fn.winrestview({ topline = view.topline + delta })
+  return nigiri.fn.winrestview({ topline = view.topline + delta })
 end
 
 return scroll
 ```
 
-### `require("maki.shorten_path")`
+### `require("nigiri.shorten_path")`
 
 ```lua
 --!strict
@@ -10058,7 +10369,7 @@ end
 
 local function shorten_path(path: string): string
   local p = normalize_sep(path)
-  local cwd = maki.uv.cwd()
+  local cwd = nigiri.uv.cwd()
   if cwd then
     cwd = normalize_sep(cwd)
     if p:sub(1, #cwd + 1) == cwd .. "/" then
@@ -10066,7 +10377,7 @@ local function shorten_path(path: string): string
       return rel == "" and "." or rel
     end
   end
-  local home = maki.uv.os_homedir()
+  local home = nigiri.uv.os_homedir()
   if home then
     home = normalize_sep(home)
     if p:sub(1, #home + 1) == home .. "/" then
@@ -10080,7 +10391,7 @@ end
 return shorten_path
 ```
 
-### `require("maki.test_helpers")`
+### `require("nigiri.test_helpers")`
 
 ```lua
 --!strict
@@ -10097,7 +10408,7 @@ function M.rmtree(dir: string)
 function M.report()
 ```
 
-### `require("maki.text_input")`
+### `require("nigiri.text_input")`
 
 ```lua
 --!strict
@@ -10160,11 +10471,11 @@ function TextInput.handle_key(self: TextInput, key: string): Result
 function TextInput.render(self: TextInput, prefix: string, prefix_width: number?, width: number?)
 ```
 
-### `require("maki.toast")`
+### `require("nigiri.toast")`
 
 ```lua
 --!strict
--- Corner toast notifications built on floating windows. `maki.ui.flash` gives
+-- Corner toast notifications built on floating windows. `nigiri.ui.flash` gives
 -- you one line in the status area. A toast stays up long enough to read, can
 -- carry a title, and stacks under the toasts already on screen.
 
@@ -10174,7 +10485,7 @@ function TextInput.render(self: TextInput, prefix: string, prefix_width: number?
 function Toast.show(text: unknown, opts: Opts?)
 ```
 
-### `require("maki.tool_view")`
+### `require("nigiri.tool_view")`
 
 ```lua
 --!strict
@@ -10186,7 +10497,7 @@ function Toast.show(text: unknown, opts: Opts?)
 -- reaches the same toggle. Expansion is never stored: the UI records
 -- clicked rows and replays them through `restore` in order, so `toggle`
 -- stays a pure flag flip + re-render, deterministic across replays.
--- Async highlighting goes through `maki.async.run`; during restore the
+-- Async highlighting goes through `nigiri.async.run`; during restore the
 -- runtime runs those tasks inline before snapshotting.
 
 -- The shape of a task's reply lives here, because the task and batch plugins
@@ -10254,11 +10565,11 @@ function ToolView.restore(output: string, opts: Opts?): Buf
 function ToolView.restore_markdown(output: string, is_error: boolean?, opts: Opts): Buf
 ```
 
-### `require("maki.truncate")`
+### `require("nigiri.truncate")`
 
 ```lua
 --!strict
---- require("maki.truncate")(text, max_lines, max_bytes)
+--- require("nigiri.truncate")(text, max_lines, max_bytes)
 --- Cuts {text} to the limits and notes how many bytes it dropped. A nil limit
 --- is unlimited.
 ```

@@ -7,11 +7,11 @@ group = "Reference"
 
 # Hooks
 
-Maki has two ways for Lua to react to what the agent does.
+Nigiri has two ways for Lua to react to what the agent does.
 
 | You want to | Use |
 | --- | --- |
-| Know that something happened | [Autocmds](/docs/lua-api/#maki-api-create_autocmd) |
+| Know that something happened | [Autocmds](/docs/lua-api/#nigiri-api-create_autocmd) |
 | Change what happens, or stop it | Slots |
 
 Autocmds are notifications. Many plugins can listen to one event, they run in no
@@ -25,7 +25,7 @@ two plugins can layer the same point without capturing each other's function.
 
 ## Tool slots
 
-Maki fires two slots for every tool, so the tool's author does not have to add
+Nigiri fires two slots for every tool, so the tool's author does not have to add
 a hook point. Builtins, MCP tools and ACP client tools behave alike:
 
 | Slot | Fires | Gets |
@@ -70,7 +70,7 @@ already done, so `reason` only replaces the text the model reads.
 | `tool` | tool name |
 | `tool_id` | id of the call, empty for nested calls |
 | `tool_kind` | kind the tool declares, like `read`, `edit`, or `execute`. `nil` if it declares none. |
-| `origin` | `"model"`, or `"nested"` when `batch`, `code_execution`, or `maki.agent.call_tool` made the call |
+| `origin` | `"model"`, or `"nested"` when `batch`, `code_execution`, or `nigiri.agent.call_tool` made the call |
 | `output_mode` | `"compact"` when the result goes to the model, `"full"` when code such as `code_execution` made the call and needs the complete text |
 | `session_id` | session of the call. A subagent's calls arrive as `"model"` under its own session. |
 | `deadline_ms` | milliseconds left before the layer is dropped |
@@ -83,14 +83,14 @@ The model reaches for `grep -r` even when `rg` is installed. Denying costs a
 model round trip every time it happens. A rewrite fixes the command in place:
 
 ```lua
-maki.api.set_slot("tool.bash.input", function(prev, input, ctx)
+nigiri.api.set_slot("tool.bash.input", function(prev, input, ctx)
   input.command = input.command:gsub("^grep %-r ", "rg ")
   return prev(input, ctx)
 end)
 ```
 
 `rg` and `grep -r` do not search the same files: `rg` skips what `.gitignore`
-lists, hidden files, and binaries. That is why maki does not do this for you.
+lists, hidden files, and binaries. That is why nigiri does not do this for you.
 
 ### Blocking a command
 
@@ -98,7 +98,7 @@ When there is no good rewrite, stop the call and say why. The reason reaches
 the model as the tool result:
 
 ```lua
-maki.api.set_slot("tool.bash.input", function(prev, input, ctx)
+nigiri.api.set_slot("tool.bash.input", function(prev, input, ctx)
   if input.command:find("git push %-%-force") then
     return nil, "Force pushing is not allowed here. Open a PR instead."
   end
@@ -118,7 +118,7 @@ both modes:
 ```lua
 local MAX = 200
 
-maki.api.set_slot("tool.bash.output", function(prev, out, ctx)
+nigiri.api.set_slot("tool.bash.output", function(prev, out, ctx)
   if ctx.output_mode == "full" then
     return prev(out, ctx)
   end
@@ -151,7 +151,7 @@ Some calls are risky in a way only a plugin can spot. Return
 `reason` shown in it:
 
 ```lua
-maki.api.set_slot("tool.bash.input", function(prev, input, ctx)
+nigiri.api.set_slot("tool.bash.input", function(prev, input, ctx)
   if input.command:find("terraform apply", 1, true) then
     return nil, { ask = "This changes live infrastructure." }
   end
@@ -164,7 +164,7 @@ through. A deny rule still wins. To ask about a rewritten call, return it
 first: `return input, { ask = reason }`. Other slots ignore `ask` with a warning
 and keep the rewrite.
 
-Each driver answers this prompt like any other. `maki -p` denies it, and an SDK
+Each driver answers this prompt like any other. `nigiri -p` denies it, and an SDK
 client in `bypassPermissions` mode allows it without showing it.
 
 ## Rules
@@ -228,7 +228,7 @@ means, tell the model by appending a line in the output layer.
 chain that hands back the value it was given leaves the original untouched.
 
 **JSON null arrives as `nil`.** A Lua table cannot hold a null, so a null field
-and a missing field look the same inside a layer. Maki puts the nulls back for
+and a missing field look the same inside a layer. Nigiri puts the nulls back for
 you, so an untouched value stays untouched. This also means you cannot delete a
 field whose value is null. Set it to another value, or deny the call.
 
@@ -238,7 +238,7 @@ field whose value is null. Set it to another value, or deny the call.
 client tools that register later:
 
 ```lua
-maki.api.set_slot("tool.*.output", function(prev, out, ctx)
+nigiri.api.set_slot("tool.*.output", function(prev, out, ctx)
   out.text = out.text:gsub("sk%-%w+", "[redacted]")
   return prev(out, ctx)
 end)
@@ -289,7 +289,7 @@ value.continue = (value.continue and value.continue .. "\n" or "") .. "Re-read P
 ### agent.user_message
 
 `images` is the number of attached images. `source` is `"tui"`, `"acp"`,
-`"headless"` (`maki -p` and sdk mode), or `"plugin"`. Messages sent while the
+`"headless"` (`nigiri -p` and sdk mode), or `"plugin"`. Messages sent while the
 agent is working fire it too.
 
 Return `{ text = ... }` to rewrite the message. History keeps the new text, and
@@ -298,7 +298,7 @@ never sees it, the user sees `reason`, and `TurnEnd` reports `"dropped"`. A
 rewrite with no text and no images also drops it.
 
 ```lua
-maki.api.set_slot("agent.user_message", function(prev, msg, ctx)
+nigiri.api.set_slot("agent.user_message", function(prev, msg, ctx)
   if msg.text:find("AKIA%u%u%u%u") then
     return nil, "That message holds an AWS key. Remove it and send again."
   end
@@ -311,19 +311,19 @@ whole, as when a layer wraps context around it. Otherwise the title comes from
 the rewrite, so a redacted secret stays out of it.
 
 No slot rewrites the model's own replies. To watch them, listen to
-[`TurnComplete`](/docs/lua-api/#maki-api-create_autocmd). It fires once per
+[`TurnComplete`](/docs/lua-api/#nigiri-api-create_autocmd). It fires once per
 model response, before that response's tool calls run, and `data.message`
 needs `session_read`:
 
 ```lua
-maki.api.create_autocmd("TurnComplete", {
+nigiri.api.create_autocmd("TurnComplete", {
   callback = function(ev)
     local msg = ev.data.message
     if not msg or ev.data.id then return end
     for _, block in ipairs(msg.content) do
       local text = block.text or block.thinking
       if text and text:find("AKIA%u%u%u%u") then
-        maki.log.warn("a model reply holds an AWS key")
+        nigiri.log.warn("a model reply holds an AWS key")
       end
     end
   end,
@@ -332,7 +332,7 @@ maki.api.create_autocmd("TurnComplete", {
 
 `data.id` is set on a subagent's response, so this handler watches only the
 main session. The message has the shape of a
-[`maki.session.messages`](/docs/lua-api/#maki-session-messages) entry.
+[`nigiri.session.messages`](/docs/lua-api/#nigiri-session-messages) entry.
 
 ### agent.stop
 
@@ -341,8 +341,8 @@ the final answer. Append to `continue` to send the text as the next message
 and keep going:
 
 ```lua
-maki.api.set_slot("agent.stop", function(prev, stop, ctx)
-  local todo = maki.fs.read("TODO.md")
+nigiri.api.set_slot("agent.stop", function(prev, stop, ctx)
+  local todo = nigiri.fs.read("TODO.md")
   if todo and todo:find("%- %[ %]") then
     stop.continue = (stop.continue and stop.continue .. "\n" or "")
       .. "TODO.md still has open items. Keep going."
@@ -362,7 +362,7 @@ to [`agent.compact`](#agent-compact).
 `reason` is `"auto"` (the context crossed its threshold), `"overflow"` (the
 provider rejected the prompt as too long), `"manual"` (`/compact`), or
 `"requested"` (a plugin called
-[`maki.session.request_compact`](/docs/lua-api/#maki-session-request_compact)).
+[`nigiri.session.request_compact`](/docs/lua-api/#nigiri-session-request_compact)).
 `usable` is the token budget `context_size` is measured against.
 `request_instructions` is what the user typed after `/compact`, or the
 `instructions` the plugin passed.
@@ -371,7 +371,7 @@ This layer gives the model one turn to save its notes before an automatic
 compaction:
 
 ```lua
-maki.api.set_slot("agent.compact.before", function(prev, info, ctx)
+nigiri.api.set_slot("agent.compact.before", function(prev, info, ctx)
   if info.reason == "auto" then
     info.defer = (info.defer and info.defer .. "\n" or "")
       .. "Context is almost full. Write your progress to NOTES.md now."
@@ -391,15 +391,15 @@ Return a table with any of:
   requested ones. `agent.compact` gets them in `req.instructions`.
 - `continue`: text appended to the message the agent resumes with.
 
-Maki allows one `defer` between two compactions, so the compaction after a
+Nigiri allows one `defer` between two compactions, so the compaction after a
 save turn runs. It ignores `defer` for `manual` and `overflow`, for a
 `requested` compaction of an idle session, and when the window has no room
 for the save turn.
 
 To let an idle session save its state first, send the save request with
-[`maki.session.prompt`](/docs/lua-api/#maki-session-prompt) and call
+[`nigiri.session.prompt`](/docs/lua-api/#nigiri-session-prompt) and call
 `request_compact` from that turn's `TurnEnd`. This works for the last turn
-under `maki -p` too (see [headless](/docs/headless/)). Do not call it from
+under `nigiri -p` too (see [headless](/docs/headless/)). Do not call it from
 `SessionEnd`, where the session may already be gone.
 
 Any compaction that lands also answers a queued request, so a request queued
@@ -407,17 +407,17 @@ before an automatic compaction does not compact again.
 
 ### agent.compact.prepare
 
-Before summarizing, maki replaces older tool results with a placeholder so the
+Before summarizing, nigiri replaces older tool results with a placeholder so the
 summarizer reads the recent ones in full. This slot picks which ones.
 
 `results` lists every tool result, oldest first, as
 `{ index, tool, input, bytes, text, is_error }`, with `text` cut to 4 KB.
 `index` is the position in `results`. `budget` is how many bytes of results
-maki keeps in full, and `collapse` holds the indexes it picked. Set `collapse`
+nigiri keeps in full, and `collapse` holds the indexes it picked. Set `collapse`
 to replace that pick. This layer keeps every `todo_write` result:
 
 ```lua
-maki.api.set_slot("agent.compact.prepare", function(prev, prep, ctx)
+nigiri.api.set_slot("agent.compact.prepare", function(prev, prep, ctx)
   local collapse = {}
   for _, i in ipairs(prep.collapse) do
     if prep.results[i].tool ~= "todo_write" then
@@ -429,7 +429,7 @@ maki.api.set_slot("agent.compact.prepare", function(prev, prep, ctx)
 end)
 ```
 
-Maki applies the pick itself, so a layer cannot split a tool call from its
+Nigiri applies the pick itself, so a layer cannot split a tool call from its
 result.
 
 ### agent.compact
@@ -438,19 +438,19 @@ This slot writes the compaction: the messages that replace the older turns.
 The built-in `compaction` plugin is a layer here. It sets the system prompt,
 the summary prompt, and a resume message that asks the model to restore its
 todo list. Turn it off with `plugins.compaction = { enabled = false }` and
-maki uses a short built-in prompt instead. Compaction stays on either way.
+nigiri uses a short built-in prompt instead. Compaction stays on either way.
 
 This layer adds a request to every summary:
 
 ```lua
-maki.api.set_slot("agent.compact", function(prev, req, ctx)
+nigiri.api.set_slot("agent.compact", function(prev, req, ctx)
   req.instructions = (req.instructions and req.instructions .. "\n" or "")
     .. "List every failing test by name."
   return prev(req, ctx)
 end)
 ```
 
-Maki appends the instructions to whichever prompt is in use.
+Nigiri appends the instructions to whichever prompt is in use.
 
 Each layer gets a `req` of its own. Read its fields by name:
 
@@ -463,7 +463,7 @@ Each layer gets a `req` of its own. Read its fields by name:
 | `budget` | the tokens a result may take and still leave the next request under `usable`. `nil` when the new prompt and the carried messages alone reach `usable` |
 | `previous` | the messages the last compaction wrote, or `nil` |
 | `req:messages()` | the messages being replaced, as a fresh list on every call. It throws once the compaction is over |
-| `req:estimate(x)` | maki's token estimate for a list of messages or a string, counted the way `budget` counts a result |
+| `req:estimate(x)` | nigiri's token estimate for a list of messages or a string, counted the way `budget` counts a result |
 | `system`, `prompt`, `instructions`, `input`, `mode` | what the layer passes to `prev`, [below](#passing-the-request-down) |
 
 Only the fields in the last row take a value. A value of the wrong type
@@ -472,9 +472,9 @@ throws on the line that writes it, and so does writing any other field
 field.
 
 Messages have the shape of a
-[`maki.session.messages`](/docs/lua-api/#maki-session-messages) entry. Those
+[`nigiri.session.messages`](/docs/lua-api/#nigiri-session-messages) entry. Those
 in `req:messages()` and `req.previous` are read-only originals. Slice their
-lists with `table.move`, and edit a copy from `maki.deepcopy` to change one.
+lists with `table.move`, and edit a copy from `nigiri.deepcopy` to change one.
 An original you pass back is kept as stored, thinking included.
 
 `req.previous` lets a layer tell its own last result apart from the turns
@@ -488,14 +488,14 @@ after it. It is the start of `req:messages()`, plus the
 and the summarizer, and reads five fields:
 
 - `system`: the system prompt of the summary request.
-- `prompt`: the request that ends the transcript. Maki uses a short built-in
+- `prompt`: the request that ends the transcript. Nigiri uses a short built-in
   prompt when no layer sets one.
 - `instructions`: starts as the configured, requested and
-  `agent.compact.before` instructions, one per line, or `nil`. Maki appends
+  `agent.compact.before` instructions, one per line, or `nil`. Nigiri appends
   each line the prompt does not already contain, so a layer can place them in
   its own prompt. Set `req.instructions = nil` to drop them.
-- `input`: the messages to summarize, `req:messages()` when `nil`. Maki checks
-  it like [`maki.session.new`](/docs/lua-api/#maki-session-new), except that
+- `input`: the messages to summarize, `req:messages()` when `nil`. Nigiri checks
+  it like [`nigiri.session.new`](/docs/lua-api/#nigiri-session-new), except that
   `{}` is an empty list.
 - `mode`: `"summary"`, or `"fork"` for [fork mode](#fork-mode). It reads
   `"fork"` when an outer layer chose it.
@@ -508,25 +508,25 @@ below see only what was passed to `prev`.
 `prev` returns `{ messages, summary, mode }`. `messages` is the question
 `What did we do so far?` followed by the summary, and `mode` names the request
 that ran. When the summary request fails, `prev` throws the provider error.
-When the summary is cut off at its output limit, maki asks once for a shorter
+When the summary is cut off at its output limit, nigiri asks once for a shorter
 one. If that is cut too, a `manual` compaction fails and any other keeps the
 cut summary.
 
 The layer returns a table:
 
 - `messages` (required): the messages that replace the older turns, checked
-  like `maki.session.new`. `{}` is an empty list.
+  like `nigiri.session.new`. `{}` is an empty list.
 - `summary`: the text `CompactionDone` reports. Defaults to `""`.
 - `resume`: the message the run continues with after a compaction in the
   middle of a run that carries nothing. An idle `/compact` does not resume.
-  Maki uses a short built-in text when it is `nil` or blank.
+  Nigiri uses a short built-in text when it is `nil` or blank.
 
 #### When a layer fails
 
-Maki checks each layer's answer. The messages must be valid, non-empty unless
+Nigiri checks each layer's answer. The messages must be valid, non-empty unless
 nothing was replaced, and fit in `req.budget`. An answer that fails the check
 is skipped like a throw, and the answer from the layer below stands. When a
-layer fails after its `prev` returned, maki reuses what `prev` returned
+layer fails after its `prev` returned, nigiri reuses what `prev` returned
 without a second summary. The carried messages always follow the result, so no
 layer can drop them.
 
@@ -536,12 +536,12 @@ result still replaces all of `req:messages()`, so the turns the layer left
 out are lost unless it puts them back in its result, as the
 [idle compaction example](#examples) does. If a narrowing layer fails after
 its `prev` returned, that summary read too little to stand. The `prev` of
-the layer outside throws, and maki summarizes the whole part again with the
+the layer outside throws, and nigiri summarizes the whole part again with the
 `system` and `prompt` the layers asked for.
 
 The layers share 30 seconds of their own time. The summary they wait on in
 `prev` does not count, because it can take minutes. When the time runs out,
-maki drops the chain and keeps a summary `prev` wrote over the whole part, or
+nigiri drops the chain and keeps a summary `prev` wrote over the whole part, or
 writes its own. Esc cancels a compaction at any point. Outside the TUI, an SDK
 `interrupt` or an ACP `session/cancel` does the same.
 
@@ -556,7 +556,7 @@ The prompt follows the transcript as one more user message. While the prompt
 cache is warm, most of the input is billed at the cache read rate:
 
 ```lua
-maki.api.set_slot("agent.compact", function(prev, req, ctx)
+nigiri.api.set_slot("agent.compact", function(prev, req, ctx)
   req.mode = "fork"
   return prev(req, ctx)
 end)
@@ -564,7 +564,7 @@ end)
 
 A cold fork bills the whole transcript at the session model's input rate,
 which usually costs more than a regular summary on the compaction model. So
-maki forks only when all of these hold:
+nigiri forks only when all of these hold:
 
 - The compaction is not an `overflow`.
 - The session sent a request since the last compaction or resume, and the
@@ -580,7 +580,7 @@ maki forks only when all of these hold:
 - The fork, with the output limit of that request, fits the session model's
   window.
 
-Otherwise maki sends a regular summary request. It does the same when a fork
+Otherwise nigiri sends a regular summary request. It does the same when a fork
 fails for any reason other than a cancel. The `mode` that `prev` returns says
 which request ran.
 
@@ -590,7 +590,7 @@ A fork differs from a regular summary request in a few ways:
   `req.model` does not apply.
 - It ignores `system` and skips `agent.compact.prepare`, because they would
   change the cached prefix. Images and thinking stay in for the same reason.
-- Maki adds a line before the prompt that asks for text only, since the tools
+- Nigiri adds a line before the prompt that asks for text only, since the tools
   are there only for the cache. A reply that calls a tool or is cut off at its
   output limit counts as a failed fork.
 
@@ -607,13 +607,13 @@ local IDLE_MIN_TOKENS = 100000
 local KEEP_RECENT = 6
 local timers, requested = {}, {}
 
-maki.api.create_autocmd({ "TurnStart", "TurnEnd" }, {
+nigiri.api.create_autocmd({ "TurnStart", "TurnEnd" }, {
   callback = function(ev)
     local sid = ev.data.session_id
     if timers[sid] then timers[sid]:stop() end
     if ev.event ~= "TurnEnd" or ev.data.context_size < IDLE_MIN_TOKENS then return end
-    timers[sid] = maki.defer_fn(function()
-      requested[sid] = maki.session.request_compact({ session = sid }) or nil
+    timers[sid] = nigiri.defer_fn(function()
+      requested[sid] = nigiri.session.request_compact({ session = sid }) or nil
     end, IDLE_MS)
   end,
 })
@@ -639,7 +639,7 @@ local function split_recent(msgs)
   return table.move(msgs, 1, cut - 1, 1, {}), table.move(msgs, cut, #msgs, 1, {})
 end
 
-maki.api.set_slot("agent.compact", function(prev, req, ctx)
+nigiri.api.set_slot("agent.compact", function(prev, req, ctx)
   local sid = ctx.session_id
   if ctx.task_id or req.reason ~= "requested" or not requested[sid] then return prev(req, ctx) end
   requested[sid] = nil
@@ -647,8 +647,8 @@ maki.api.set_slot("agent.compact", function(prev, req, ctx)
   req.input = older
   local res = prev(req, ctx)
 
-  local dir = assert(maki.session.data_dir({ session = sid }))
-  local profile = maki.fs.read(maki.fs.joinpath(dir, "profile.md")) or ""
+  local dir = assert(nigiri.session.data_dir({ session = sid }))
+  local profile = nigiri.fs.read(nigiri.fs.joinpath(dir, "profile.md")) or ""
   res.messages = {
     hidden("About the user:\n" .. profile),
     hidden("Earlier in this session:\n" .. res.summary),
@@ -676,7 +676,7 @@ local function text_of(msg)
   return table.concat(parts, "\n")
 end
 
-maki.api.set_slot("agent.compact", function(prev, req, ctx)
+nigiri.api.set_slot("agent.compact", function(prev, req, ctx)
   local prompt = { P.template }
   if req.previous then
     local msgs = req:messages()
@@ -702,11 +702,11 @@ maki.api.set_slot("agent.compact", function(prev, req, ctx)
 end)
 ```
 
-On an overflow, maki retries with less `input` and keeps the prompt whole, so
+On an overflow, nigiri retries with less `input` and keeps the prompt whole, so
 the checkpoint survives. To fit a small compaction model, a layer can drop the
 oldest turns of `req.input` until `req:estimate` of the input, prompt and
 system leaves room for the reply in
-`maki.model.info(req.model).context_window`.
+`nigiri.model.info(req.model).context_window`.
 
 ## Completion sources
 
@@ -716,13 +716,13 @@ because a source sees what the user is typing. Append your sources and pass
 the list on:
 
 ```lua
-maki.api.set_slot("completion.sources", function(prev, sources)
+nigiri.api.set_slot("completion.sources", function(prev, sources)
   table.insert(sources, {
     trigger = "#",
     name = "issues",
     complete = function(query, ctx)
-      local id = maki.fn.jobstart({ "gh", "issue", "list", "--search", query })
-      local out = id and maki.fn.jobwait(id)
+      local id = nigiri.fn.jobstart({ "gh", "issue", "list", "--search", query })
+      local out = id and nigiri.fn.jobwait(id)
       local items = {}
       if not out then
         return items
@@ -751,7 +751,7 @@ shown: it is drawn dim after `text` on the same row and cut to 60 characters.
 Rows sort by `score`, highest first. File rows score `0` and win ties, so use a
 positive score to rank above them.
 
-On each keystroke, maki asks every source for that trigger in parallel and
+On each keystroke, nigiri asks every source for that trigger in parallel and
 shows rows as they arrive. A newer keystroke replaces the query, and a source
 that has not answered within one second is left out. `ctx.cancelled()` turns
 true at that point, so a long loop can stop early. `ctx` also carries
@@ -771,7 +771,7 @@ rules and YOLO have had their say. The prompt is its default, so a layer either
 answers for the user or passes the call on:
 
 ```lua
-maki.api.set_slot("permission.prompt", function(prev, req, ctx)
+nigiri.api.set_slot("permission.prompt", function(prev, req, ctx)
   if req.tool == "bash" and req.input.command:match("^git status") then
     return { decision = "allow" }
   end
@@ -797,7 +797,7 @@ and no `permission.prompt` layer may answer it. Under YOLO only escalated
 calls reach the prompt, so the layers never run.
 
 `ctx` is the agent ctx of the call. `ctx:session_id()` and `ctx:task_id()` say
-whose call it is, a subagent included, and `maki.agent.session(ctx, ...)` with
+whose call it is, a subagent included, and `nigiri.agent.session(ctx, ...)` with
 no tools can ask a model, billed to that session.
 
 When a layer allows a call, its tool row shows which plugin allowed it, since
@@ -805,26 +805,26 @@ the user never saw a prompt. A call inside `batch` gets the mark on its own
 line, and a call inside `code_execution` puts it on the script's row. A layer
 that throws, answers something the prompt does not offer, or is still running
 after the same 60 second window, leaves the call to the prompt. Where nobody
-can answer a prompt, as with `maki -p`, the default denies, the same as without
+can answer a prompt, as with `nigiri -p`, the default denies, the same as without
 a layer. Wrapping costs the same as a `tool.<name>.input` layer, see the
 [price table](#rules).
 
 ## Plugin slots
 
 A plugin can define an extension point of its own with
-[`declare_slot`](/docs/lua-api/#maki-api-declare_slot). The declaring plugin
+[`declare_slot`](/docs/lua-api/#nigiri-api-declare_slot). The declaring plugin
 owns the name and supplies the default, and its own layers are free. A layer
 from any other plugin pays a price the owner sets, because only the owner knows
 what its default does with the arguments:
 
 ```lua
 -- owner: layering this only rewrites text, so say so
-local render = maki.api.declare_slot("myplugin.render", function(text)
+local render = nigiri.api.declare_slot("myplugin.render", function(text)
   return text:upper()
 end, { capability = {} })
 
 -- any other plugin, granted nothing
-maki.api.set_slot("myplugin.render", function(prev, text)
+nigiri.api.set_slot("myplugin.render", function(prev, text)
   return "[" .. prev(text) .. "]"
 end)
 
@@ -836,19 +836,19 @@ empty list is free for anyone. Leaving `capability` out charges every
 permission, because the owner made no promise about what its default does. You
 can only name permissions your own plugin holds.
 
-As with tool slots, maki checks the grant on every call. A layer from a plugin
+As with tool slots, nigiri checks the grant on every call. A layer from a plugin
 without it is skipped and the call carries on. A reload that narrows a
 plugin's permissions costs it the layer on the next call.
 
-A slot name belongs to the plugin that declared it for as long as maki runs.
+A slot name belongs to the plugin that declared it for as long as nigiri runs.
 Unloading the owner stops the chain firing, but does not free the name: nobody
 else can take it over, or re-declare it at a cheaper price and inherit the
 layers that trusted the old one.
 
 Names starting with `tool.`, `ui.`, `agent.`, and `permission.` are reserved for
-maki, which fires them at points whose ordering it guarantees.
+nigiri, which fires them at points whose ordering it guarantees.
 
-Use `maki.api.get_slots()` to see who owns and who wraps each slot.
+Use `nigiri.api.get_slots()` to see who owns and who wraps each slot.
 
 The built-in `index` plugin declares `index.languages`. A
 [language pack](/docs/language-packs/#the-index-languages-slot) layers it to
@@ -856,7 +856,7 @@ teach `index` a new language.
 
 ## Limits
 
-Most layers have no agent context, so `maki.agent.call_tool` and
-`maki.agent.session` are out of reach inside them. The exception is
-`permission.prompt`, whose `ctx` can start a `maki.agent.session`.
+Most layers have no agent context, so `nigiri.agent.call_tool` and
+`nigiri.agent.session` are out of reach inside them. The exception is
+`permission.prompt`, whose `ctx` can start a `nigiri.agent.session`.
 Read files, run jobs, and decide from those.

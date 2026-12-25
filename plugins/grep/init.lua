@@ -1,8 +1,8 @@
-local truncate = require("maki.truncate")
-local ToolView = require("maki.tool_view")
-local shorten_path = require("maki.shorten_path")
-local color = require("maki.color")
-local output_limits = require("maki.output_limits")
+local truncate = require("nigiri.truncate")
+local ToolView = require("nigiri.tool_view")
+local shorten_path = require("nigiri.shorten_path")
+local color = require("nigiri.color")
+local output_limits = require("nigiri.output_limits")
 
 local NO_MATCHES = "No files found"
 local COUNT_TOTAL = "%d %s in %d %s"
@@ -18,7 +18,7 @@ local function plural(n, word)
   return n == 1 and word or word .. "s"
 end
 
-local opts = maki.api.register_options(output_limits.extend({
+local opts = nigiri.api.register_options(output_limits.extend({
   search_result_limit = {
     default = 100,
     min = 10,
@@ -120,7 +120,7 @@ local function apply_grep_highlights(hl_tasks, view)
       texts[#texts + 1] = fl.text
     end
 
-    local highlighted = maki.ui.highlight(table.concat(texts, "\n"), task.ext, { independent = true })
+    local highlighted = nigiri.ui.highlight(table.concat(texts, "\n"), task.ext, { independent = true })
     if highlighted then
       for i, fl in ipairs(task.lines) do
         local hl_spans = highlighted[i]
@@ -135,7 +135,7 @@ local function apply_grep_highlights(hl_tasks, view)
 end
 
 local function build_grep_view(entries, ctx)
-  local buf = maki.ui.buf()
+  local buf = nigiri.ui.buf()
   local view = ToolView.new(buf, grep_view_opts(ctx))
 
   local max_nr = 0
@@ -194,7 +194,7 @@ end
 local function parse_llm_output(text)
   local entries = {}
   local current
-  for _, line in ipairs(maki.split(text, "\n")) do
+  for _, line in ipairs(nigiri.split(text, "\n")) do
     local path = line:match("^(%S.+):$")
     if path then
       current = { path = path, groups = { { lines = {} } } }
@@ -221,12 +221,12 @@ local function parse_llm_output(text)
   return entries
 end
 
-maki.api.register_prompt_hint({
+nigiri.api.register_prompt_hint({
   slot = "tool_usage",
   content = "- Use the **grep** tool when searching for specific content across files.",
 })
 
-maki.api.register_tool({
+nigiri.api.register_tool({
   name = "grep",
   permission = "fs_read",
   kind = "search",
@@ -260,7 +260,7 @@ maki.api.register_tool({
   },
 
   header = function(input)
-    local buf = maki.ui.buf()
+    local buf = nigiri.ui.buf()
     local pattern = (input.pattern or ""):gsub('"$', "")
     local spans = { { pattern, "tool" } }
     if input.include then
@@ -292,7 +292,7 @@ maki.api.register_tool({
 
     if input.count then
       local counts, count_err =
-        maki.fs.grep_count(pattern, { path = input.path, include = input.include, exclude = input.exclude })
+        nigiri.fs.grep_count(pattern, { path = input.path, include = input.include, exclude = input.exclude })
       if not counts then
         return { llm_output = "error: " .. tostring(count_err), is_error = true }
       end
@@ -307,7 +307,7 @@ maki.api.register_tool({
 
     local max_line_bytes = output_limits.line_bytes(opts, ctx)
 
-    local entries, err, omitted = maki.fs.grep(pattern, {
+    local entries, err, omitted = nigiri.fs.grep(pattern, {
       path = input.path,
       include = input.include,
       exclude = input.exclude,

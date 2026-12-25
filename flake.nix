@@ -1,5 +1,5 @@
 {
-  description = "Maki - AI coding agent";
+  description = "Nigiri - AI coding agent";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -59,7 +59,7 @@
       # The minimal toolchain skips rust-docs, clippy and rustfmt, which no build
       # needs. Dependencies are built without the `cargo check` and `cargo test
       # --no-run` passes crane runs by default: no build here runs tests.
-      mkMaki =
+      mkNigiri =
         pkgs: profile:
         let
           craneLib = mkCraneLib pkgs (toolchains: toolchains.minimal);
@@ -70,7 +70,7 @@
             CARGO_PROFILE = profile;
             doCheck = false;
             # cmake only installs wasmtime's C headers for tree-sitter's Wasm
-            # support. Its setup hook would try to configure maki itself.
+            # support. Its setup hook would try to configure nigiri itself.
             nativeBuildInputs = with pkgs; [
               cmake
               pkg-config
@@ -93,7 +93,7 @@
               commonArgs // { buildPhaseCargoCommand = "cargoWithProfile build --locked"; }
             );
             cargoExtraArgs = "--package ${packageName}";
-            MAKI_DISABLE_UPDATE = "1";
+            NIGIRI_DISABLE_UPDATE = "1";
           }
         );
 
@@ -143,13 +143,13 @@
         '';
     in
     {
-      packages = forEachSystem (_: pkgs: { default = mkMaki pkgs "release"; });
+      packages = forEachSystem (_: pkgs: { default = mkNigiri pkgs "release"; });
 
       checks = forEachSystem (
         _: pkgs: {
           # Catches what only breaks under Nix (source filter, vendoring, native
           # inputs) in a fraction of the time of the fat LTO release build.
-          build = mkMaki pkgs "dev";
+          build = mkNigiri pkgs "dev";
           git-dep-hashes =
             if missingGitDepHashes == [ ] && staleGitDepHashes == [ ] then
               pkgs.runCommandLocal "git-dep-hashes" { } "touch $out"

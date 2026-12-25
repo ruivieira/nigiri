@@ -2253,6 +2253,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "fallible-iterator"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2acce4a10f12dc2fb14a218589d4f1f62ef011b2d0cc4b3cb1bba8e94da14649"
+
+[[package]]
+name = "fallible-streaming-iterator"
+version = "0.1.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a"
+
+[[package]]
 name = "fancy-regex"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2759,6 +2771,15 @@ dependencies = [
  "foldhash 0.2.0",
  "serde",
  "serde_core",
+]
+
+[[package]]
+name = "hashlink"
+version = "0.12.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8fe4badf6aa94b0c8888a01da97c6c5b5757556ca683880f3bc77ff3ca3d2aae"
+dependencies = [
+ "hashbrown 0.17.2",
 ]
 
 [[package]]
@@ -3690,6 +3711,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "libsqlite3-sys"
+version = "0.39.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "14a5f01b87b92705d07b433c06f96cbc764637d81a0bffb5734ce17cf0f9a2b3"
+dependencies = [
+ "cc",
+ "pkg-config",
+ "vcpkg",
+]
+
+[[package]]
 name = "line-clipping"
 version = "0.3.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3790,418 +3822,6 @@ name = "mach2"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dae608c151f68243f2b000364e1f7b186d9c29845f7d2d85bd31b9ad77ad552b"
-
-[[package]]
-name = "maki"
-version = "0.8.2"
-dependencies = [
- "clap",
- "color-eyre",
- "futures",
- "insta",
- "jiff 1.1.0",
- "libc",
- "maki-acp",
- "maki-agent",
- "maki-config",
- "maki-lua",
- "maki-otel",
- "maki-providers",
- "maki-storage",
- "maki-ui",
- "reqwest",
- "rustix 1.1.6",
- "serde",
- "serde_json",
- "tempfile",
- "test-case",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "unicode-width",
- "uuid",
-]
-
-[[package]]
-name = "maki-acp"
-version = "0.8.2"
-dependencies = [
- "agent-client-protocol-schema",
- "color-eyre",
- "futures",
- "insta",
- "jiff 1.1.0",
- "maki-agent",
- "maki-config",
- "maki-otel",
- "maki-providers",
- "maki-storage",
- "serde",
- "serde_json",
- "tempfile",
- "test-case",
- "tokio",
- "tokio-util",
- "tracing",
-]
-
-[[package]]
-name = "maki-agent"
-version = "0.8.2"
-dependencies = [
- "arc-swap",
- "async-trait",
- "bitflags 2.13.2",
- "futures",
- "grep-regex",
- "grep-searcher",
- "ignore",
- "jiff 1.1.0",
- "maki-config",
- "maki-otel",
- "maki-providers",
- "maki-storage",
- "nucleo-matcher",
- "oauth2",
- "rcgen",
- "regex",
- "reqwest",
- "rmcp",
- "rustix 1.1.6",
- "serde",
- "serde-saphyr",
- "serde_json",
- "serde_path_to_error",
- "sha2 0.11.3",
- "similar 3.2.1",
- "strum",
- "tempfile",
- "test-case",
- "thiserror 2.0.21",
- "tokio",
- "tokio-rustls",
- "tokio-util",
- "toml 1.2.3+spec-1.1.0",
- "toml_edit",
- "tracing",
- "unicode-segmentation",
- "url",
-]
-
-[[package]]
-name = "maki-config"
-version = "0.8.2"
-dependencies = [
- "arc-swap",
- "dotenvy",
- "globset",
- "inventory",
- "maki-config-macro",
- "maki-storage",
- "serde",
- "serde_json",
- "strum",
- "tempfile",
- "test-case",
- "thiserror 2.0.21",
- "toml 1.2.3+spec-1.1.0",
- "toml_edit",
- "tracing",
-]
-
-[[package]]
-name = "maki-config-macro"
-version = "0.8.2"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 3.0.10",
-]
-
-[[package]]
-name = "maki-docgen"
-version = "0.8.2"
-dependencies = [
- "maki-agent",
- "maki-config",
- "maki-lua",
- "maki-providers",
- "maki-ui",
- "regex",
- "serde_json",
- "test-case",
- "tokio",
-]
-
-[[package]]
-name = "maki-highlight"
-version = "0.8.2"
-dependencies = [
- "arc-swap",
- "serde_json",
- "syntect",
- "test-case",
- "tokio",
- "tracing",
- "two-face",
-]
-
-[[package]]
-name = "maki-interpreter"
-version = "0.8.2"
-dependencies = [
- "getrandom 0.4.3",
- "monty",
- "monty-types",
- "serde_json",
- "tempfile",
- "test-case",
- "thiserror 2.0.21",
- "tracing",
-]
-
-[[package]]
-name = "maki-lua"
-version = "0.8.2"
-dependencies = [
- "arc-swap",
- "base64 0.23.1",
- "criterion",
- "crossterm",
- "fastrand",
- "futures",
- "htmd",
- "image",
- "include_dir",
- "insta",
- "jiff 1.1.0",
- "jsonschema",
- "maki-agent",
- "maki-config",
- "maki-highlight",
- "maki-interpreter",
- "maki-lua-macro",
- "maki-markdown",
- "maki-pack",
- "maki-providers",
- "maki-storage",
- "mlua",
- "nucleo-matcher",
- "pin-project-lite",
- "regex",
- "reqwest",
- "rustix 1.1.6",
- "semver",
- "serde",
- "serde-saphyr",
- "serde-value",
- "serde_json",
- "sha2 0.11.3",
- "shell-words",
- "socket2",
- "strum",
- "tempfile",
- "test-case",
- "thiserror 2.0.21",
- "tokio",
- "tokio-util",
- "toml 1.2.3+spec-1.1.0",
- "tracing",
- "tree-sitter",
- "tree-sitter-bash",
- "tree-sitter-c",
- "tree-sitter-c-sharp",
- "tree-sitter-cpp",
- "tree-sitter-go",
- "tree-sitter-java",
- "tree-sitter-javascript",
- "tree-sitter-json",
- "tree-sitter-language",
- "tree-sitter-lua",
- "tree-sitter-md",
- "tree-sitter-php",
- "tree-sitter-python",
- "tree-sitter-rust",
- "tree-sitter-toml-ng",
- "tree-sitter-typescript",
- "tree-sitter-yaml",
- "unicode-segmentation",
- "unicode-width",
- "url",
- "wasmparser",
- "wasmtime",
- "zstd",
-]
-
-[[package]]
-name = "maki-lua-macro"
-version = "0.8.2"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 3.0.10",
-]
-
-[[package]]
-name = "maki-markdown"
-version = "0.8.2"
-dependencies = [
- "fastrand",
- "maki-highlight",
- "syntect",
- "test-case",
- "unicode-segmentation",
- "unicode-width",
-]
-
-[[package]]
-name = "maki-otel"
-version = "0.8.2"
-dependencies = [
- "http",
- "maki-config",
- "opentelemetry",
- "opentelemetry-otlp",
- "opentelemetry-proto",
- "opentelemetry_sdk",
- "percent-encoding",
- "serde_json",
- "test-case",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "maki-pack"
-version = "0.8.2"
-dependencies = [
- "maki-storage",
- "serde",
- "serde_json",
- "tempfile",
- "test-case",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "maki-providers"
-version = "0.8.2"
-dependencies = [
- "arc-swap",
- "aws-config",
- "aws-credential-types",
- "aws-sigv4",
- "base64 0.23.1",
- "bytes",
- "fastrand",
- "futures",
- "getrandom 0.4.3",
- "image",
- "indexmap 2.14.2",
- "insta",
- "inventory",
- "jiff 1.1.0",
- "keyring",
- "maki-config",
- "maki-storage",
- "percent-encoding",
- "rcgen",
- "reqwest",
- "rustls",
- "rustls-native-certs",
- "rustls-platform-verifier",
- "rustls-webpki",
- "serde",
- "serde-saphyr",
- "serde_json",
- "sha2 0.11.3",
- "sse-stream 0.3.0",
- "strum",
- "tempfile",
- "test-case",
- "thiserror 2.0.21",
- "tokio",
- "toml 1.2.3+spec-1.1.0",
- "tracing",
- "tracing-subscriber",
- "url",
- "webbrowser",
-]
-
-[[package]]
-name = "maki-storage"
-version = "0.8.2"
-dependencies = [
- "arc-swap",
- "bs58",
- "etcetera",
- "futures",
- "getrandom 0.4.3",
- "insta",
- "reqwest",
- "serde",
- "serde_json",
- "tempfile",
- "test-case",
- "thiserror 2.0.21",
- "tokio",
- "tokio-util",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "maki-ui"
-version = "0.8.2"
-dependencies = [
- "arboard",
- "arc-swap",
- "base64 0.23.1",
- "color-eyre",
- "criterion",
- "crossterm",
- "fastrand",
- "futures",
- "getrandom 0.4.3",
- "image",
- "insta",
- "jiff 1.1.0",
- "libc",
- "maki-agent",
- "maki-config",
- "maki-highlight",
- "maki-lua",
- "maki-markdown",
- "maki-otel",
- "maki-providers",
- "maki-storage",
- "notify",
- "notify-rust",
- "nucleo",
- "nucleo-matcher",
- "ratatui",
- "ratatui-image",
- "rustix 1.1.6",
- "serde",
- "serde_json",
- "shell-words",
- "strum",
- "syntect",
- "tempfile",
- "termini",
- "test-case",
- "tokio",
- "tokio-util",
- "toml 1.2.3+spec-1.1.0",
- "tracing",
- "unicode-segmentation",
- "unicode-width",
- "windows-sys 0.101.0",
-]
 
 [[package]]
 name = "manyhow"
@@ -4483,6 +4103,454 @@ name = "new_debug_unreachable"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
+
+[[package]]
+name = "nigiri"
+version = "0.0.1"
+dependencies = [
+ "clap",
+ "color-eyre",
+ "futures",
+ "insta",
+ "jiff 1.1.0",
+ "libc",
+ "nigiri-acp",
+ "nigiri-agent",
+ "nigiri-config",
+ "nigiri-lua",
+ "nigiri-otel",
+ "nigiri-providers",
+ "nigiri-python",
+ "nigiri-storage",
+ "nigiri-ui",
+ "reqwest",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "test-case",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "unicode-width",
+ "uuid",
+]
+
+[[package]]
+name = "nigiri-acp"
+version = "0.0.1"
+dependencies = [
+ "agent-client-protocol-schema",
+ "color-eyre",
+ "futures",
+ "insta",
+ "jiff 1.1.0",
+ "nigiri-agent",
+ "nigiri-config",
+ "nigiri-otel",
+ "nigiri-providers",
+ "nigiri-storage",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "test-case",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
+name = "nigiri-agent"
+version = "0.0.1"
+dependencies = [
+ "arc-swap",
+ "async-trait",
+ "bitflags 2.13.2",
+ "futures",
+ "grep-regex",
+ "grep-searcher",
+ "ignore",
+ "jiff 1.1.0",
+ "nigiri-config",
+ "nigiri-otel",
+ "nigiri-providers",
+ "nigiri-storage",
+ "nucleo-matcher",
+ "oauth2",
+ "rcgen",
+ "regex",
+ "reqwest",
+ "rmcp",
+ "rustix 1.1.6",
+ "serde",
+ "serde-saphyr",
+ "serde_json",
+ "serde_path_to_error",
+ "sha2 0.11.3",
+ "similar 3.2.1",
+ "strum",
+ "tempfile",
+ "test-case",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "tokio-util",
+ "toml 1.2.3+spec-1.1.0",
+ "toml_edit",
+ "tracing",
+ "unicode-segmentation",
+ "url",
+]
+
+[[package]]
+name = "nigiri-config"
+version = "0.0.1"
+dependencies = [
+ "arc-swap",
+ "dotenvy",
+ "globset",
+ "inventory",
+ "nigiri-config-macro",
+ "nigiri-storage",
+ "serde",
+ "serde_json",
+ "strum",
+ "tempfile",
+ "test-case",
+ "thiserror 2.0.21",
+ "toml 1.2.3+spec-1.1.0",
+ "toml_edit",
+ "tracing",
+]
+
+[[package]]
+name = "nigiri-config-macro"
+version = "0.0.1"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
+name = "nigiri-docgen"
+version = "0.0.1"
+dependencies = [
+ "nigiri-agent",
+ "nigiri-config",
+ "nigiri-lua",
+ "nigiri-providers",
+ "nigiri-ui",
+ "regex",
+ "serde_json",
+ "test-case",
+ "tokio",
+]
+
+[[package]]
+name = "nigiri-highlight"
+version = "0.0.1"
+dependencies = [
+ "arc-swap",
+ "serde_json",
+ "syntect",
+ "test-case",
+ "tokio",
+ "tracing",
+ "two-face",
+]
+
+[[package]]
+name = "nigiri-interpreter"
+version = "0.0.1"
+dependencies = [
+ "getrandom 0.4.3",
+ "monty",
+ "monty-types",
+ "serde_json",
+ "tempfile",
+ "test-case",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "nigiri-lua"
+version = "0.0.1"
+dependencies = [
+ "arc-swap",
+ "base64 0.23.1",
+ "criterion",
+ "crossterm",
+ "fastrand",
+ "futures",
+ "htmd",
+ "image",
+ "include_dir",
+ "insta",
+ "jiff 1.1.0",
+ "jsonschema",
+ "mlua",
+ "nigiri-agent",
+ "nigiri-config",
+ "nigiri-highlight",
+ "nigiri-interpreter",
+ "nigiri-lua-macro",
+ "nigiri-markdown",
+ "nigiri-pack",
+ "nigiri-providers",
+ "nigiri-script",
+ "nigiri-storage",
+ "nucleo-matcher",
+ "pin-project-lite",
+ "regex",
+ "reqwest",
+ "rustix 1.1.6",
+ "semver",
+ "serde",
+ "serde-saphyr",
+ "serde-value",
+ "serde_json",
+ "sha2 0.11.3",
+ "shell-words",
+ "socket2",
+ "strum",
+ "tempfile",
+ "test-case",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "toml 1.2.3+spec-1.1.0",
+ "tracing",
+ "tree-sitter",
+ "tree-sitter-bash",
+ "tree-sitter-c",
+ "tree-sitter-c-sharp",
+ "tree-sitter-cpp",
+ "tree-sitter-go",
+ "tree-sitter-java",
+ "tree-sitter-javascript",
+ "tree-sitter-json",
+ "tree-sitter-language",
+ "tree-sitter-lua",
+ "tree-sitter-md",
+ "tree-sitter-php",
+ "tree-sitter-python",
+ "tree-sitter-rust",
+ "tree-sitter-toml-ng",
+ "tree-sitter-typescript",
+ "tree-sitter-yaml",
+ "unicode-segmentation",
+ "unicode-width",
+ "url",
+ "wasmparser",
+ "wasmtime",
+ "zstd",
+]
+
+[[package]]
+name = "nigiri-lua-macro"
+version = "0.0.1"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
+name = "nigiri-markdown"
+version = "0.0.1"
+dependencies = [
+ "fastrand",
+ "nigiri-highlight",
+ "syntect",
+ "test-case",
+ "unicode-segmentation",
+ "unicode-width",
+]
+
+[[package]]
+name = "nigiri-otel"
+version = "0.0.1"
+dependencies = [
+ "http",
+ "nigiri-config",
+ "opentelemetry",
+ "opentelemetry-otlp",
+ "opentelemetry-proto",
+ "opentelemetry_sdk",
+ "percent-encoding",
+ "serde_json",
+ "test-case",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "nigiri-pack"
+version = "0.0.1"
+dependencies = [
+ "nigiri-storage",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "test-case",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "nigiri-providers"
+version = "0.0.1"
+dependencies = [
+ "arc-swap",
+ "aws-config",
+ "aws-credential-types",
+ "aws-sigv4",
+ "base64 0.23.1",
+ "bytes",
+ "fastrand",
+ "futures",
+ "getrandom 0.4.3",
+ "image",
+ "indexmap 2.14.2",
+ "insta",
+ "inventory",
+ "jiff 1.1.0",
+ "keyring",
+ "nigiri-config",
+ "nigiri-storage",
+ "percent-encoding",
+ "rcgen",
+ "reqwest",
+ "rustls",
+ "rustls-native-certs",
+ "rustls-platform-verifier",
+ "rustls-webpki",
+ "serde",
+ "serde-saphyr",
+ "serde_json",
+ "sha2 0.11.3",
+ "sse-stream 0.3.0",
+ "strum",
+ "tempfile",
+ "test-case",
+ "thiserror 2.0.21",
+ "tokio",
+ "toml 1.2.3+spec-1.1.0",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "webbrowser",
+]
+
+[[package]]
+name = "nigiri-python"
+version = "0.0.1"
+dependencies = [
+ "nigiri-agent",
+ "pyo3",
+ "serde_json",
+ "tempfile",
+ "test-case",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
+name = "nigiri-script"
+version = "0.0.1"
+dependencies = [
+ "nigiri-agent",
+ "nigiri-config",
+ "nigiri-providers",
+ "nigiri-storage",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "test-case",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
+name = "nigiri-storage"
+version = "0.0.1"
+dependencies = [
+ "arc-swap",
+ "bs58",
+ "etcetera",
+ "futures",
+ "getrandom 0.4.3",
+ "insta",
+ "jiff 1.1.0",
+ "reqwest",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "test-case",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "nigiri-ui"
+version = "0.0.1"
+dependencies = [
+ "arboard",
+ "arc-swap",
+ "base64 0.23.1",
+ "color-eyre",
+ "criterion",
+ "crossterm",
+ "fastrand",
+ "futures",
+ "getrandom 0.4.3",
+ "image",
+ "insta",
+ "jiff 1.1.0",
+ "libc",
+ "nigiri-agent",
+ "nigiri-config",
+ "nigiri-highlight",
+ "nigiri-lua",
+ "nigiri-markdown",
+ "nigiri-otel",
+ "nigiri-providers",
+ "nigiri-storage",
+ "notify",
+ "notify-rust",
+ "nucleo",
+ "nucleo-matcher",
+ "ratatui",
+ "ratatui-image",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
+ "shell-words",
+ "strum",
+ "syntect",
+ "tempfile",
+ "termini",
+ "test-case",
+ "tokio",
+ "tokio-util",
+ "toml 1.2.3+spec-1.1.0",
+ "tracing",
+ "unicode-segmentation",
+ "unicode-width",
+ "windows-sys 0.101.0",
+]
 
 [[package]]
 name = "nix"
@@ -6298,6 +6366,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rsqlite-vfs"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "353b74f9810d5b085b6c42c9d86a5f0fdb795553235cdd48753b32e3809d18a7"
+dependencies = [
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ruff_python_ast"
 version = "0.0.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6431,6 +6508,21 @@ checksum = "a3b540b2b312bde02dbfd5261013e06dda9d3ecd33cb6e62f962b019903ae56c"
 dependencies = [
  "phf_codegen 0.14.0",
  "rand 0.10.4",
+]
+
+[[package]]
+name = "rusqlite"
+version = "0.41.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "da9bba6f3506135e120a6586df05be18b48d18896600646a4bec8f993d91a594"
+dependencies = [
+ "bitflags 2.13.2",
+ "fallible-iterator",
+ "fallible-streaming-iterator",
+ "hashlink",
+ "libsqlite3-sys",
+ "smallvec",
+ "sqlite-wasm-rs",
 ]
 
 [[package]]
@@ -7083,6 +7175,16 @@ checksum = "7ef958a98b9d5da290cfc78946e9f3e61e1e62a18db0d92cac0b83cc161491a9"
 dependencies = [
  "base64ct",
  "der",
+]
+
+[[package]]
+name = "sqlite-wasm-rs"
+version = "0.6.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a6cd504cecbfe7eef649988840f9a6cb768d11085efec138f8e99f160632d867"
+dependencies = [
+ "cc",
+ "rsqlite-vfs",
 ]
 
 [[package]]
@@ -8284,6 +8386,12 @@ name = "valuable"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
+
+[[package]]
+name = "vcpkg"
+version = "0.2.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 
 [[package]]
 name = "version_check"

@@ -1,0 +1,93 @@
+[package]
+name = "nigiri-lua"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+arc-swap = { workspace = true }
+base64 = { workspace = true }
+image = { workspace = true, features = ["jpeg", "gif", "webp", "bmp"] }
+crossterm = { workspace = true }
+nigiri-agent = { workspace = true }
+nigiri-config = { workspace = true }
+nigiri-highlight = { workspace = true }
+nigiri-interpreter = { workspace = true }
+nigiri-lua-macro = { workspace = true }
+nigiri-markdown = { workspace = true }
+nigiri-pack = { workspace = true }
+nigiri-script = { workspace = true }
+nigiri-providers = { workspace = true }
+mlua = { workspace = true }
+nucleo-matcher = { workspace = true }
+serde = { workspace = true }
+shell-words = { workspace = true }
+serde_json = { workspace = true }
+serde-saphyr = { workspace = true, features = ["deserialize", "serialize"] }
+serde-value = { workspace = true }
+semver = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+strum = { workspace = true }
+futures = { workspace = true }
+pin-project-lite = { workspace = true }
+tree-sitter = { workspace = true }
+tree-sitter-language = { workspace = true }
+wasmparser = { workspace = true }
+wasmtime = { workspace = true }
+zstd = { workspace = true }
+unicode-width = { workspace = true }
+unicode-segmentation = { workspace = true }
+url = { workspace = true }
+regex = { workspace = true }
+include_dir = { workspace = true }
+nigiri-storage = { workspace = true }
+reqwest = { workspace = true, features = ["socks", "gzip", "deflate"] }
+socket2 = { workspace = true }
+htmd = { workspace = true }
+jsonschema = { workspace = true }
+toml = { workspace = true }
+tree-sitter-bash = { workspace = true }
+tree-sitter-c = { workspace = true }
+tree-sitter-c-sharp = { workspace = true }
+tree-sitter-cpp = { workspace = true }
+tree-sitter-go = { workspace = true }
+tree-sitter-java = { workspace = true }
+tree-sitter-javascript = { workspace = true }
+tree-sitter-lua = { workspace = true }
+tree-sitter-md = { workspace = true }
+tree-sitter-php = { workspace = true }
+tree-sitter-python = { workspace = true }
+tree-sitter-rust = { workspace = true }
+tree-sitter-toml-ng = { workspace = true }
+tree-sitter-typescript = { workspace = true }
+tree-sitter-yaml = { workspace = true }
+tree-sitter-json = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true }
+
+[dev-dependencies]
+insta = { workspace = true }
+base64 = { workspace = true }
+criterion = { workspace = true }
+fastrand = { workspace = true }
+image = { workspace = true }
+jiff = { workspace = true }
+nigiri-agent = { workspace = true }
+tempfile = { workspace = true }
+test-case = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
+
+[[bench]]
+name = "luau_perf"
+harness = false
+
+[lints]
+workspace = true
