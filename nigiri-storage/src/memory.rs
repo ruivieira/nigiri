@@ -33,6 +33,7 @@ pub const SOURCE_REVIEW: &str = "review";
 pub const SOURCE_MIGRATED: &str = "migrated";
 
 const DB_FILE: &str = "memory.db";
+const DB_LOCK_SUFFIX: &str = ".lock";
 const SLUG_RETRIES: usize = 16;
 const BUSY_TIMEOUT_MS: u64 = 5_000;
 const MAX_TAG_CHARS: usize = 64;
@@ -484,64 +485,70 @@ impl MemoryStore {
     }
 
     pub fn update(&self, id: &str, patch: FactPatch) -> Result<Fact, MemoryError> {
-        let existing_view = self.load_existing_fact(id)?;
-        let existing = fact_from_view(existing_view.clone())
-            .ok_or_else(|| MemoryError::Invalid(format!("stored fact {id} is not a fact view")))?;
-        let title = patch
-            .title
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .unwrap_or(&existing.title)
-            .to_owned();
-        let content = patch
-            .content
-            .as_deref()
-            .map(str::trim)
-            .unwrap_or(&existing.content)
-            .to_owned();
-        let tags = match patch.tags {
-            Some(tags) => normalize_tags(&tags),
-            None => existing.tags.clone(),
-        };
-        let source = patch
-            .source
-            .filter(|source| !source.trim().is_empty())
-            .unwrap_or_else(|| existing.source.clone());
-        let scope_views = self.load_scope_views(existing.scope, existing.project_id.as_deref())?;
-        let used = scope_views
-            .iter()
-            .filter(|view| view.id.as_str() != existing.id)
-            .map(|view| fact_chars(&view.title, &view.body))
-            .sum::<usize>();
-        let new_chars = fact_chars(&title, &content);
-        let limit = self.limits.for_scope(existing.scope);
-        if used + new_chars > limit {
-            return Err(MemoryError::OverBudget(Box::new(BudgetError::new(
-                existing.scope,
-                used + new_chars,
-                limit,
-                render_fact_list(&scope_views),
-            ))));
-        }
-        let now = next_timestamp_ms();
-        let mut updated = NewView::from(existing_view);
-        updated.title = title;
-        updated.body = content;
-        updated.tags = tags;
-        updated.source = ViewSource::new(source);
-        updated.updated_at_ms = Some(now);
-        let view = self.system.put_view(updated)?;
-        fact_from_view(view)
-            .ok_or_else(|| MemoryError::Invalid(format!("stored fact {id} is not a fact view")))
+        with_db_lock(&self.db_path, || {
+            let existing_view = self.load_existing_fact(id)?;
+            let existing = fact_from_view(existing_view.clone()).ok_or_else(|| {
+                MemoryError::Invalid(format!("stored fact {id} is not a fact view"))
+            })?;
+            let title = patch
+                .title
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .unwrap_or(&existing.title)
+                .to_owned();
+            let content = patch
+                .content
+                .as_deref()
+                .map(str::trim)
+                .unwrap_or(&existing.content)
+                .to_owned();
+            let tags = match patch.tags {
+                Some(tags) => normalize_tags(&tags),
+                None => existing.tags.clone(),
+            };
+            let source = patch
+                .source
+                .filter(|source| !source.trim().is_empty())
+                .unwrap_or_else(|| existing.source.clone());
+            let scope_views =
+                self.load_scope_views(existing.scope, existing.project_id.as_deref())?;
+            let used = scope_views
+                .iter()
+                .filter(|view| view.id.as_str() != existing.id)
+                .map(|view| fact_chars(&view.title, &view.body))
+                .sum::<usize>();
+            let new_chars = fact_chars(&title, &content);
+            let limit = self.limits.for_scope(existing.scope);
+            if used + new_chars > limit {
+                return Err(MemoryError::OverBudget(Box::new(BudgetError::new(
+                    existing.scope,
+                    used + new_chars,
+                    limit,
+                    render_fact_list(&scope_views),
+                ))));
+            }
+            let now = next_timestamp_ms();
+            let mut updated = NewView::from(existing_view);
+            updated.title = title;
+            updated.body = content;
+            updated.tags = tags;
+            updated.source = ViewSource::new(source);
+            updated.updated_at_ms = Some(now);
+            let view = self.system.put_view(updated)?;
+            fact_from_view(view)
+                .ok_or_else(|| MemoryError::Invalid(format!("stored fact {id} is not a fact view")))
+        })
     }
 
     pub fn delete(&self, id: &str) -> Result<bool, MemoryError> {
-        let view_id = ViewId::new(id);
-        let Some(_) = self.load_fact_view(&view_id)? else {
-            return Ok(false);
-        };
-        Ok(self.system.delete_view(&view_id)?)
+        with_db_lock(&self.db_path, || {
+            let view_id = ViewId::new(id);
+            let Some(_) = self.load_fact_view(&view_id)? else {
+                return Ok(false);
+            };
+            Ok(self.system.delete_view(&view_id)?)
+        })
     }
 
     pub fn get(&self, id: &str) -> Result<Option<Fact>, MemoryError> {
@@ -693,6 +700,25 @@ impl MemoryStore {
         conn.busy_timeout(Duration::from_millis(BUSY_TIMEOUT_MS))?;
         Ok(conn)
     }
+}
+
+fn lock_path(db_path: &Path) -> PathBuf {
+    let mut path = db_path.as_os_str().to_os_string();
+    path.push(DB_LOCK_SUFFIX);
+    PathBuf::from(path)
+}
+
+fn with_db_lock<T>(
+    db_path: &Path,
+    f: impl FnOnce() -> Result<T, MemoryError>,
+) -> Result<T, MemoryError> {
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(lock_path(db_path))?;
+    file.lock()?;
+    f()
 }
 
 fn open_system(
@@ -1089,6 +1115,7 @@ fn parse_frontmatter_tags(header: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs::TryLockError;
 
     const PROJECT: &str = "proj-1";
     const OTHER_PROJECT: &str = "proj-2";
@@ -1170,6 +1197,30 @@ mod tests {
         assert!(store.delete(&fact.id).unwrap());
         assert!(store.get(&fact.id).unwrap().is_none());
         assert!(!store.delete(&fact.id).unwrap());
+    }
+
+    #[test]
+    fn db_write_lock_is_exclusive_across_handles() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join(DB_FILE);
+        let (locked_tx, locked_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let holder_path = db_path.clone();
+        let holder = std::thread::spawn(move || {
+            with_db_lock(&holder_path, || {
+                locked_tx.send(()).unwrap();
+                release_rx.recv().unwrap();
+                Ok(())
+            })
+        });
+        locked_rx.recv().unwrap();
+        let probe = fs::OpenOptions::new()
+            .write(true)
+            .open(lock_path(&db_path))
+            .unwrap();
+        assert!(matches!(probe.try_lock(), Err(TryLockError::WouldBlock)));
+        release_tx.send(()).unwrap();
+        holder.join().unwrap().unwrap();
     }
 
     #[test]
