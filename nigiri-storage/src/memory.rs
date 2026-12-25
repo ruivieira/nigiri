@@ -1,18 +1,26 @@
-//! SQLite-backed durable memory facts, scoped to the user or a project.
+//! Durable memory facts stored as event-memory views, scoped to the user or a
+//! project.
 //!
 //! One database at `<state_dir>/memory.db`, shared by every frontend and the
 //! CLI. All writes go through this module, so budgets and slug ids apply
-//! everywhere. Facts are ranked with FTS5 bm25, with a substring fallback for
-//! queries FTS5 cannot tokenize.
+//! everywhere. Facts are `fact` views in the event-memory SQLite backend,
+//! ranked with FTS5 bm25, with a substring fallback for queries FTS5 cannot
+//! tokenize, and rendered with the budgeted hot renderer.
 
-use std::collections::BTreeMap;
+use std::cmp::Ordering;
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::atomic::{AtomicI64, Ordering as AtomicOrdering};
 use std::time::Duration;
 
-use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
+use event_memory::{
+    BudgetedRenderer, Config as EventConfig, Error as EventError, Fts5Retrieval, HotScope,
+    MemorySystem, NewView, NoConsolidation, ProjectId, Scope as ViewScope, SqliteEventLog, View,
+    ViewFilter, ViewHit, ViewId, ViewKind, ViewQuery, ViewSource,
+};
+use jiff::Timestamp;
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 use crate::paths;
@@ -31,45 +39,47 @@ const MAX_TAG_CHARS: usize = 64;
 const MAX_SEARCH_LIMIT: usize = 100;
 const LEGACY_DIR: &str = "memories";
 const PROJECTS_DIR: &str = "projects";
-const THOUSANDS_SEP_STRIDE: usize = 3;
-const SEARCH_FALLBACK_LIMIT: usize = 50;
-
-const SCHEMA: &str = "
-CREATE TABLE IF NOT EXISTS facts (
-  id          TEXT PRIMARY KEY,
-  scope       TEXT NOT NULL CHECK (scope IN ('user', 'project')),
-  project_id  TEXT,
-  title       TEXT NOT NULL,
-  content     TEXT NOT NULL,
-  tags        TEXT NOT NULL DEFAULT '[]',
-  source      TEXT NOT NULL,
-  created_at  TEXT NOT NULL,
-  updated_at  TEXT NOT NULL,
-  version     INTEGER NOT NULL DEFAULT 1
-);
-CREATE INDEX IF NOT EXISTS facts_scope_project ON facts(scope, project_id);
-CREATE VIRTUAL TABLE IF NOT EXISTS facts_fts USING fts5(
-  title, content, tags, content='facts', content_rowid='rowid'
-);
-CREATE TRIGGER IF NOT EXISTS facts_ai AFTER INSERT ON facts BEGIN
-  INSERT INTO facts_fts(rowid, title, content, tags)
-  VALUES (new.rowid, new.title, new.content, new.tags);
-END;
-CREATE TRIGGER IF NOT EXISTS facts_ad AFTER DELETE ON facts BEGIN
-  INSERT INTO facts_fts(facts_fts, rowid, title, content, tags)
-  VALUES ('delete', old.rowid, old.title, old.content, old.tags);
-END;
-CREATE TRIGGER IF NOT EXISTS facts_au AFTER UPDATE ON facts BEGIN
-  INSERT INTO facts_fts(facts_fts, rowid, title, content, tags)
-  VALUES ('delete', old.rowid, old.title, old.content, old.tags);
-  INSERT INTO facts_fts(rowid, title, content, tags)
-  VALUES (new.rowid, new.title, new.content, new.tags);
-END;
+const LEGACY_FACTS_TABLE: &str = "facts";
+const MIGRATIONS_TABLE: &str = "
 CREATE TABLE IF NOT EXISTS migrations (
   project_id TEXT PRIMARY KEY,
   done_at    TEXT NOT NULL
 );
 ";
+
+type StoreSystem = MemorySystem<SqliteEventLog, Fts5Retrieval, NoConsolidation, BudgetedRenderer>;
+
+static LAST_TIMESTAMP_MS: AtomicI64 = AtomicI64::new(0);
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MemoryBackend {
+    #[default]
+    Sqlite,
+}
+
+impl MemoryBackend {
+    pub const ALL: [MemoryBackend; 1] = [MemoryBackend::Sqlite];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Sqlite => "sqlite",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "sqlite" => Some(Self::Sqlite),
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Display for MemoryBackend {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -159,6 +169,13 @@ impl MemoryLimits {
     }
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct MemoryStoreOptions {
+    pub db_path: Option<PathBuf>,
+    pub limits: MemoryLimits,
+    pub backend: MemoryBackend,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct RecallScopes {
     pub user: bool,
@@ -188,6 +205,17 @@ pub enum MemoryError {
     OverBudget(Box<BudgetError>),
     #[error("slug collision after {SLUG_RETRIES} attempts")]
     SlugCollision,
+}
+
+impl From<EventError> for MemoryError {
+    fn from(error: EventError) -> Self {
+        match error {
+            EventError::Io(error) => Self::Io(error),
+            EventError::Sqlite(error) => Self::Sqlite(error),
+            EventError::NotFound(message) => Self::NotFound(message),
+            other => Self::Invalid(other.to_string()),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -220,9 +248,10 @@ impl BudgetError {
 }
 
 pub struct MemoryStore {
-    conn: Mutex<Connection>,
+    system: StoreSystem,
     limits: MemoryLimits,
     state_dir: PathBuf,
+    db_path: PathBuf,
 }
 
 impl MemoryStore {
@@ -234,7 +263,13 @@ impl MemoryStore {
         state_dir: impl AsRef<Path>,
         limits: MemoryLimits,
     ) -> Result<Self, MemoryError> {
-        let store = Self::open_raw(state_dir, None, limits)?;
+        let store = Self::open_raw(
+            state_dir,
+            MemoryStoreOptions {
+                limits,
+                ..MemoryStoreOptions::default()
+            },
+        )?;
         if let Ok(cwd) = std::env::current_dir() {
             store.migrate_project(&cwd)?;
         }
@@ -259,32 +294,47 @@ impl MemoryStore {
         cwd: &Path,
         limits: MemoryLimits,
     ) -> Result<Self, MemoryError> {
-        let store = Self::open_raw(state_dir, db_path, limits)?;
+        Self::open_for_project_with_options(
+            state_dir,
+            cwd,
+            MemoryStoreOptions {
+                db_path: db_path.map(Path::to_path_buf),
+                limits,
+                backend: MemoryBackend::default(),
+            },
+        )
+    }
+
+    /// Like [`Self::open_for_project_with_db`], also selecting the backend.
+    pub fn open_for_project_with_options(
+        state_dir: impl AsRef<Path>,
+        cwd: &Path,
+        options: MemoryStoreOptions,
+    ) -> Result<Self, MemoryError> {
+        let store = Self::open_raw(state_dir, options)?;
         store.migrate_project(cwd)?;
         Ok(store)
     }
 
     fn open_raw(
         state_dir: impl AsRef<Path>,
-        db_path: Option<&Path>,
-        limits: MemoryLimits,
+        options: MemoryStoreOptions,
     ) -> Result<Self, MemoryError> {
         let state_dir = state_dir.as_ref().to_path_buf();
-        let db_path = db_path.map_or_else(|| state_dir.join(DB_FILE), Path::to_path_buf);
+        let db_path = options.db_path.unwrap_or_else(|| state_dir.join(DB_FILE));
         if let Some(parent) = db_path
             .parent()
             .filter(|parent| !parent.as_os_str().is_empty())
         {
             fs::create_dir_all(parent)?;
         }
-        let conn = Connection::open(db_path)?;
-        conn.busy_timeout(Duration::from_millis(BUSY_TIMEOUT_MS))?;
-        conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;")?;
-        conn.execute_batch(SCHEMA)?;
+        let system = open_system(&db_path, options.limits, options.backend)?;
+        migrate_legacy_facts(&db_path, &system)?;
         Ok(Self {
-            conn: Mutex::new(conn),
-            limits,
+            system,
+            limits: options.limits,
             state_dir,
+            db_path,
         })
     }
 
@@ -305,18 +355,41 @@ impl MemoryStore {
     /// Imports `*.md` notes from `dir` into the project scope once. The source
     /// files are left untouched.
     pub fn import_legacy(&self, project_id: &str, dir: &Path) -> Result<usize, MemoryError> {
-        let mut conn = self.lock();
-        let done: Option<String> = conn
-            .query_row(
-                "SELECT project_id FROM migrations WHERE project_id = ?1",
-                [project_id],
-                |row| row.get(0),
-            )
-            .optional()?;
-        if done.is_some() {
+        let conn = self.raw_connection()?;
+        conn.execute_batch(MIGRATIONS_TABLE)?;
+        let claimed = conn.execute(
+            "INSERT OR IGNORE INTO migrations (project_id, done_at) VALUES (?1, ?2)",
+            params![project_id, now_rfc3339()],
+        )?;
+        if claimed == 0 {
             return Ok(0);
         }
-        let tx = conn.transaction()?;
+        let mut created: Vec<ViewId> = Vec::new();
+        match self.import_legacy_files(project_id, dir, &mut created) {
+            Ok(imported) => Ok(imported),
+            Err(error) => {
+                for id in &created {
+                    if let Err(cleanup) = self.system.delete_view(id) {
+                        tracing::warn!(%id, error = %cleanup, "memory: failed to remove partially imported legacy fact");
+                    }
+                }
+                if let Err(cleanup) = conn.execute(
+                    "DELETE FROM migrations WHERE project_id = ?1",
+                    params![project_id],
+                ) {
+                    tracing::warn!(project_id, error = %cleanup, "memory: failed to clear legacy import marker");
+                }
+                Err(error)
+            }
+        }
+    }
+
+    fn import_legacy_files(
+        &self,
+        project_id: &str,
+        dir: &Path,
+        created: &mut Vec<ViewId>,
+    ) -> Result<usize, MemoryError> {
         let mut files: Vec<PathBuf> = match fs::read_dir(dir) {
             Ok(entries) => entries
                 .filter_map(Result::ok)
@@ -332,7 +405,6 @@ impl MemoryStore {
             Err(error) => return Err(error.into()),
         };
         files.sort();
-        let now = now_rfc3339();
         let mut imported = 0;
         for path in files {
             let Some(content) = read_legacy_file(&path) else {
@@ -344,27 +416,22 @@ impl MemoryStore {
                 .unwrap_or("memory");
             let (tags, body) = parse_legacy_note(stem, &content);
             let title = stem.to_owned();
-            let id = unique_id(&tx)?;
-            tx.execute(
-                "INSERT INTO facts (id, scope, project_id, title, content, tags, source, created_at, updated_at, version)
-                 VALUES (?1, 'project', ?2, ?3, ?4, ?5, ?6, ?7, ?7, 1)",
-                params![
-                    id,
-                    project_id,
-                    title,
-                    body.trim(),
-                    tags_json(&tags),
-                    SOURCE_MIGRATED,
-                    now,
-                ],
-            )?;
+            let id = self.unique_id()?;
+            let now = next_timestamp_ms();
+            let view = self.system.put_view(fact_new_view(NewFactView {
+                id: &id,
+                scope: Scope::Project,
+                project_id: Some(project_id),
+                title: &title,
+                content: body.trim(),
+                tags,
+                source: SOURCE_MIGRATED,
+                created_at_ms: now,
+                updated_at_ms: now,
+            }))?;
+            created.push(view.id);
             imported += 1;
         }
-        tx.execute(
-            "INSERT OR REPLACE INTO migrations (project_id, done_at) VALUES (?1, ?2)",
-            params![project_id, now],
-        )?;
-        tx.commit()?;
         Ok(imported)
     }
 
@@ -381,12 +448,10 @@ impl MemoryStore {
         } else {
             fact.source.trim()
         };
-        let mut conn = self.lock();
-        let tx = conn.transaction()?;
-        let existing = load_scope(&tx, fact.scope, project_id)?;
+        let existing = self.load_scope_views(fact.scope, project_id)?;
         let used = existing
             .iter()
-            .map(|fact| fact_chars(&fact.title, &fact.content))
+            .map(|view| fact_chars(&view.title, &view.body))
             .sum::<usize>();
         let new_chars = fact_chars(title, content);
         let limit = self.limits.for_scope(fact.scope);
@@ -398,41 +463,27 @@ impl MemoryStore {
                 render_fact_list(&existing),
             ))));
         }
-        let id = unique_id(&tx)?;
-        let now = now_rfc3339();
-        tx.execute(
-            "INSERT INTO facts (id, scope, project_id, title, content, tags, source, created_at, updated_at, version)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, 1)",
-            params![
-                id,
-                fact.scope.as_str(),
-                project_id,
-                title,
-                content,
-                tags_json(&tags),
-                source,
-                now,
-            ],
-        )?;
-        tx.commit()?;
-        Ok(Fact {
-            id,
+        let id = self.unique_id()?;
+        let now = next_timestamp_ms();
+        let view = self.system.put_view(fact_new_view(NewFactView {
+            id: &id,
             scope: fact.scope,
-            project_id: project_id.map(str::to_owned),
-            title: title.to_owned(),
-            content: content.to_owned(),
+            project_id,
+            title,
+            content,
             tags,
-            source: source.to_owned(),
-            created_at: now.clone(),
-            updated_at: now,
-            version: 1,
-        })
+            source,
+            created_at_ms: now,
+            updated_at_ms: now,
+        }))?;
+        fact_from_view(view)
+            .ok_or_else(|| MemoryError::Invalid("stored fact is not a fact view".to_owned()))
     }
 
     pub fn update(&self, id: &str, patch: FactPatch) -> Result<Fact, MemoryError> {
-        let mut conn = self.lock();
-        let tx = conn.transaction()?;
-        let existing = load_fact(&tx, id)?.ok_or_else(|| MemoryError::NotFound(id.to_owned()))?;
+        let existing_view = self.load_existing_fact(id)?;
+        let existing = fact_from_view(existing_view.clone())
+            .ok_or_else(|| MemoryError::Invalid(format!("stored fact {id} is not a fact view")))?;
         let title = patch
             .title
             .as_deref()
@@ -454,11 +505,11 @@ impl MemoryStore {
             .source
             .filter(|source| !source.trim().is_empty())
             .unwrap_or_else(|| existing.source.clone());
-        let scope_facts = load_scope(&tx, existing.scope, existing.project_id.as_deref())?;
-        let used = scope_facts
+        let scope_views = self.load_scope_views(existing.scope, existing.project_id.as_deref())?;
+        let used = scope_views
             .iter()
-            .filter(|fact| fact.id != existing.id)
-            .map(|fact| fact_chars(&fact.title, &fact.content))
+            .filter(|view| view.id.as_str() != existing.id)
+            .map(|view| fact_chars(&view.title, &view.body))
             .sum::<usize>();
         let new_chars = fact_chars(&title, &content);
         let limit = self.limits.for_scope(existing.scope);
@@ -467,47 +518,33 @@ impl MemoryStore {
                 existing.scope,
                 used + new_chars,
                 limit,
-                render_fact_list(&scope_facts),
+                render_fact_list(&scope_views),
             ))));
         }
-        let now = now_rfc3339();
-        let version = existing.version + 1;
-        tx.execute(
-            "UPDATE facts SET title = ?1, content = ?2, tags = ?3, source = ?4, updated_at = ?5, version = ?6 WHERE id = ?7",
-            params![
-                title,
-                content,
-                tags_json(&tags),
-                source,
-                now,
-                version,
-                existing.id
-            ],
-        )?;
-        tx.commit()?;
-        Ok(Fact {
-            id: existing.id,
-            scope: existing.scope,
-            project_id: existing.project_id,
-            title,
-            content,
-            tags,
-            source,
-            created_at: existing.created_at,
-            updated_at: now,
-            version,
-        })
+        let now = next_timestamp_ms();
+        let mut updated = NewView::from(existing_view);
+        updated.title = title;
+        updated.body = content;
+        updated.tags = tags;
+        updated.source = ViewSource::new(source);
+        updated.updated_at_ms = Some(now);
+        let view = self.system.put_view(updated)?;
+        fact_from_view(view)
+            .ok_or_else(|| MemoryError::Invalid(format!("stored fact {id} is not a fact view")))
     }
 
     pub fn delete(&self, id: &str) -> Result<bool, MemoryError> {
-        let conn = self.lock();
-        let changed = conn.execute("DELETE FROM facts WHERE id = ?1", [id])?;
-        Ok(changed > 0)
+        let view_id = ViewId::new(id);
+        let Some(_) = self.load_fact_view(&view_id)? else {
+            return Ok(false);
+        };
+        Ok(self.system.delete_view(&view_id)?)
     }
 
     pub fn get(&self, id: &str) -> Result<Option<Fact>, MemoryError> {
-        let conn = self.lock();
-        load_fact(&conn, id).map_err(Into::into)
+        Ok(self
+            .load_fact_view(&ViewId::new(id))?
+            .and_then(fact_from_view))
     }
 
     pub fn list(
@@ -515,17 +552,9 @@ impl MemoryStore {
         scope: Option<Scope>,
         project_id: Option<&str>,
     ) -> Result<Vec<Fact>, MemoryError> {
-        let conn = self.lock();
-        let mut out = Vec::new();
-        for scope in scopes_to_load(scope) {
-            if let Some(pid) = project_filter(scope, project_id) {
-                out.extend(load_scope(&conn, scope, Some(pid))?);
-            } else if scope == Scope::User {
-                out.extend(load_scope(&conn, scope, None)?);
-            }
-        }
-        out.sort_by(newest_order);
-        Ok(out)
+        let mut views = self.load_visible_views(scope, project_id)?;
+        views.sort_by(view_newest_order);
+        Ok(views_to_facts(views))
     }
 
     pub fn search(
@@ -539,36 +568,52 @@ impl MemoryStore {
         let limit = limit.clamp(1, MAX_SEARCH_LIMIT);
         let query = query.trim();
         let want_tags = normalize_tags(tags);
-        let conn = self.lock();
         if query.is_empty() {
-            let mut facts = Vec::new();
-            for scope in scopes_to_load(scope) {
-                if let Some(pid) = project_filter(scope, project_id) {
-                    facts.extend(load_scope(&conn, scope, Some(pid))?);
-                } else if scope == Scope::User {
-                    facts.extend(load_scope(&conn, scope, None)?);
-                }
-            }
-            facts.retain(|fact| tags_match(fact, &want_tags));
-            facts.sort_by(newest_order);
-            facts.truncate(limit);
-            return Ok(facts);
+            let mut views = self.load_visible_views(scope, project_id)?;
+            views.retain(|view| tags_match(&view.tags, &want_tags));
+            views.sort_by(view_newest_order);
+            views.truncate(limit);
+            return Ok(views_to_facts(views));
         }
 
-        let mut facts = fts_search(&conn, query, scope, project_id)?;
-        facts.retain(|fact| tags_match(fact, &want_tags));
-        if facts.is_empty() {
-            facts = substring_search(
-                &conn,
-                query,
-                scope,
-                project_id,
-                SEARCH_FALLBACK_LIMIT.max(limit),
-            )?;
-            facts.retain(|fact| tags_match(fact, &want_tags));
+        let mut hits: Vec<ViewHit> = Vec::new();
+        for loop_scope in visible_scopes(scope, project_id) {
+            let filter = ViewFilter {
+                scope: Some(view_scope(loop_scope)),
+                project_id: (loop_scope == Scope::Project)
+                    .then_some(project_id)
+                    .flatten()
+                    .map(ProjectId::new),
+                kind: Some(ViewKind::FACT),
+                include_stale: true,
+                ..ViewFilter::default()
+            };
+            hits.extend(self.system.search_views(&ViewQuery {
+                text: query.to_owned(),
+                filter,
+                limit: Some(MAX_SEARCH_LIMIT),
+            })?);
         }
-        facts.truncate(limit);
-        Ok(facts)
+        let mut scored: Vec<(f64, View)> = Vec::new();
+        for hit in hits {
+            let Some(view) = self.system.get_view(&hit.id)? else {
+                continue;
+            };
+            if !is_fact_view(&view) || !tags_match(&view.tags, &want_tags) {
+                continue;
+            }
+            scored.push((hit.score, view));
+        }
+        scored.sort_by(|(a_score, a_view), (b_score, b_view)| {
+            b_score
+                .total_cmp(a_score)
+                .then_with(|| b_view.updated_at_ms.cmp(&a_view.updated_at_ms))
+                .then_with(|| a_view.id.cmp(&b_view.id))
+        });
+        scored.truncate(limit);
+        Ok(views_to_facts(
+            scored.into_iter().map(|(_, view)| view).collect(),
+        ))
     }
 
     pub fn recall(&self, project_id: &str) -> Result<String, MemoryError> {
@@ -580,86 +625,302 @@ impl MemoryStore {
         project_id: &str,
         scopes: RecallScopes,
     ) -> Result<String, MemoryError> {
-        let conn = self.lock();
-        let user = if scopes.user {
-            load_scope(&conn, Scope::User, None)?
-        } else {
-            Vec::new()
+        let hot = HotScope {
+            user: scopes.user,
+            project_id: scopes.project.then(|| ProjectId::new(project_id)),
+            project: scopes.project,
+            kinds: Some(vec![ViewKind::FACT]),
+            ..HotScope::default()
         };
-        let project = if scopes.project {
-            load_scope(&conn, Scope::Project, Some(project_id))?
-        } else {
-            Vec::new()
-        };
-        if user.is_empty() && project.is_empty() {
-            return Ok(String::new());
-        }
-        let user_total = user
-            .iter()
-            .map(|fact| fact_chars(&fact.title, &fact.content))
-            .sum::<usize>();
-        let project_total = project
-            .iter()
-            .map(|fact| fact_chars(&fact.title, &fact.content))
-            .sum::<usize>();
-
-        let mut out = String::from("## Memory\n\n");
-        out.push_str(
-            "Facts from previous sessions. Facts here are durable; keep them current\n\
-             with the memory tool (search first to avoid duplicates).\n",
-        );
-        let mut visible: Vec<&Fact> = Vec::new();
-        if scopes.user && !user.is_empty() {
-            render_scope(
-                &mut out,
-                "### User (who you are)",
-                &user,
-                self.limits.user_chars,
-                &mut visible,
-            );
-        }
-        if scopes.project && !project.is_empty() {
-            render_scope(
-                &mut out,
-                "### Project (this codebase)",
-                &project,
-                self.limits.project_chars,
-                &mut visible,
-            );
-        }
-        out.push('\n');
-        out.push('[');
-        let mut usage = Vec::new();
-        if scopes.project {
-            usage.push(usage_entry(
-                "project",
-                project_total,
-                self.limits.project_chars,
-            ));
-        }
-        if scopes.user {
-            usage.push(usage_entry("user", user_total, self.limits.user_chars));
-        }
-        out.push_str(&usage.join(" · "));
-        out.push(']');
-        out.push('\n');
-        out.push_str("Search all facts with `memory search <query>`");
-        let tags = collect_tags(&visible);
-        if !tags.is_empty() {
-            out.push_str("; tags: ");
-            out.push_str(&tags.join(", "));
-        }
-        out.push('\n');
-        Ok(out)
+        Ok(self.system.render_hot(&hot)?.text)
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, Connection> {
-        self.conn.lock().unwrap_or_else(PoisonError::into_inner)
+    fn load_fact_view(&self, id: &ViewId) -> Result<Option<View>, MemoryError> {
+        Ok(self.system.get_view(id)?.filter(is_fact_view))
+    }
+
+    fn load_existing_fact(&self, id: &str) -> Result<View, MemoryError> {
+        self.load_fact_view(&ViewId::new(id))?
+            .ok_or_else(|| MemoryError::NotFound(id.to_owned()))
+    }
+
+    fn load_visible_views(
+        &self,
+        scope: Option<Scope>,
+        project_id: Option<&str>,
+    ) -> Result<Vec<View>, MemoryError> {
+        let mut views = Vec::new();
+        for scope in scopes_to_load(scope) {
+            match project_filter(scope, project_id) {
+                Some(pid) => views.extend(self.load_scope_views(scope, Some(pid))?),
+                None if scope == Scope::User => views.extend(self.load_scope_views(scope, None)?),
+                None => {}
+            }
+        }
+        Ok(views)
+    }
+
+    fn load_scope_views(
+        &self,
+        scope: Scope,
+        project_id: Option<&str>,
+    ) -> Result<Vec<View>, MemoryError> {
+        let filter = ViewFilter {
+            scope: Some(view_scope(scope)),
+            project_id: project_id.map(ProjectId::new),
+            kind: Some(ViewKind::FACT),
+            include_stale: true,
+            ..ViewFilter::default()
+        };
+        Ok(self.system.list_views(&filter)?)
+    }
+
+    fn unique_id(&self) -> Result<String, MemoryError> {
+        for _ in 0..SLUG_RETRIES {
+            let id = generate_slug();
+            if self.system.get_view(&ViewId::new(id.as_str()))?.is_none() {
+                return Ok(id);
+            }
+        }
+        Err(MemoryError::SlugCollision)
+    }
+
+    fn raw_connection(&self) -> Result<Connection, MemoryError> {
+        let conn = Connection::open(&self.db_path)?;
+        conn.busy_timeout(Duration::from_millis(BUSY_TIMEOUT_MS))?;
+        Ok(conn)
+    }
+}
+
+fn open_system(
+    db_path: &Path,
+    limits: MemoryLimits,
+    backend: MemoryBackend,
+) -> Result<StoreSystem, MemoryError> {
+    match backend {
+        MemoryBackend::Sqlite => {
+            let log = SqliteEventLog::open(db_path, EventConfig::default())?;
+            let retrieval = Fts5Retrieval::new(log.clone());
+            let renderer = BudgetedRenderer::new(limits.project_chars, limits.user_chars);
+            Ok(MemorySystem::new(log, retrieval, NoConsolidation, renderer))
+        }
+    }
+}
+
+struct LegacyFactRow {
+    id: String,
+    scope: String,
+    project_id: Option<String>,
+    title: String,
+    content: String,
+    tags: String,
+    source: String,
+    created_at: String,
+    updated_at: String,
+}
+
+fn migrate_legacy_facts(db_path: &Path, system: &StoreSystem) -> Result<(), MemoryError> {
+    let Some(rows) = read_legacy_fact_rows(db_path)? else {
+        return Ok(());
+    };
+    for row in rows {
+        if system.get_view(&ViewId::new(row.id.as_str()))?.is_some() {
+            continue;
+        }
+        let Some(scope) = Scope::parse(row.scope.trim()) else {
+            tracing::warn!(id = %row.id, scope = %row.scope, "memory: skipping legacy fact with unknown scope");
+            continue;
+        };
+        let project_id = match normalize_project_id(scope, row.project_id.as_deref()) {
+            Ok(project_id) => project_id,
+            Err(error) => {
+                tracing::warn!(id = %row.id, error = %error, "memory: skipping malformed legacy fact row");
+                continue;
+            }
+        };
+        let tags = serde_json::from_str::<Vec<String>>(&row.tags).unwrap_or_default();
+        let view = fact_new_view(NewFactView {
+            id: &row.id,
+            scope,
+            project_id,
+            title: &row.title,
+            content: &row.content,
+            tags,
+            source: &row.source,
+            created_at_ms: rfc3339_to_ms(&row.created_at),
+            updated_at_ms: rfc3339_to_ms(&row.updated_at),
+        });
+        match system.put_view(view) {
+            Ok(_) => {}
+            Err(EventError::InvalidInput(message)) => {
+                tracing::warn!(id = %row.id, error = %message, "memory: skipping malformed legacy fact row");
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(())
+}
+
+fn read_legacy_fact_rows(db_path: &Path) -> Result<Option<Vec<LegacyFactRow>>, MemoryError> {
+    if !db_path.is_file() {
+        return Ok(None);
+    }
+    let conn = Connection::open(db_path)?;
+    conn.busy_timeout(Duration::from_millis(BUSY_TIMEOUT_MS))?;
+    let exists: Option<i64> = conn
+        .query_row(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1",
+            [LEGACY_FACTS_TABLE],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if exists.is_none() {
+        return Ok(None);
+    }
+    let mut stmt = conn.prepare(
+        "SELECT id, scope, project_id, title, content, tags, source, created_at, updated_at
+         FROM facts",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        Ok(LegacyFactRow {
+            id: row.get(0)?,
+            scope: row.get(1)?,
+            project_id: row.get(2)?,
+            title: row.get(3)?,
+            content: row.get(4)?,
+            tags: row.get(5)?,
+            source: row.get(6)?,
+            created_at: row.get(7)?,
+            updated_at: row.get(8)?,
+        })
+    })?;
+    let mut out = Vec::new();
+    for row in rows {
+        match row {
+            Ok(row) => out.push(row),
+            Err(error) => tracing::warn!(%error, "memory: skipping malformed legacy fact row"),
+        }
+    }
+    Ok(Some(out))
+}
+
+struct NewFactView<'a> {
+    id: &'a str,
+    scope: Scope,
+    project_id: Option<&'a str>,
+    title: &'a str,
+    content: &'a str,
+    tags: Vec<String>,
+    source: &'a str,
+    created_at_ms: i64,
+    updated_at_ms: i64,
+}
+
+fn fact_new_view(fact: NewFactView<'_>) -> NewView {
+    let mut view = NewView::new(fact.id, ViewKind::FACT, fact.title)
+        .scope(view_scope(fact.scope))
+        .body(fact.content)
+        .tags(fact.tags)
+        .source(fact.source)
+        .created_at_ms(fact.created_at_ms)
+        .updated_at_ms(fact.updated_at_ms);
+    if let Some(project_id) = fact.project_id {
+        view = view.project_id(project_id);
+    }
+    view
+}
+
+fn fact_from_view(view: View) -> Option<Fact> {
+    if !is_fact_view(&view) {
+        return None;
+    }
+    let scope = match view.scope {
+        ViewScope::User => Scope::User,
+        ViewScope::Project => Scope::Project,
+        ViewScope::Session => return None,
+    };
+    Some(Fact {
+        id: view.id.into_string(),
+        scope,
+        project_id: view.project_id.map(ProjectId::into_string),
+        title: view.title,
+        content: view.body,
+        tags: view.tags,
+        source: view.source.as_str().to_owned(),
+        created_at: rfc3339_from_ms(view.created_at_ms),
+        updated_at: rfc3339_from_ms(view.updated_at_ms),
+        version: i64::try_from(view.version).unwrap_or(i64::MAX),
+    })
+}
+
+fn views_to_facts(views: Vec<View>) -> Vec<Fact> {
+    views.into_iter().filter_map(fact_from_view).collect()
+}
+
+fn is_fact_view(view: &View) -> bool {
+    view.kind == ViewKind::FACT && matches!(view.scope, ViewScope::User | ViewScope::Project)
+}
+
+fn view_newest_order(a: &View, b: &View) -> Ordering {
+    b.updated_at_ms
+        .cmp(&a.updated_at_ms)
+        .then_with(|| b.id.cmp(&a.id))
+}
+
+fn view_scope(scope: Scope) -> ViewScope {
+    match scope {
+        Scope::User => ViewScope::User,
+        Scope::Project => ViewScope::Project,
+    }
+}
+
+fn visible_scopes(scope: Option<Scope>, project_id: Option<&str>) -> Vec<Scope> {
+    match scope {
+        Some(Scope::User) => vec![Scope::User],
+        Some(Scope::Project) => (project_id.is_some())
+            .then_some(Scope::Project)
+            .into_iter()
+            .collect(),
+        None => {
+            let mut scopes = vec![Scope::User];
+            if project_id.is_some() {
+                scopes.push(Scope::Project);
+            }
+            scopes
+        }
+    }
+}
+
+fn next_timestamp_ms() -> i64 {
+    let now = Timestamp::now().as_millisecond();
+    let mut last = LAST_TIMESTAMP_MS.load(AtomicOrdering::Relaxed);
+    loop {
+        let next = if now > last { now } else { last + 1 };
+        match LAST_TIMESTAMP_MS.compare_exchange_weak(
+            last,
+            next,
+            AtomicOrdering::Relaxed,
+            AtomicOrdering::Relaxed,
+        ) {
+            Ok(_) => return next,
+            Err(actual) => last = actual,
+        }
     }
 }
 
 fn now_rfc3339() -> String {
-    jiff::Timestamp::now().to_string()
+    Timestamp::now().to_string()
+}
+
+fn rfc3339_from_ms(ms: i64) -> String {
+    Timestamp::from_millisecond(ms)
+        .map_or_else(|_| String::new(), |timestamp| timestamp.to_string())
+}
+
+fn rfc3339_to_ms(value: &str) -> i64 {
+    value
+        .parse::<Timestamp>()
+        .map_or(0, |timestamp| timestamp.as_millisecond())
 }
 
 fn normalize_project_id(
@@ -689,71 +950,6 @@ fn project_filter(scope: Scope, project_id: Option<&str>) -> Option<&str> {
         Scope::User => None,
         Scope::Project => project_id,
     }
-}
-
-fn load_fact(conn: &Connection, id: &str) -> rusqlite::Result<Option<Fact>> {
-    conn.query_row(
-        "SELECT id, scope, project_id, title, content, tags, source, created_at, updated_at, version
-         FROM facts WHERE id = ?1",
-        [id],
-        row_to_fact,
-    )
-    .optional()
-}
-
-fn load_scope(
-    conn: &Connection,
-    scope: Scope,
-    project_id: Option<&str>,
-) -> rusqlite::Result<Vec<Fact>> {
-    let sql = if scope == Scope::User {
-        "SELECT id, scope, project_id, title, content, tags, source, created_at, updated_at, version
-         FROM facts WHERE scope = 'user' ORDER BY updated_at DESC, rowid DESC"
-    } else {
-        "SELECT id, scope, project_id, title, content, tags, source, created_at, updated_at, version
-         FROM facts WHERE scope = 'project' AND project_id = ?1 ORDER BY updated_at DESC, rowid DESC"
-    };
-    let mut stmt = conn.prepare(sql)?;
-    let rows = if scope == Scope::User {
-        stmt.query_map([], row_to_fact)?
-    } else {
-        stmt.query_map(params![project_id.unwrap_or("")], row_to_fact)?
-    };
-    rows.collect()
-}
-
-fn row_to_fact(row: &Row<'_>) -> rusqlite::Result<Fact> {
-    let scope_str: String = row.get(1)?;
-    let tags_json: String = row.get(5)?;
-    Ok(Fact {
-        id: row.get(0)?,
-        scope: Scope::parse(&scope_str).unwrap_or(Scope::Project),
-        project_id: row.get(2)?,
-        title: row.get(3)?,
-        content: row.get(4)?,
-        tags: serde_json::from_str(&tags_json).unwrap_or_default(),
-        source: row.get(6)?,
-        created_at: row.get(7)?,
-        updated_at: row.get(8)?,
-        version: row.get(9)?,
-    })
-}
-
-fn unique_id(tx: &Transaction<'_>) -> Result<String, MemoryError> {
-    for _ in 0..SLUG_RETRIES {
-        let id = generate_slug();
-        let taken: Option<i64> = tx
-            .query_row("SELECT 1 FROM facts WHERE id = ?1", [&id], |row| row.get(0))
-            .optional()?;
-        if taken.is_none() {
-            return Ok(id);
-        }
-    }
-    Err(MemoryError::SlugCollision)
-}
-
-fn tags_json(tags: &[String]) -> String {
-    serde_json::to_string(tags).unwrap_or_else(|_| "[]".to_owned())
 }
 
 fn normalize_tags(raw: &[String]) -> Vec<String> {
@@ -800,180 +996,21 @@ fn collapse(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn render_fact_list(facts: &[Fact]) -> String {
-    if facts.is_empty() {
+fn render_fact_list(views: &[View]) -> String {
+    if views.is_empty() {
         return "(none)".to_owned();
     }
-    let mut sorted: Vec<&Fact> = facts.iter().collect();
-    sorted.sort_by(|a, b| newest_order(a, b));
+    let mut sorted: Vec<&View> = views.iter().collect();
+    sorted.sort_by(|a, b| view_newest_order(a, b));
     sorted
         .into_iter()
-        .map(|fact| {
-            format!(
-                "- [{}] {}: {}",
-                fact.id,
-                fact.title,
-                collapse(&fact.content)
-            )
-        })
+        .map(|view| format!("- [{}] {}: {}", view.id, view.title, collapse(&view.body)))
         .collect::<Vec<_>>()
         .join("\n")
 }
 
-fn newest_order(a: &Fact, b: &Fact) -> std::cmp::Ordering {
-    b.updated_at
-        .cmp(&a.updated_at)
-        .then_with(|| b.id.cmp(&a.id))
-}
-
-fn render_scope<'a>(
-    out: &mut String,
-    heading: &str,
-    facts: &'a [Fact],
-    limit: usize,
-    visible: &mut Vec<&'a Fact>,
-) {
-    out.push('\n');
-    out.push_str(heading);
-    out.push('\n');
-    let mut used = 0;
-    let mut omitted = 0;
-    for fact in facts {
-        let chars = fact_chars(&fact.title, &fact.content);
-        if used + chars > limit {
-            omitted += 1;
-            continue;
-        }
-        used += chars;
-        visible.push(fact);
-        out.push_str(&format!("- {}: {}\n", fact.title, collapse(&fact.content)));
-    }
-    if omitted > 0 {
-        out.push_str(&format!("- +{omitted} more (use memory search)\n"));
-    }
-}
-
-fn usage_entry(label: &str, used: usize, limit: usize) -> String {
-    let percent = used.saturating_mul(100).checked_div(limit).unwrap_or(0);
-    format!(
-        "{label} {percent}% — {}/{} chars",
-        group_thousands(used),
-        group_thousands(limit)
-    )
-}
-
-fn group_thousands(value: usize) -> String {
-    let digits = value.to_string();
-    let mut out = String::with_capacity(digits.len() + digits.len() / THOUSANDS_SEP_STRIDE);
-    let first = digits.len() % THOUSANDS_SEP_STRIDE;
-    for (index, ch) in digits.chars().enumerate() {
-        if index > 0
-            && (index == first
-                || (index > first && (index - first).is_multiple_of(THOUSANDS_SEP_STRIDE)))
-        {
-            out.push(',');
-        }
-        out.push(ch);
-    }
-    out
-}
-
-fn collect_tags(facts: &[&Fact]) -> Vec<String> {
-    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
-    for fact in facts {
-        for tag in &fact.tags {
-            *counts.entry(tag.as_str()).or_default() += 1;
-        }
-    }
-    let mut tags: Vec<(&str, usize)> = counts.into_iter().collect();
-    tags.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
-    tags.into_iter().map(|(tag, _)| tag.to_owned()).collect()
-}
-
-fn tags_match(fact: &Fact, want: &[String]) -> bool {
-    want.is_empty() || want.iter().any(|tag| fact.tags.contains(tag))
-}
-
-fn fts_query(query: &str) -> Option<String> {
-    let terms: Vec<String> = query
-        .split_whitespace()
-        .map(|term| term.trim_matches(|ch: char| ch == '"' || ch == '\''))
-        .filter(|term| !term.is_empty())
-        .map(|term| format!("\"{}\"", term.replace('"', "\"\"")))
-        .collect();
-    (!terms.is_empty()).then(|| terms.join(" OR "))
-}
-
-fn fts_search(
-    conn: &Connection,
-    query: &str,
-    scope: Option<Scope>,
-    project_id: Option<&str>,
-) -> rusqlite::Result<Vec<Fact>> {
-    let Some(match_query) = fts_query(query) else {
-        return Ok(Vec::new());
-    };
-    let (filter_sql, filter_params) = visibility_filter(scope, project_id, 2);
-    let sql = format!(
-        "SELECT f.id, f.scope, f.project_id, f.title, f.content, f.tags, f.source, f.created_at, f.updated_at, f.version
-         FROM facts_fts JOIN facts f ON f.rowid = facts_fts.rowid
-         WHERE facts_fts MATCH ?1 AND {filter_sql}
-         ORDER BY bm25(facts_fts), f.updated_at DESC, f.rowid DESC"
-    );
-    let mut stmt = conn.prepare(&sql)?;
-    let mut params_vec: Vec<&dyn rusqlite::ToSql> = vec![&match_query];
-    for param in &filter_params {
-        params_vec.push(param);
-    }
-    let rows = stmt.query_map(params_vec.as_slice(), row_to_fact)?;
-    rows.collect()
-}
-
-fn substring_search(
-    conn: &Connection,
-    query: &str,
-    scope: Option<Scope>,
-    project_id: Option<&str>,
-    limit: usize,
-) -> rusqlite::Result<Vec<Fact>> {
-    let (filter_sql, filter_params) = visibility_filter(scope, project_id, 3);
-    let sql = format!(
-        "SELECT id, scope, project_id, title, content, tags, source, created_at, updated_at, version
-         FROM facts WHERE {filter_sql} AND (
-           instr(lower(title), lower(?1)) > 0 OR
-           instr(lower(content), lower(?1)) > 0 OR
-           instr(lower(tags), lower(?1)) > 0
-         ) ORDER BY updated_at DESC, rowid DESC LIMIT ?2"
-    );
-    let mut stmt = conn.prepare(&sql)?;
-    let limit_i64 = limit as i64;
-    let mut params_vec: Vec<&dyn rusqlite::ToSql> = vec![&query, &limit_i64];
-    for param in &filter_params {
-        params_vec.push(param);
-    }
-    let rows = stmt.query_map(params_vec.as_slice(), row_to_fact)?;
-    rows.collect()
-}
-
-fn visibility_filter(
-    scope: Option<Scope>,
-    project_id: Option<&str>,
-    start_index: usize,
-) -> (String, Vec<String>) {
-    let placeholder = format!("?{start_index}");
-    match (scope, project_id) {
-        (Some(Scope::User), _) => ("scope = 'user'".to_owned(), Vec::new()),
-        (Some(Scope::Project), Some(pid)) => (
-            format!("(scope = 'project' AND project_id = {placeholder})"),
-            vec![pid.to_owned()],
-        ),
-        (Some(Scope::Project), None) => ("1 = 0".to_owned(), Vec::new()),
-        (None, Some(pid)) => (
-            format!("(scope = 'user' OR (scope = 'project' AND project_id = {placeholder}))"),
-            vec![pid.to_owned()],
-        ),
-        (None, None) => ("scope = 'user'".to_owned(), Vec::new()),
-    }
+fn tags_match(tags: &[String], want: &[String]) -> bool {
+    want.is_empty() || want.iter().any(|tag| tags.contains(tag))
 }
 
 fn read_legacy_file(path: &Path) -> Option<String> {
@@ -1037,7 +1074,6 @@ fn parse_frontmatter_tags(header: &str) -> Vec<String> {
     }
     normalize_tags(&raw)
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1332,9 +1368,7 @@ mod tests {
         assert!(block.contains("### Project (this codebase)"));
         assert!(block.contains("- Newest fact: new"));
         assert!(block.contains("+1 more (use memory search)"), "{block}");
-        assert!(block.contains("project "), "{block}");
-        assert!(block.contains("/25 chars"), "{block}");
-        assert!(block.contains("Search all facts with `memory search <query>`"));
+        assert!(!block.contains("Search all facts"), "{block}");
         insta::assert_snapshot!(block);
     }
 
@@ -1342,5 +1376,340 @@ mod tests {
     fn recall_empty_store_is_empty() {
         let (_dir, store) = store();
         assert_eq!(store.recall(PROJECT).unwrap(), "");
+    }
+
+    #[test]
+    fn facts_are_stored_as_fact_views_and_leave_no_legacy_table() {
+        let (dir, store) = store();
+        let fact = add(&store, Scope::Project, Some(PROJECT), "Title", "Body");
+        let views = store
+            .system
+            .list_views(&ViewFilter {
+                kind: Some(ViewKind::FACT),
+                ..ViewFilter::default()
+            })
+            .unwrap();
+        assert_eq!(views.len(), 1);
+        assert_eq!(views[0].id.as_str(), fact.id);
+        assert_eq!(views[0].scope, ViewScope::Project);
+        assert_eq!(
+            views[0].project_id.as_ref().map(ProjectId::as_str),
+            Some(PROJECT)
+        );
+        assert_eq!(views[0].body, "Body");
+
+        let conn = Connection::open(dir.path().join(DB_FILE)).unwrap();
+        let legacy: Option<String> = conn
+            .query_row(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'facts'",
+                [],
+                |row| row.get(0),
+            )
+            .optional()
+            .unwrap();
+        assert!(legacy.is_none());
+    }
+
+    #[test]
+    fn backend_defaults_to_sqlite_and_opens_through_options() {
+        assert_eq!(MemoryBackend::default(), MemoryBackend::Sqlite);
+        assert_eq!(MemoryBackend::Sqlite.as_str(), "sqlite");
+        assert_eq!(MemoryBackend::Sqlite.to_string(), "sqlite");
+        assert_eq!(MemoryBackend::parse("sqlite"), Some(MemoryBackend::Sqlite));
+        assert_eq!(MemoryBackend::parse("other"), None);
+        assert_eq!(
+            serde_json::to_string(&MemoryBackend::Sqlite).unwrap(),
+            "\"sqlite\""
+        );
+        assert_eq!(
+            serde_json::from_str::<MemoryBackend>("\"sqlite\"").unwrap(),
+            MemoryBackend::Sqlite
+        );
+        assert!(serde_json::from_str::<MemoryBackend>("\"other\"").is_err());
+
+        let state = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let store = MemoryStore::open_for_project_with_options(
+            state.path(),
+            project.path(),
+            MemoryStoreOptions {
+                backend: MemoryBackend::Sqlite,
+                ..MemoryStoreOptions::default()
+            },
+        )
+        .unwrap();
+        add(&store, Scope::User, None, "Title", "Body");
+        assert_eq!(store.list(Some(Scope::User), None).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn legacy_facts_table_migrates_to_fact_views_idempotently() {
+        const LEGACY_SCHEMA: &str = "CREATE TABLE facts (
+            id TEXT PRIMARY KEY,
+            scope TEXT NOT NULL CHECK (scope IN ('user', 'project')),
+            project_id TEXT,
+            title TEXT NOT NULL,
+            content TEXT NOT NULL,
+            tags TEXT NOT NULL DEFAULT '[]',
+            source TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            version INTEGER NOT NULL DEFAULT 1
+        );";
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join(DB_FILE);
+        {
+            let conn = Connection::open(&db).unwrap();
+            conn.execute_batch(LEGACY_SCHEMA).unwrap();
+            let rows = [
+                (
+                    "legacy-project",
+                    "project",
+                    Some(PROJECT),
+                    "Legacy project",
+                    "body",
+                    r#"["old","tag"]"#,
+                    SOURCE_REVIEW,
+                    "2024-01-02T03:04:05Z",
+                    "2024-02-03T04:05:06Z",
+                    7,
+                ),
+                (
+                    "legacy-user",
+                    "user",
+                    None,
+                    "Legacy user",
+                    "user body",
+                    "[]",
+                    SOURCE_AGENT,
+                    "2023-01-01T00:00:00Z",
+                    "2023-01-01T00:00:00Z",
+                    3,
+                ),
+                (
+                    "bad-time",
+                    "user",
+                    None,
+                    "Bad time",
+                    "fallback",
+                    "[]",
+                    SOURCE_AGENT,
+                    "not-a-time",
+                    "not-a-time",
+                    1,
+                ),
+                (
+                    "bad id!",
+                    "user",
+                    None,
+                    "Bad id",
+                    "skip",
+                    "[]",
+                    SOURCE_AGENT,
+                    "2024-01-01T00:00:00Z",
+                    "2024-01-01T00:00:00Z",
+                    1,
+                ),
+                (
+                    "bad-project",
+                    "project",
+                    None,
+                    "Bad project",
+                    "skip",
+                    "[]",
+                    SOURCE_AGENT,
+                    "2024-01-01T00:00:00Z",
+                    "2024-01-01T00:00:00Z",
+                    1,
+                ),
+                (
+                    "",
+                    "user",
+                    None,
+                    "Bad id",
+                    "skip",
+                    "[]",
+                    SOURCE_AGENT,
+                    "2024-01-01T00:00:00Z",
+                    "2024-01-01T00:00:00Z",
+                    1,
+                ),
+            ];
+            for row in rows {
+                conn.execute(
+                    "INSERT INTO facts (id, scope, project_id, title, content, tags, source, created_at, updated_at, version)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                    params![
+                        row.0, row.1, row.2, row.3, row.4, row.5, row.6, row.7, row.8, row.9
+                    ],
+                )
+                .unwrap();
+            }
+        }
+
+        let store = MemoryStore::open(dir.path()).unwrap();
+        let facts = store.list(None, Some(PROJECT)).unwrap();
+        assert_eq!(facts.len(), 3);
+        let project = facts
+            .iter()
+            .find(|fact| fact.id == "legacy-project")
+            .unwrap();
+        assert_eq!(project.scope, Scope::Project);
+        assert_eq!(project.project_id.as_deref(), Some(PROJECT));
+        assert_eq!(project.title, "Legacy project");
+        assert_eq!(project.content, "body");
+        assert_eq!(project.tags, vec!["old", "tag"]);
+        assert_eq!(project.source, SOURCE_REVIEW);
+        assert_eq!(
+            rfc3339_to_ms(&project.created_at),
+            rfc3339_to_ms("2024-01-02T03:04:05Z")
+        );
+        assert_eq!(
+            rfc3339_to_ms(&project.updated_at),
+            rfc3339_to_ms("2024-02-03T04:05:06Z")
+        );
+        assert_eq!(project.version, 1);
+        let user = facts.iter().find(|fact| fact.id == "legacy-user").unwrap();
+        assert_eq!(user.scope, Scope::User);
+        assert_eq!(user.project_id, None);
+        assert_eq!(user.version, 1);
+        let bad_time = facts.iter().find(|fact| fact.id == "bad-time").unwrap();
+        assert_eq!(bad_time.created_at, rfc3339_from_ms(0));
+        assert_eq!(bad_time.updated_at, rfc3339_from_ms(0));
+        assert!(store.get("bad id!").unwrap().is_none());
+        assert!(store.get("bad-project").unwrap().is_none());
+
+        let updated = store
+            .update(
+                "legacy-project",
+                FactPatch {
+                    title: Some("Edited".to_owned()),
+                    ..FactPatch::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(updated.version, 2);
+        drop(store);
+
+        let reopened = MemoryStore::open(dir.path()).unwrap();
+        let facts = reopened.list(None, Some(PROJECT)).unwrap();
+        assert_eq!(facts.len(), 3);
+        let project = facts
+            .iter()
+            .find(|fact| fact.id == "legacy-project")
+            .unwrap();
+        assert_eq!(project.title, "Edited");
+        assert_eq!(project.version, 2);
+
+        let conn = Connection::open(&db).unwrap();
+        let count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM facts", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(count, 6);
+        let old_title: String = conn
+            .query_row(
+                "SELECT title FROM facts WHERE id = 'legacy-project'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(old_title, "Legacy project");
+        let old_version: i64 = conn
+            .query_row(
+                "SELECT version FROM facts WHERE id = 'legacy-project'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(old_version, 7);
+    }
+
+    #[test]
+    fn search_list_get_delete_and_recall_ignore_non_fact_views() {
+        let (_dir, store) = store();
+        store
+            .system
+            .put_view(
+                NewView::new("summary-user", ViewKind::SUMMARY, "Release summary")
+                    .scope(ViewScope::User)
+                    .body("release body")
+                    .source(ViewSource::AGENT),
+            )
+            .unwrap();
+        store
+            .system
+            .put_view(
+                NewView::new("summary-project", ViewKind::SUMMARY, "Release project")
+                    .scope(ViewScope::Project)
+                    .project_id(PROJECT)
+                    .body("release body")
+                    .source(ViewSource::AGENT),
+            )
+            .unwrap();
+        let fact = add(
+            &store,
+            Scope::Project,
+            Some(PROJECT),
+            "Real fact",
+            "release body",
+        );
+
+        let listed = store.list(None, Some(PROJECT)).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].id, fact.id);
+
+        let searched = store
+            .search("release", None, Some(PROJECT), &[], 10)
+            .unwrap();
+        assert_eq!(searched.len(), 1);
+        assert_eq!(searched[0].id, fact.id);
+        let listed_search = store.search("", None, Some(PROJECT), &[], 10).unwrap();
+        assert_eq!(listed_search.len(), 1);
+        assert_eq!(listed_search[0].id, fact.id);
+
+        assert!(store.get("summary-user").unwrap().is_none());
+        assert!(store.get("summary-project").unwrap().is_none());
+        assert!(!store.delete("summary-user").unwrap());
+        assert!(!store.delete("summary-project").unwrap());
+        assert!(
+            store
+                .system
+                .get_view(&ViewId::new("summary-user"))
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            store
+                .system
+                .get_view(&ViewId::new("summary-project"))
+                .unwrap()
+                .is_some()
+        );
+
+        let block = store.recall(PROJECT).unwrap();
+        assert!(block.contains("Real fact"), "{block}");
+        assert!(!block.contains("Release summary"), "{block}");
+        assert!(!block.contains("Release project"), "{block}");
+    }
+
+    #[test]
+    fn writes_in_the_same_millisecond_stay_monotonic_newest_first() {
+        let first = next_timestamp_ms();
+        let second = next_timestamp_ms();
+        assert!(second > first);
+
+        let (_dir, store) = store();
+        let mut ids = Vec::new();
+        for index in 0..20 {
+            let fact = add(&store, Scope::User, None, &format!("Title {index}"), "body");
+            ids.push(fact.id);
+        }
+        let facts = store.list(Some(Scope::User), None).unwrap();
+        let ordered: Vec<&str> = facts.iter().map(|fact| fact.id.as_str()).collect();
+        let expected: Vec<&str> = ids.iter().rev().map(String::as_str).collect();
+        assert_eq!(ordered, expected);
+        for pair in facts.windows(2) {
+            assert!(rfc3339_to_ms(&pair[0].updated_at) > rfc3339_to_ms(&pair[1].updated_at));
+        }
     }
 }

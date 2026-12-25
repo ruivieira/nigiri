@@ -274,12 +274,16 @@ fn write_memory_section(out: &mut String) {
     write_section(out, "memory", MemoryConfig::FIELDS);
     writeln!(
         out,
-        "Facts live in a SQLite database with FTS5 at `<state_dir>/memory.db`, or \
-         at the `path` file when set, and are injected into the system prompt at \
-         the start of each session, bounded by the per-scope character budgets. \
-         Facts over a budget are dropped from the rendered block with a search \
-         hint, never from the store. Writes that would exceed a budget fail \
-         with the current facts echoed back so the model can consolidate them. \n"
+        "Facts are stored as `fact` views in an event-memory SQLite database \
+         at `<state_dir>/memory.db`, or at the `path` file when set. The \
+         backend is selected with `backend` (only `sqlite` today). Legacy \
+         `facts` rows are migrated into views on open. Facts are injected into \
+         the system prompt at the start of each session, bounded by the \
+         per-scope character budgets. Views that do not fit a scope's budget \
+         are omitted from the rendered block with a `+N more (use memory \
+         search)` line, never from the store. Writes that would exceed a \
+         budget fail with the current facts echoed back so the model can \
+         consolidate them.\n"
     )
     .unwrap();
     write_section(out, "memory.review", MemoryReviewConfig::FIELDS);
@@ -627,7 +631,7 @@ All of these are added to the system prompt at the start of every session.
 
 ## Memory
 
-The `memory` tool and `/memory` command keep durable facts in a SQLite database at `<state_dir>/memory.db` (or `memory.path`), scoped to the user or the current project. Nigiri injects a bounded memory block into the system prompt at the start of each session, and the agent can search it on demand. Facts are separate from skills and from `AGENTS.md`. See [Memory](/docs/memory/).
+The `memory` tool and `/memory` command keep durable facts as `fact` views in an event-memory SQLite database at `<state_dir>/memory.db` (or `memory.path`; `memory.backend` defaults to `sqlite`), scoped to the user or the current project. Legacy fact rows are migrated to views on open. Nigiri injects a bounded memory block into the system prompt at the start of each session, and the agent can search it on demand. Facts are separate from skills and from `AGENTS.md`. See [Memory](/docs/memory/).
 
 Related pages: [Skills](/docs/skills/), [CLI](/docs/cli/), [Providers](/docs/providers/#providers-toml)."
     )

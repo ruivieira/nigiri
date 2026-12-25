@@ -2242,6 +2242,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "event-memory"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d28838b188825ef3f6fe3c5241fad73a9c5e101223247886557562173f450b1d"
+dependencies = [
+ "jiff 1.1.0",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
 name = "eyre"
 version = "0.6.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4499,6 +4513,7 @@ dependencies = [
  "arc-swap",
  "bs58",
  "etcetera",
+ "event-memory",
  "futures",
  "getrandom 0.4.3",
  "insta",
