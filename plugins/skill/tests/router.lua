@@ -77,6 +77,35 @@ case("records_convert_discovered_skills_sorted", function()
   eq(records[2].trust, "trusted")
 end)
 
+case("records_skip_blank_names", function()
+  local skills = {
+    empty = {
+      name = "",
+      description = "Empty",
+      content = "Empty body",
+      source = "Empty body",
+      location = ".agents/skills/empty/SKILL.md",
+    },
+    spaces = {
+      name = "   ",
+      description = "Spaces",
+      content = "Spaces body",
+      source = "Spaces body",
+      location = ".agents/skills/spaces/SKILL.md",
+    },
+    valid = {
+      name = "valid",
+      description = "Valid skill",
+      content = "Valid body",
+      source = "Valid body",
+      location = ".agents/skills/valid/SKILL.md",
+    },
+  }
+  local records = router.records(skills)
+  eq(#records, 1)
+  eq(records[1].name, "valid")
+end)
+
 case("catalog_render_matches_build_skill_list_bytes", function()
   local expected = helpers.build_skill_list(SKILLS)
   local rendered = nigiri.skills.render(router.records(SKILLS), { preset = "catalog" })

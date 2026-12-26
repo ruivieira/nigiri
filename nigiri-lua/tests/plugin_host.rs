@@ -428,6 +428,40 @@ fn skill_distinct_project_root_overrides_user_metadata() {
     );
 }
 
+const BLANK_SKILL_NAMES: [(&str, &str); 2] = [("blank", ""), ("whitespace", "   ")];
+const SKIPPED_SKILL_DESCRIPTION: &str = "skipped";
+
+#[test_case::test_case("on_demand" ; "on_demand_router")]
+#[test_case::test_case("lexical" ; "lexical_router")]
+fn skill_blank_names_are_skipped_in_router_records(router: &str) {
+    use nigiri_providers::test_support::isolated_home;
+
+    let home = isolated_home();
+    write_home_skill(home.path());
+    for (dir, name) in BLANK_SKILL_NAMES {
+        let blank_dir = home.path().join(".agents/skills").join(dir);
+        std::fs::create_dir_all(&blank_dir).unwrap();
+        std::fs::write(
+            blank_dir.join("SKILL.md"),
+            format!(
+                "---\nname: \"{name}\"\ndescription: {SKIPPED_SKILL_DESCRIPTION}\n---\nSkipped body"
+            ),
+        )
+        .unwrap();
+    }
+    let config = skill_only_config(json!({ "plugin_dev": false, "router": router }));
+    let (reg, _host) = builtins_host_with(&config);
+    let def = tool_definition(&reg, "skill");
+    let description = def["description"].as_str().expect("description string");
+    assert!(description.contains(SKILL_TOOL_NAME), "{description}");
+    assert!(
+        !description.contains(SKIPPED_SKILL_DESCRIPTION),
+        "{description}"
+    );
+    let out = exec_tool(&reg, "skill", json!({ "name": SKILL_TOOL_NAME })).unwrap();
+    assert!(out.contains("   1 | # Release"), "load output: {out}");
+}
+
 const SKILL_LAYER_SOURCE: &str = r#"
 nigiri.api.set_slot("skill.catalog", function(prev)
     local skills = prev()

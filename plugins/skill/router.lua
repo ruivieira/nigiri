@@ -13,6 +13,7 @@ local SCOPE_USER = "user"
 local TRUST_TRUSTED = "trusted"
 local NO_MATCH = "no skills matched: "
 local SLOT_CAPABILITY = { capability = { "fs_read" } }
+local BLANK_NAME_WARNING = "skill: ignoring record with blank name at "
 
 M.PRESETS = PRESETS
 M.SLOTS = { catalog = CATALOG_SLOT, render = RENDER_SLOT, select = SELECT_SLOT }
@@ -32,7 +33,7 @@ local function sorted_skills(skills)
     list[#list + 1] = skill
   end
   table.sort(list, function(a, b)
-    return a.name < b.name
+    return (type(a.name) == "string" and a.name or "") < (type(b.name) == "string" and b.name or "")
   end)
   return list
 end
@@ -43,16 +44,21 @@ end
 function M.records(skills)
   local records = {}
   for _, skill in ipairs(sorted_skills(skills)) do
-    records[#records + 1] = {
-      name = skill.name,
-      description = skill.description or "",
-      body = skill.source or skill.content or "",
-      tags = skill.tags or {},
-      requires = skill.requires or {},
-      scope = skill.scope or SCOPE_USER,
-      location = skill.location or "",
-      trust = skill.trust or TRUST_TRUSTED,
-    }
+    local name = skill.name
+    if type(name) ~= "string" or name:match("^%s*$") then
+      nigiri.log.warn(BLANK_NAME_WARNING .. tostring(skill.location or "unknown location"))
+    else
+      records[#records + 1] = {
+        name = name,
+        description = skill.description or "",
+        body = skill.source or skill.content or "",
+        tags = skill.tags or {},
+        requires = skill.requires or {},
+        scope = skill.scope or SCOPE_USER,
+        location = skill.location or "",
+        trust = skill.trust or TRUST_TRUSTED,
+      }
+    end
   end
   return records
 end
