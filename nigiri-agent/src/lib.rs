@@ -48,6 +48,7 @@ pub mod permissions;
 pub mod prompt;
 pub mod template;
 pub mod tools;
+pub mod toon;
 pub use tools::ToolFilter;
 pub mod types;
 

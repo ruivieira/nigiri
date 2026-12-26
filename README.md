@@ -35,6 +35,10 @@ Skill catalogues are rendered and searched by [`skill-engine`](https://github.co
 
 Lua and Python plugins open SQLite databases through `nigiri.db` and `nigiri.api.db`: file or `":memory:"` databases, single-statement `select`, `update`, `delete`, `execute` and `close` with positional parameters. File handles can be read-only, and Lua calls are gated by `fs_read` and `fs_write`; Python raises `DatabaseError` and handles work as context managers. Both runtimes share the `nigiri-db` backend registry. See the [database documentation](https://ruivieira.dev/nigiri/docs/database.html) and the [Lua API reference](https://ruivieira.dev/nigiri/docs/lua-api.html#nigiri-db).
 
+### TOON
+
+Lua and Python plugins convert JSON to [TOON](https://github.com/toon-format/spec/blob/main/SPEC.md), a compact format for structured data with fewer tokens. Lua uses `nigiri.json.to_toon(json_string)` and gets a `(toon, err)` pair. Python uses `nigiri.api.to_toon(json_string)` and gets the string or a `ValueError`. Invalid JSON reports an error instead of throwing in Lua. See the [TOON documentation](https://ruivieira.dev/nigiri/docs/toon.html).
+
 ### Plugins and tools
 
 * Python plugin runtime (`nigiri-python`), with an example in [`examples/python_plugins/hello.py`](examples/python_plugins/hello.py).

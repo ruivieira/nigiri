@@ -43,6 +43,7 @@ return {
   ["nigiri.json.decode"] = true,
   ["nigiri.json.encode"] = true,
   ["nigiri.json.schema_validator"] = true,
+  ["nigiri.json.to_toon"] = true,
   ["nigiri.keymap.normalize"] = true,
   ["nigiri.memory.add"] = true,
   ["nigiri.memory.delete"] = true,

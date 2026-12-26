@@ -229,6 +229,7 @@ fn ensure_module(py: Python<'_>) -> PyResult<()> {
     let api = PyModule::new(py, API_MODULE)?;
     api.add_function(wrap_pyfunction!(register_tool, &api)?)?;
     api.add_function(wrap_pyfunction!(register_run, &api)?)?;
+    api.add_function(wrap_pyfunction!(to_toon, &api)?)?;
     api.add_class::<PyContext>()?;
     crate::db::add_module(py, &api)?;
     bridge.add_submodule(&api)?;
@@ -270,6 +271,12 @@ fn sanitize_identifier(name: &str) -> String {
     name.chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
         .collect()
+}
+
+#[pyfunction]
+fn to_toon(json: &str) -> PyResult<String> {
+    nigiri_agent::toon::json_to_toon(json.as_bytes())
+        .map_err(|error| PyValueError::new_err(error.to_string()))
 }
 
 #[pyfunction]
@@ -427,6 +434,7 @@ mod tests {
     use nigiri_agent::AgentMode;
     use nigiri_agent::ToolOutput;
     use nigiri_agent::tools::test_support::stub_ctx;
+    use pyo3::exceptions::PyTypeError;
     use serde_json::json;
     use test_case::test_case;
 
@@ -735,6 +743,41 @@ nigiri.api.register_run(run)
     fn run_plugin_without_hook_is_reported() {
         let error = run_plugin("missing_run_hook").unwrap_err();
         assert!(matches!(error, PythonError::NoRunHook { .. }));
+    }
+
+    #[test]
+    fn to_toon_converts_json() {
+        PythonHost::new(Arc::new(ToolRegistry::new())).unwrap();
+        Python::attach(|py| {
+            let api = py.import("nigiri.api").unwrap();
+            let toon: String = api
+                .call_method1("to_toon", (r#"{"name":"Alice","age":30}"#,))
+                .unwrap()
+                .extract()
+                .unwrap();
+            assert_eq!(toon, "name: Alice\nage: 30");
+        });
+    }
+
+    #[test]
+    fn to_toon_invalid_json_raises_value_error() {
+        PythonHost::new(Arc::new(ToolRegistry::new())).unwrap();
+        Python::attach(|py| {
+            let api = py.import("nigiri.api").unwrap();
+            let error = api.call_method1("to_toon", ("{invalid}",)).unwrap_err();
+            assert!(error.is_instance_of::<PyValueError>(py), "got: {error}");
+            assert!(!error.to_string().is_empty());
+        });
+    }
+
+    #[test]
+    fn to_toon_non_string_raises_type_error() {
+        PythonHost::new(Arc::new(ToolRegistry::new())).unwrap();
+        Python::attach(|py| {
+            let api = py.import("nigiri.api").unwrap();
+            let error = api.call_method1("to_toon", (1,)).unwrap_err();
+            assert!(error.is_instance_of::<PyTypeError>(py), "got: {error}");
+        });
     }
 
     #[test]

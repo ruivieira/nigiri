@@ -10,6 +10,7 @@ nigiri-config = { workspace = true }
 nigiri-otel = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+toon-format = { workspace = true }
 serde_path_to_error = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }

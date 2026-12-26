@@ -116,6 +116,7 @@ declare nigiri: {
   json: {
     encode: @checked (value: any) -> (string?, string?),
     decode: @checked (str: string, opts: any) -> (any, string?),
+    to_toon: @checked (str: string) -> (string?, string?),
     schema_validator: @checked (schema: any) -> (any, string?),
   },
   keymap: {
