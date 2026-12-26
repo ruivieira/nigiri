@@ -3,8 +3,9 @@ use std::io;
 use std::path::Path;
 use std::time::Duration;
 
+use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use rusqlite::types::ValueRef;
-use rusqlite::{Connection as SqliteConnection, OpenFlags, params_from_iter};
+use rusqlite::{Connection as SqliteConnection, ErrorCode, OpenFlags, params_from_iter};
 
 use crate::error::DbError;
 use crate::registry::{Backend, Connection, OpenOptions};
@@ -22,7 +23,7 @@ impl Backend for SqliteBackend {
 
     fn open(&self, options: &OpenOptions) -> Result<Box<dyn Connection>, DbError> {
         let path = options.target.as_path();
-        let connection = if path == Path::new(MEMORY_TARGET) {
+        let mut connection = if path == Path::new(MEMORY_TARGET) {
             if options.read_only {
                 return Err(DbError::InvalidOptions(
                     ":memory: cannot be opened read-only".to_owned(),
@@ -32,6 +33,7 @@ impl Backend for SqliteBackend {
         } else {
             self.open_file(path, options)?
         };
+        connection.authorizer(Some(deny_attach))?;
         connection.busy_timeout(BUSY_TIMEOUT)?;
         Ok(Box::new(SqliteConnectionHandle { connection }))
     }
@@ -74,6 +76,13 @@ fn create_new_file(path: &Path) -> io::Result<()> {
         .create_new(true)
         .open(path)
         .map(drop)
+}
+
+fn deny_attach(context: AuthContext<'_>) -> Authorization {
+    match context.action {
+        AuthAction::Attach { .. } | AuthAction::Detach { .. } => Authorization::Deny,
+        _ => Authorization::Allow,
+    }
 }
 
 struct SqliteConnectionHandle {
@@ -127,6 +136,11 @@ impl Connection for SqliteConnectionHandle {
 fn map_sqlite_error(error: rusqlite::Error) -> DbError {
     match error {
         rusqlite::Error::MultipleStatement => DbError::MultipleStatements,
+        rusqlite::Error::SqliteFailure(code, _)
+            if code.code == ErrorCode::AuthorizationForStatementDenied =>
+        {
+            DbError::NotAllowed
+        }
         other => DbError::Sqlite(other),
     }
 }
@@ -290,6 +304,23 @@ mod tests {
         handle.execute("CREATE TABLE t (id INTEGER)", &[]).unwrap();
         let error = handle.select("INSERT INTO t VALUES (1)", &[]).unwrap_err();
         assert!(matches!(error, DbError::NotReadOnly), "got {error}");
+    }
+
+    #[test]
+    fn attach_and_detach_are_rejected() {
+        let dir = TempDir::new().unwrap();
+        let extra = temp_db(&dir, "extra.db");
+        let handle = memory();
+        for sql in [
+            format!("ATTACH '{}' AS extra", extra.display()),
+            "DETACH DATABASE extra".to_owned(),
+        ] {
+            let error = handle.select(&sql, &[]).unwrap_err();
+            assert!(matches!(error, DbError::NotAllowed), "got {error}");
+            let error = handle.execute(&sql, &[]).unwrap_err();
+            assert!(matches!(error, DbError::NotAllowed), "got {error}");
+        }
+        assert!(!extra.exists());
     }
 
     #[test_case("SELECT 1; SELECT 2" ; "two_selects")]

@@ -19,6 +19,8 @@ pub enum DbError {
     MultipleStatements,
     #[error("select only accepts read-only statements")]
     NotReadOnly,
+    #[error("statement not allowed")]
+    NotAllowed,
     #[error("database handle is closed")]
     Closed,
     #[error("database worker failed: {0}")]

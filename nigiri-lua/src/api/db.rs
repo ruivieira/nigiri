@@ -647,6 +647,37 @@ local db = assert(db.open({path:?}, {{ read_only = true }}))
     }
 
     #[tokio::test]
+    async fn attach_and_detach_are_rejected() {
+        let tmp = tempfile::tempdir().unwrap();
+        let extra = tmp.path().join("extra.db");
+        let path = extra.to_str().unwrap().to_owned();
+        let read_lua = lua_with_db(PluginPermissions::from_approved(["fs_read"]));
+        let source = format!(
+            r#"
+local conn = assert(db.open(":memory:"))
+local rows, err = conn:select([[ATTACH {path:?} AS extra]])
+assert(rows == nil and err:find("not allowed"), tostring(err))
+"#,
+            path = path
+        );
+        read_lua.load(source).exec_async().await.unwrap();
+
+        let write_lua = lua_with_db(PluginPermissions::from_approved(["fs_write"]));
+        let source = format!(
+            r#"
+local conn = assert(db.create(":memory:"))
+for _, sql in ipairs({{[[ATTACH {path:?} AS extra]], "DETACH DATABASE extra"}}) do
+    local result, err = conn:execute(sql)
+    assert(result == nil and err:find("not allowed"), tostring(err))
+end
+"#,
+            path = path
+        );
+        write_lua.load(source).exec_async().await.unwrap();
+        assert!(!extra.exists());
+    }
+
+    #[tokio::test]
     async fn fs_write_only_permissions_create_and_write_only() {
         let lua = lua_with_db(PluginPermissions::from_approved(["fs_write"]));
         lua.load(
