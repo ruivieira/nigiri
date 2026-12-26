@@ -314,8 +314,14 @@ lua_table! {
 mod tests {
     use test_case::test_case;
 
+    use crate::api::util::convert::UNKNOWN_FIELD_ERR;
+
     use super::*;
 
+    const UNKNOWN_PRESET_ERR: &str = "unknown skill preset";
+    const UNKNOWN_SCOPE_ERR: &str = "unknown skill scope";
+    const UNKNOWN_TRUST_ERR: &str = "unknown skill trust";
+    const INVALID_CONTENT_HASH_ERR: &str = "content hash";
     const SUPPLIED_CONTENT_HASH: &str =
         "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
     const BODY_FIRST: &str = "first body";
@@ -462,12 +468,12 @@ mod tests {
         assert_eq!(count, 0);
     }
 
-    #[test_case(r#"skills.render({}, { preset = "graph" })"#, "unknown skill preset" ; "unknown_preset")]
-    #[test_case(r#"skills.render({ { name = "a", scope = "other" } })"#, "unknown skill scope" ; "unknown_scope")]
-    #[test_case(r#"skills.render({ { name = "a", trust = "other" } })"#, "unknown skill trust" ; "unknown_trust")]
-    #[test_case(r#"skills.render({ { name = "a", content_hash = "abc" } })"#, "content hash" ; "invalid_content_hash")]
-    #[test_case(r#"skills.render({ { name = "a", extra = true } })"#, "unknown field" ; "render_unknown_field")]
-    #[test_case(r#"skills.search({}, "", { extra = true })"#, "unknown field" ; "search_unknown_field")]
+    #[test_case(r#"skills.render({}, { preset = "graph" })"#, UNKNOWN_PRESET_ERR ; "unknown_preset")]
+    #[test_case(r#"skills.render({ { name = "a", scope = "other" } })"#, UNKNOWN_SCOPE_ERR ; "unknown_scope")]
+    #[test_case(r#"skills.render({ { name = "a", trust = "other" } })"#, UNKNOWN_TRUST_ERR ; "unknown_trust")]
+    #[test_case(r#"skills.render({ { name = "a", content_hash = "abc" } })"#, INVALID_CONTENT_HASH_ERR ; "invalid_content_hash")]
+    #[test_case(r#"skills.render({ { name = "a", extra = true } })"#, UNKNOWN_FIELD_ERR ; "render_unknown_field")]
+    #[test_case(r#"skills.search({}, "", { extra = true })"#, UNKNOWN_FIELD_ERR ; "search_unknown_field")]
     fn invalid_record_inputs_throw(source: &str, expected: &str) {
         let lua = lua();
         let error = lua.load(source).exec().unwrap_err().to_string();
