@@ -16,6 +16,7 @@ use skill_engine::{
     RetrieveRequest, SkillHit, SkillRecord, SkillScope, SkillTrust, StaticDiscovery, TrustFilter,
     catalog, lexical, on_demand,
 };
+use tokio::task::{spawn_blocking, yield_now};
 
 use crate::api::util::convert::{TableExt, reject_unknown_fields};
 
@@ -126,17 +127,22 @@ fn parse_record(table: Table) -> LuaResult<SkillRecord> {
     Ok(record)
 }
 
-fn parse_records(records: Table) -> LuaResult<Vec<SkillRecord>> {
+async fn parse_records(records: Table) -> LuaResult<Vec<SkillRecord>> {
     let mut parsed = Vec::new();
-    for (index, entry) in records.sequence_values::<Table>().enumerate() {
-        let position = index + 1;
-        let entry = entry.map_err(|error| {
-            mlua::Error::runtime(format!("{CONTEXT}: records[{position}]: {error}"))
-        })?;
-        let record = parse_record(entry).map_err(|error| {
-            mlua::Error::runtime(format!("{CONTEXT}: records[{position}]: {error}"))
-        })?;
+    let mut position = 1;
+    loop {
+        let prefix = || format!("{CONTEXT}: records[{position}]:");
+        let entry: Option<Table> = records
+            .raw_get(position)
+            .map_err(|error| mlua::Error::runtime(format!("{} {error}", prefix())))?;
+        let Some(entry) = entry else {
+            break;
+        };
+        let record = parse_record(entry)
+            .map_err(|error| mlua::Error::runtime(format!("{} {error}", prefix())))?;
         parsed.push(record);
+        position += 1;
+        yield_now().await;
     }
     Ok(parsed)
 }
@@ -212,14 +218,17 @@ fn match_field_name(field: MatchField) -> &'static str {
 /// local text = nigiri.skills.render(records, { preset = "on_demand" })
 /// local compact = nigiri.skills.render(records, { preset = "lexical", budget_chars = 400 })
 #[lua_fn]
-fn render(_lua: &Lua, records: Table, opts: Option<Table>) -> LuaResult<String> {
+async fn render(_lua: Lua, records: Table, opts: Option<Table>) -> LuaResult<String> {
     if let Some(opts) = &opts {
         reject_unknown_fields(opts, &RENDER_OPTS, "nigiri.skills.render")?;
     }
     let preset = parse_preset(opts.as_ref())?;
     let budget_chars = opts.as_ref().opt::<usize>("budget_chars")?;
-    let parsed = parse_records(records)?;
-    let rendered = render_with(parsed, preset, budget_chars).map_err(runtime_error)?;
+    let parsed = parse_records(records).await?;
+    let rendered = spawn_blocking(move || render_with(parsed, preset, budget_chars))
+        .await
+        .map_err(|error| runtime_error(error.to_string()))?
+        .map_err(runtime_error)?;
     if let Some(budget) = budget_chars
         && rendered.chars > budget
     {
@@ -247,7 +256,7 @@ fn render(_lua: &Lua, records: Table, opts: Option<Table>) -> LuaResult<String> 
 /// local hits = nigiri.skills.search(records, "cut a release", { preset = "lexical", limit = 5 })
 /// for _, hit in ipairs(hits) do print(hit.name, hit.score) end
 #[lua_fn]
-fn search(lua: &Lua, records: Table, query: String, opts: Option<Table>) -> LuaResult<Table> {
+async fn search(lua: Lua, records: Table, query: String, opts: Option<Table>) -> LuaResult<Table> {
     if let Some(opts) = &opts {
         reject_unknown_fields(opts, &SEARCH_OPTS, "nigiri.skills.search")?;
     }
@@ -263,8 +272,11 @@ fn search(lua: &Lua, records: Table, query: String, opts: Option<Table>) -> LuaR
     } else {
         TrustFilter::TrustedOnly
     });
-    let parsed = parse_records(records)?;
-    let hits = search_with(parsed, preset, &request).map_err(runtime_error)?;
+    let parsed = parse_records(records).await?;
+    let hits = spawn_blocking(move || search_with(parsed, preset, &request))
+        .await
+        .map_err(|error| runtime_error(error.to_string()))?
+        .map_err(runtime_error)?;
     let out = lua.create_table_with_capacity(hits.len(), 0)?;
     for hit in hits {
         let entry = lua.create_table_with_capacity(0, 3)?;
@@ -342,15 +354,19 @@ mod tests {
         table
     }
 
-    #[test]
-    fn presets_lists_all_built_in_names() {
+    #[tokio::test]
+    async fn presets_lists_all_built_in_names() {
         let lua = lua();
-        let presets: Vec<String> = lua.load("return skills.presets()").eval().unwrap();
+        let presets: Vec<String> = lua
+            .load("return skills.presets()")
+            .eval_async()
+            .await
+            .unwrap();
         assert_eq!(presets, PRESET_NAMES);
     }
 
-    #[test]
-    fn render_catalog_matches_lua_bytes() {
+    #[tokio::test]
+    async fn render_catalog_matches_lua_bytes() {
         let lua = lua();
         let text: String = lua
             .load(
@@ -361,7 +377,8 @@ mod tests {
                 })
                 "#,
             )
-            .eval()
+            .eval_async()
+            .await
             .unwrap();
         assert_eq!(
             text,
@@ -369,29 +386,31 @@ mod tests {
         );
     }
 
-    #[test]
-    fn render_on_demand_hides_descriptions() {
+    #[tokio::test]
+    async fn render_on_demand_hides_descriptions() {
         let lua = lua();
         let on_demand: String = lua
             .load(r#"return skills.render({ { name = "alpha", description = "hidden", tags = { "git" } } }, { preset = "on_demand" })"#)
-            .eval()
+            .eval_async()
+            .await
             .unwrap();
         assert!(on_demand.contains("- alpha [git]"));
         assert!(!on_demand.contains("hidden"));
     }
 
-    #[test]
-    fn render_lexical_includes_clipped_descriptions() {
+    #[tokio::test]
+    async fn render_lexical_includes_clipped_descriptions() {
         let lua = lua();
         let lexical: String = lua
             .load(r#"return skills.render({ { name = "alpha", description = "A skill" } }, { preset = "lexical", budget_chars = 400 })"#)
-            .eval()
+            .eval_async()
+            .await
             .unwrap();
         assert!(lexical.contains("- alpha: A skill"));
     }
 
-    #[test]
-    fn search_respects_limit() {
+    #[tokio::test]
+    async fn search_respects_limit() {
         let lua = lua();
         let names: Vec<String> = lua
             .load(
@@ -405,13 +424,14 @@ mod tests {
                 return out
                 "#,
             )
-            .eval()
+            .eval_async()
+            .await
             .unwrap();
         assert_eq!(names, vec!["release"]);
     }
 
-    #[test]
-    fn search_trusted_only_filters_untrusted() {
+    #[tokio::test]
+    async fn search_trusted_only_filters_untrusted() {
         let lua = lua();
         let trusted_only: usize = lua
             .load(
@@ -426,7 +446,8 @@ mod tests {
                 return #hits
                 "#,
             )
-            .eval()
+            .eval_async()
+            .await
             .unwrap();
         assert!(trusted_only >= 1);
     }
@@ -435,21 +456,28 @@ mod tests {
 
     #[test_case(r#"return skills.render({}, { preset = "lexical", budget_chars = 0 })"# ; "empty_catalog")]
     #[test_case(r#"return skills.render({ { name = "a", description = "A skill" } }, { preset = "lexical", budget_chars = 0 })"# ; "nonempty_catalog")]
-    fn lexical_budget_zero_is_rejected(source: &str) {
+    #[tokio::test]
+    async fn lexical_budget_zero_is_rejected(source: &str) {
         let lua = lua();
-        let error = lua.load(source).eval::<String>().unwrap_err().to_string();
+        let error = lua
+            .load(source)
+            .eval_async::<String>()
+            .await
+            .unwrap_err()
+            .to_string();
         assert!(error.contains("budget_chars 0"), "{error}");
         assert!(error.contains(BUDGET_REQUIRED_ERR), "{error}");
     }
 
-    #[test]
-    fn lexical_budget_400_stays_within_ceiling() {
+    #[tokio::test]
+    async fn lexical_budget_400_stays_within_ceiling() {
         let lua = lua();
         let text: String = lua
             .load(
                 r#"return skills.render({ { name = "alpha", description = "A skill" } }, { preset = "lexical", budget_chars = 400 })"#,
             )
-            .eval()
+            .eval_async()
+            .await
             .unwrap();
         assert!(
             text.chars().count() <= 400,
@@ -458,12 +486,13 @@ mod tests {
         );
     }
 
-    #[test]
-    fn search_catalog_preset_returns_empty() {
+    #[tokio::test]
+    async fn search_catalog_preset_returns_empty() {
         let lua = lua();
         let count: usize = lua
             .load(r#"return #skills.search({ { name = "a", description = "a" } }, "a")"#)
-            .eval()
+            .eval_async()
+            .await
             .unwrap();
         assert_eq!(count, 0);
     }
@@ -474,18 +503,20 @@ mod tests {
     #[test_case(r#"skills.render({ { name = "a", content_hash = "abc" } })"#, INVALID_CONTENT_HASH_ERR ; "invalid_content_hash")]
     #[test_case(r#"skills.render({ { name = "a", extra = true } })"#, UNKNOWN_FIELD_ERR ; "render_unknown_field")]
     #[test_case(r#"skills.search({}, "", { extra = true })"#, UNKNOWN_FIELD_ERR ; "search_unknown_field")]
-    fn invalid_record_inputs_throw(source: &str, expected: &str) {
+    #[tokio::test]
+    async fn invalid_record_inputs_throw(source: &str, expected: &str) {
         let lua = lua();
-        let error = lua.load(source).exec().unwrap_err().to_string();
+        let error = lua.load(source).exec_async().await.unwrap_err().to_string();
         assert!(error.contains(expected), "{source}: {error}");
     }
 
-    #[test]
-    fn invalid_record_at_position_two_reports_one_based_index() {
+    #[tokio::test]
+    async fn invalid_record_at_position_two_reports_one_based_index() {
         let lua = lua();
         let error = lua
             .load(r#"return skills.render({ { name = "a" }, { name = "b", extra = true } })"#)
-            .eval::<String>()
+            .eval_async::<String>()
+            .await
             .unwrap_err()
             .to_string();
         assert!(
@@ -494,12 +525,13 @@ mod tests {
         );
     }
 
-    #[test]
-    fn non_table_entry_at_position_two_reports_one_based_index() {
+    #[tokio::test]
+    async fn non_table_entry_at_position_two_reports_one_based_index() {
         let lua = lua();
         let error = lua
             .load(r#"return skills.render({ { name = "a" }, 42 })"#)
-            .eval::<String>()
+            .eval_async::<String>()
+            .await
             .unwrap_err()
             .to_string();
         assert!(
@@ -508,8 +540,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn content_hash_is_derived_deterministically_and_round_trips() {
+    #[tokio::test]
+    async fn content_hash_is_derived_deterministically_and_round_trips() {
         let lua = lua();
         let first = parse_record(record_table(&lua, BODY_FIRST)).unwrap();
         let same = parse_record(record_table(&lua, BODY_FIRST)).unwrap();
