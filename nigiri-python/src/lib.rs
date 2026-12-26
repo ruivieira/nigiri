@@ -63,22 +63,26 @@ static RUN_HOOKS: LazyLock<RwLock<HashMap<String, Arc<Py<PyAny>>>>> =
 
 pub struct PythonHost {
     registry: Arc<ToolRegistry>,
-    db: Arc<DbRegistry>,
+}
+
+fn default_db() -> Arc<DbRegistry> {
+    static DB: LazyLock<Arc<DbRegistry>> = LazyLock::new(|| Arc::new(DbRegistry::default()));
+    Arc::clone(&DB)
 }
 
 impl PythonHost {
     pub fn new(registry: Arc<ToolRegistry>) -> Result<Self, PythonError> {
-        Self::with_db(registry, Arc::new(DbRegistry::default()))
+        Self::with_db(registry, default_db())
     }
 
     pub fn with_db(registry: Arc<ToolRegistry>, db: Arc<DbRegistry>) -> Result<Self, PythonError> {
-        Python::attach(|py| ensure_module(py, Arc::clone(&db))).map_err(|error| {
-            PythonError::Python {
-                plugin: "<init>".to_owned(),
-                message: error.to_string(),
-            }
-        })?;
-        Ok(Self { registry, db })
+        let init_error = |message: String| PythonError::Python {
+            plugin: "<init>".to_owned(),
+            message,
+        };
+        Python::attach(ensure_module).map_err(|error| init_error(error.to_string()))?;
+        crate::db::set_registry(db).map_err(init_error)?;
+        Ok(Self { registry })
     }
 
     pub fn load_source(&self, plugin: &str, source: &str) -> Result<usize, PythonError> {
@@ -123,9 +127,8 @@ impl PythonHost {
         mut resolve: impl FnMut(&[String]) -> bool,
     ) -> Result<usize, PythonError> {
         PENDING.with(|pending| *pending.borrow_mut() = Some(Pending::default()));
-        let db = Arc::clone(&self.db);
         let executed = Python::attach(|py| -> PyResult<()> {
-            ensure_module(py, db)?;
+            ensure_module(py)?;
             if let Some(dir) = dir {
                 add_sys_path(py, dir)?;
             }
@@ -216,8 +219,7 @@ pub fn run_plugin(plugin: &str) -> Result<PluginRunOutput, PythonError> {
         .map(HandlerReply::into_run_output)
 }
 
-fn ensure_module(py: Python<'_>, db: Arc<DbRegistry>) -> PyResult<()> {
-    crate::db::set_registry(db);
+fn ensure_module(py: Python<'_>) -> PyResult<()> {
     let sys = py.import("sys")?;
     let modules = sys.getattr("modules")?.cast_into::<PyDict>()?;
     if modules.contains(BRIDGE_MODULE)? {

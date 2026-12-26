@@ -26,8 +26,16 @@ create_exception!(
     "A database operation failed."
 );
 
-pub(crate) fn set_registry(db: Arc<Registry>) {
-    *DB_REGISTRY.write().unwrap_or_else(PoisonError::into_inner) = Some(db);
+pub(crate) fn set_registry(db: Arc<Registry>) -> Result<(), String> {
+    let mut slot = DB_REGISTRY.write().unwrap_or_else(PoisonError::into_inner);
+    if let Some(existing) = slot.as_ref() {
+        if Arc::ptr_eq(existing, &db) {
+            return Ok(());
+        }
+        return Err("python database module already uses a different registry".to_owned());
+    }
+    *slot = Some(db);
+    Ok(())
 }
 
 fn registry() -> PyResult<Arc<Registry>> {
@@ -293,6 +301,7 @@ mod tests {
     use nigiri_agent::tools::ToolRegistry;
     use nigiri_agent::tools::test_support::stub_ctx;
     use nigiri_agent::{AgentMode, ToolOutput};
+    use nigiri_db::Registry;
     use serde_json::json;
 
     use crate::PythonHost;
@@ -440,6 +449,22 @@ else:
 "#,
             )
             .unwrap();
+    }
+
+    #[test]
+    fn distinct_database_registries_are_rejected() {
+        let _host = host();
+        let Err(error) =
+            PythonHost::with_db(Arc::new(ToolRegistry::new()), Arc::new(Registry::default()))
+        else {
+            panic!("expected a registry conflict");
+        };
+        assert!(
+            error
+                .to_string()
+                .contains("already uses a different registry"),
+            "got {error}"
+        );
     }
 
     #[test]

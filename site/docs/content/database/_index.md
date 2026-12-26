@@ -134,8 +134,9 @@ Backends live in the Rust `nigiri-db` crate. A backend implements the `Backend`
 trait (`name`, `open`) and returns a `Connection` (`select`, `execute`,
 `close`). Register it in a `Registry` and pass that registry to the host with
 `PluginHost::start_with_db` for Lua or `PythonHost::with_db` for Python. Both
-languages share the host registry. Registering backends from Lua or Python is
-not supported.
+languages share the host registry. Python uses one database registry per
+process, so constructing a host with a different registry is an error.
+Registering backends from Lua or Python is not supported.
 
 ## Permissions
 
