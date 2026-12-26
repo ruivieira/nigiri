@@ -2879,6 +2879,8 @@ A database handle returned by `nigiri.db.create` or `nigiri.db.open`.
 
 Methods serialize on a per-handle worker thread. Call `:close()` when
 finished; dropping the handle also closes it when garbage collected.
+Cancelling a call interrupts the running statement but cannot undo a
+write that committed first, so a cancelled write has an unknown outcome.
 
 ---
 

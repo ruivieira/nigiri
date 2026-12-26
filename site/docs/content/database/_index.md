@@ -79,6 +79,11 @@ rejected. `select` accepts read-only statements only and rejects writes.
 Failures are returned as `(nil, err)` in Lua and raised as
 `nigiri.api.db.DatabaseError` in Python.
 
+Cancelling a Lua task or reaching its deadline interrupts the running SQL
+statement. A write that committed before the interrupt stays committed, and the
+caller never receives its result. Treat a cancelled or timed-out write as an
+unknown outcome and read the state back before retrying.
+
 ## Parameters and values
 
 Parameters are an optional 1-indexed array in Lua and a sequence in Python. Use

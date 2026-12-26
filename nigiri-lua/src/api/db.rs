@@ -362,6 +362,8 @@ lua_class! {
     ///
     /// Methods serialize on a per-handle worker thread. Call `:close()` when
     /// finished; dropping the handle also closes it when garbage collected.
+    /// Cancelling a call interrupts the running statement but cannot undo a
+    /// write that committed first, so a cancelled write has an unknown outcome.
     "nigiri.db.Database" => Database, DATABASE_DOCS [close, select, update, delete, execute]
 }
 
