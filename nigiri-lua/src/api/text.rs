@@ -211,6 +211,20 @@ fn to_utf8(lua: &Lua, s: LuaString) -> LuaResult<LuaString> {
     lua.create_string(s.to_string_lossy())
 }
 
+/// Strip leading and trailing whitespace from {s}. Unicode whitespace counts,
+/// so non-breaking and em spaces go too. Invalid UTF-8 becomes U+FFFD.
+///
+/// Needs no plugin permission.
+///
+/// @param s string Text to trim.
+/// @return (string) `s` without leading or trailing whitespace.
+/// @example
+/// local title = nigiri.text.trim("  Release notes \n") -- "Release notes"
+#[lua_fn]
+fn trim(lua: &Lua, s: LuaString) -> LuaResult<LuaString> {
+    lua.create_string(s.to_string_lossy().trim())
+}
+
 /// `Config::DEFAULT.match_paths()` is what the file picker ranks with, and
 /// plain `Config::DEFAULT` is what the model, command and list pickers use.
 const fn config(paths: bool) -> Config {
@@ -377,17 +391,18 @@ fn fuzzy_list(
 }
 
 lua_table! {
-    /// Text utilities: format conversion, UTF-8 decoding and the fuzzy matcher
-    /// the built-in pickers use.
+    /// Text utilities: format conversion, trimming, UTF-8 decoding and the
+    /// fuzzy matcher the built-in pickers use.
     ///
     /// ```lua
     /// local md = nigiri.text.html_to_markdown(html)
     /// local plain = nigiri.text.html_to_text(html)
     /// local text = nigiri.text.to_utf8(bytes)
+    /// local title = nigiri.text.trim(line)
     /// local hits = nigiri.text.fuzzy_list("mrs", names, { limit = 10 })
     /// ```
     "nigiri.text" => pub(crate) fn create_text_table(), DOCS [
-        html_to_markdown, html_to_text, to_utf8, fuzzy, fuzzy_list,
+        html_to_markdown, html_to_text, to_utf8, trim, fuzzy, fuzzy_list,
     ]
 }
 
@@ -416,6 +431,8 @@ mod tests {
     const LISTS: &[u8] = b"<ul><li>one<ul><li>nested</li></ul></li></ul><ol><li>first</li></ol><pre>| kept    |</pre>";
     const COMPACT_LISTS: &str = "- one\n  - nested\n\n1. first\n\n| kept    |";
     const CHROME_PAGE: &[u8] = br#"<nav><a href="/">Home</a></nav><script type="application/json">{"menu":1}</script><p>body</p>"#;
+    const NON_UTF8_EDGES: &[u8] = b" \xff ";
+    const REPLACEMENT_CHARS: &str = "\u{fffd}";
 
     fn best(needle: &str) -> Option<&'static str> {
         let pattern = compile(needle);
@@ -566,6 +583,31 @@ mod tests {
         let to_utf8: Function = text.get("to_utf8").unwrap();
         let decoded: String = to_utf8.call(lua.create_string(input).unwrap()).unwrap();
         assert_eq!(decoded, expected);
+    }
+
+    #[test_case("  hello \n", "hello" ; "spaces_and_newlines")]
+    #[test_case("  two  words \n", "two  words" ; "interior_whitespace_kept")]
+    #[test_case("no edges", "no edges" ; "nothing_to_strip")]
+    #[test_case(" \t\u{a0}em me\u{2003}\n", "em me" ; "unicode_whitespace")]
+    #[test_case(" \t\n", "" ; "all_whitespace")]
+    #[test_case("", "" ; "empty")]
+    fn trim_strips_both_ends(input: &str, expected: &str) {
+        let lua = lua_with_text();
+        let text: Table = lua.globals().get("text").unwrap();
+        let trim: Function = text.get("trim").unwrap();
+        let got: String = trim.call(input).unwrap();
+        assert_eq!(got, expected);
+    }
+
+    #[test]
+    fn trim_replaces_invalid_utf8() {
+        let lua = lua_with_text();
+        let text: Table = lua.globals().get("text").unwrap();
+        let trim: Function = text.get("trim").unwrap();
+        let got: String = trim
+            .call(lua.create_string(NON_UTF8_EDGES).unwrap())
+            .unwrap();
+        assert_eq!(got, REPLACEMENT_CHARS);
     }
 
     #[test]

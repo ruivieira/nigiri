@@ -2,6 +2,14 @@
 
 Entries start at the maki fork (`maki-fork`). Upstream changes are synced from maki; downstream changes are specific to nigiri.
 
+## [0.0.3] - 2026-12-26
+
+### Downstream (nigiri)
+
+#### Added
+
+- The `nigiri.text.trim` Lua API strips leading and trailing whitespace, Unicode included, from a string, with invalid UTF-8 replaced by U+FFFD (#27).
+
 ## [0.0.2] - 2026-12-25
 
 ### Upstream (maki)
