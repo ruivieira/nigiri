@@ -13,7 +13,7 @@ local SCOPE_USER = "user"
 local TRUST_TRUSTED = "trusted"
 local NO_MATCH = "no skills matched: "
 local SEARCH_NOTE = "Loading by name uses the current catalog. Search again if skill files changed."
-local SLOT_CAPABILITY = { capability = { "fs_read" } }
+local SLOT_CAPABILITY = { capability = { "fs_read", "session_read", "session_write" } }
 local BLANK_NAME_WARNING = "skill: ignoring record with blank name at "
 
 M.PRESETS = PRESETS

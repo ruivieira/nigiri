@@ -96,7 +96,7 @@ The plugin declares three slots so another plugin can experiment with routing wi
 - `skill.render` renders the skills table for the active preset.
 - `skill.select` ranks skills for a query and returns `{ name, score, matched_fields }` entries.
 
-The boot-time tool description is built before other plugins can layer these slots, so a layer affects runtime search, error listings and runtime rendering. To change the prefix itself, set `plugins.skill.router` and start a new session.
+The boot-time tool description is built before other plugins can layer these slots, so a layer affects runtime search, error listings and runtime rendering. A layer needs `fs_read`, `session_read` and `session_write`, the same permissions a `tool.skill` hook layer pays. A layer holding only `fs_read` is skipped, so a model query is not exposed to it. To change the prefix itself, set `plugins.skill.router` and start a new session.
 
 ## Implementation
 

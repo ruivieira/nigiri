@@ -30,6 +30,8 @@ local QUERY = "tagged release"
 local MISS_QUERY = "zzzz"
 local UNKNOWN = "graph"
 local SEARCH_NOTE = "Loading by name uses the current catalog. Search again if skill files changed."
+local SLOT_NAMES = { router.SLOTS.catalog, router.SLOTS.render, router.SLOTS.select }
+local SLOT_PERMISSIONS = { "fs_read", "session_read", "session_write" }
 
 local failures = {}
 
@@ -130,6 +132,18 @@ local state = router.install({
     return SKILLS
   end,
 })
+
+case("slots_report_layer_permissions", function()
+  local slots = nigiri.api.get_slots()
+  for _, slot in ipairs(SLOT_NAMES) do
+    local info = slots[slot]
+    assert(info, "missing slot " .. slot)
+    eq(#info.capability, #SLOT_PERMISSIONS)
+    for i, permission in ipairs(SLOT_PERMISSIONS) do
+      eq(info.capability[i], permission)
+    end
+  end
+end)
 
 case("boot_render_uses_active_preset", function()
   eq(state.preset, "on_demand")

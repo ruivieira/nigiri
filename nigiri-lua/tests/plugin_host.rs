@@ -525,6 +525,50 @@ fn skill_slots_layer_without_breaking_defaults() {
     assert!(err.contains("(layered)"), "layered render missing: {err}");
 }
 
+const SKILL_FS_READ_ONLY: &[Permission] = &[Permission::FsRead];
+const SKILL_FS_READ_SESSION_READ: &[Permission] = &[Permission::FsRead, Permission::SessionRead];
+
+#[test_case::test_case(SKILL_FS_READ_ONLY ; "fs_read_only")]
+#[test_case::test_case(SKILL_FS_READ_SESSION_READ ; "missing_session_write")]
+fn skill_limited_layer_is_skipped(held: &[Permission]) {
+    use nigiri_providers::test_support::isolated_home;
+
+    let home = isolated_home();
+    write_home_skill(home.path());
+    let config = skill_only_config(json!({ "plugin_dev": false, "router": "on_demand" }));
+    let (reg, host) = builtins_host_with(&config);
+    let mut permissions = PluginPermissions::denied();
+    for &permission in held {
+        permissions.set(permission, true);
+    }
+    host.load_source_with_permissions("skill_limited_layer", SKILL_LAYER_SOURCE, permissions)
+        .unwrap();
+
+    let found = exec_tool(&reg, "skill", json!({ "query": "tagged release" })).unwrap();
+    assert!(
+        found.contains("- release: Cut a tagged release"),
+        "found: {found}"
+    );
+    assert!(
+        !found.contains("Layered skill"),
+        "limited layer steered catalog: {found}"
+    );
+    let overridden = exec_tool(&reg, "skill", json!({ "query": "override" })).unwrap();
+    assert!(
+        !overridden.contains("Layered skill"),
+        "limited layer steered select: {overridden}"
+    );
+    let err = exec_tool(&reg, "skill", json!({ "name": "absent" })).unwrap_err();
+    assert!(
+        !err.contains("- extra"),
+        "limited layer steered catalog: {err}"
+    );
+    assert!(
+        !err.contains("(layered)"),
+        "limited layer steered render: {err}"
+    );
+}
+
 const SKILL_COUNT: usize = 23;
 
 #[test]
