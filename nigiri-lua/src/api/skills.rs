@@ -303,7 +303,7 @@ lua_table! {
     ///
     /// ```lua
     /// local text = nigiri.skills.render(records, { preset = "catalog" })
-    /// local hits = nigiri.skills.search(records, "release", { limit = 5 })
+    /// local hits = nigiri.skills.search(records, "release", { preset = "lexical", limit = 5 })
     /// ```
     "nigiri.skills" => pub(crate) fn create_skills_table(), DOCS [
         render, search, presets,
