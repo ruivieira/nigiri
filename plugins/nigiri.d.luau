@@ -54,6 +54,10 @@ declare nigiri: {
     encode: @checked (data: string | buffer) -> (string),
     decode: @checked (str: string | buffer) -> (string?, string?),
   },
+  db: {
+    create: @checked (path: string, opts: any) -> (any, string?),
+    open: @checked (path: string, opts: any) -> (any, string?),
+  },
   env: {
     state_dir: @checked () -> (string?),
     config_dir: @checked () -> (string?),

@@ -14,6 +14,7 @@ use nigiri_agent::permissions::{PluginRuleStore, carries_builtin_defaults};
 use nigiri_agent::tools::ToolRegistry;
 use nigiri_agent::{Cutter, SessionEndReason};
 use nigiri_config::{GatedFile, PluginsConfig, ProjectConfig, RawConfig};
+use nigiri_db::Registry as DbRegistry;
 use nigiri_providers::plugin::{DeclAuthority, keep_granted};
 use nigiri_script::{ScriptRunOutput, ScriptSummary};
 use tokio::runtime::{Builder, EnterGuard, Handle, Runtime, RuntimeFlavor};
@@ -339,6 +340,7 @@ pub struct PluginHost {
     inner: LuaThread,
     plugin_rules: Arc<PluginRuleStore>,
     registry: Arc<ToolRegistry>,
+    db: Arc<DbRegistry>,
 }
 
 impl Drop for PluginHost {
@@ -378,10 +380,20 @@ impl PluginHost {
         interaction: Interaction,
         jit: bool,
     ) -> Result<Self, PluginError> {
+        Self::start_with_db(registry, Arc::new(DbRegistry::default()), interaction, jit)
+    }
+
+    pub fn start_with_db(
+        registry: Arc<ToolRegistry>,
+        db: Arc<DbRegistry>,
+        interaction: Interaction,
+        jit: bool,
+    ) -> Result<Self, PluginError> {
         let _runtime = enter_test_runtime();
         let plugin_rules = Arc::new(PluginRuleStore::default());
         let lua = runtime::spawn(
             Arc::clone(&registry),
+            Arc::clone(&db),
             interaction,
             jit,
             Arc::clone(&plugin_rules),
@@ -390,7 +402,12 @@ impl PluginHost {
             inner: lua,
             plugin_rules,
             registry,
+            db,
         })
+    }
+
+    pub fn db(&self) -> Arc<DbRegistry> {
+        Arc::clone(&self.db)
     }
 
     /// One status bar line summing up the wrong key spellings and the keys

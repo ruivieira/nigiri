@@ -4201,6 +4201,7 @@ dependencies = [
  "nigiri-acp",
  "nigiri-agent",
  "nigiri-config",
+ "nigiri-db",
  "nigiri-lua",
  "nigiri-otel",
  "nigiri-providers",
@@ -4319,6 +4320,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "nigiri-db"
+version = "0.0.3"
+dependencies = [
+ "rusqlite",
+ "tempfile",
+ "test-case",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
 name = "nigiri-docgen"
 version = "0.0.3"
 dependencies = [
@@ -4379,6 +4391,7 @@ dependencies = [
  "mlua",
  "nigiri-agent",
  "nigiri-config",
+ "nigiri-db",
  "nigiri-highlight",
  "nigiri-interpreter",
  "nigiri-lua-macro",
@@ -4538,6 +4551,8 @@ name = "nigiri-python"
 version = "0.0.3"
 dependencies = [
  "nigiri-agent",
+ "nigiri-db",
+ "nigiri-storage",
  "pyo3",
  "serde_json",
  "tempfile",

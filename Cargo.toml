@@ -20,6 +20,7 @@ nigiri-ui = { workspace = true }
 nigiri-agent = { workspace = true }
 nigiri-acp = { workspace = true }
 nigiri-config = { workspace = true }
+nigiri-db = { workspace = true }
 nigiri-providers = { workspace = true }
 nigiri-storage = { workspace = true }
 nigiri-lua = { workspace = true }
@@ -57,6 +58,7 @@ members = [
   "nigiri-agent",
   "nigiri-config",
   "nigiri-config-macro",
+  "nigiri-db",
   "nigiri-docgen",
   "nigiri-highlight",
   "nigiri-interpreter",
@@ -119,6 +121,7 @@ wildcard_imports = "warn"
 nigiri-agent = { path = "nigiri-agent" }
 nigiri-acp = { path = "nigiri-acp" }
 nigiri-config = { path = "nigiri-config" }
+nigiri-db = { path = "nigiri-db" }
 nigiri-interpreter = { path = "nigiri-interpreter" }
 nigiri-providers = { path = "nigiri-providers" }
 nigiri-script = { path = "nigiri-script" }
@@ -246,7 +249,7 @@ serde-value = "0.7"
 serde_path_to_error = "0.1"
 indexmap = { version = "2", features = ["serde"] }
 shell-words = "1"
-rusqlite = { version = "0.41", features = ["bundled"] }
+rusqlite = { version = "0.41", features = ["bundled", "hooks"] }
 agent-client-protocol-schema = "1"
 inventory = "0.3"
 

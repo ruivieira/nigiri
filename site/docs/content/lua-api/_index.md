@@ -127,6 +127,8 @@ The rules:
 | [`nigiri.async.Permit`](#nigiri-async-Permit) | One slot in a semaphore, obtained from `Semaphore:acquire()`. |
 | [`nigiri.async.Task`](#nigiri-async-Task) | Handle returned by `nigiri.async.spawn`. |
 | [`nigiri.base64`](#nigiri-base64) | Base64 encoding and decoding, modelled after `vim.base64`. |
+| [`nigiri.db`](#nigiri-db) | SQL databases for plugins. |
+| [`nigiri.db.Database`](#nigiri-db-Database) | A database handle returned by `nigiri.db.create` or `nigiri.db.open`. |
 | [`nigiri.env`](#nigiri-env) | Paths to nigiri's own directories (config, state, logs, legacy). |
 | [`nigiri.fn`](#nigiri-fn) | Process and environment helpers, modeled after Neovim's `vim.fn` job control. |
 | [`nigiri.fs`](#nigiri-fs) | File-system utilities, modelled after `vim.fs` and `vim.uv`. |
@@ -2786,6 +2788,224 @@ Decode a Base64-encoded {str} back to its original bytes. Like `vim.base64.decod
 
 ```lua
 nigiri.base64.decode("aGVsbG8=") -- "hello"
+```
+
+
+## nigiri.db {#nigiri-db}
+
+SQL databases for plugins. SQLite is the default backend; pass
+`backend = "sqlite"` explicitly or name another registered backend.
+
+```lua
+local db, err = nigiri.db.create(":memory:")
+if not db then return nil, err end
+db:execute("CREATE TABLE t (v TEXT)")
+db:execute("INSERT INTO t VALUES (?)", {"hello"})
+local rows = db:select("SELECT v FROM t")
+db:close()
+```
+
+---
+
+### `nigiri.db.create()` {#nigiri-db-create}
+
+```lua
+nigiri.db.create({path}, {opts?})
+```
+
+Create a new database. Fails if a file already exists at {path}; `:memory:`
+always starts a fresh in-memory database. Requires `fs_write`.
+
+{opts} fields:
+- `backend` (`string`) Backend name, default `"sqlite"`.
+
+Requires the `fs_write` [plugin permission](#plugin-permissions).
+
+**Parameters:**
+
+- `{path}` (`string`) File path, or `":memory:"`.
+- `{opts?}` (`table?`) Options (see above).
+
+**Returns:** ([`nigiri.db.Database?`](#nigiri-db-Database), `string?`) The handle, or nil plus an error string.
+
+**Example:**
+
+```lua
+local db, err = nigiri.db.create(":memory:")
+if not db then return nil, err end
+db:execute("CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT)")
+local row = db:execute("INSERT INTO items (name) VALUES (?)", {"one"})
+db:close()
+```
+
+---
+
+### `nigiri.db.open()` {#nigiri-db-open}
+
+```lua
+nigiri.db.open({path}, {opts?})
+```
+
+Open an existing database, or `":memory:"` for a fresh in-memory one.
+Requires `fs_read`.
+
+{opts} fields:
+- `backend` (`string`) Backend name, default `"sqlite"`.
+- `read_only` (`boolean`) Open read-only, refusing writes and returning an
+  error from write calls (default false). `":memory:"` cannot be opened
+  read-only.
+
+Requires the `fs_read` [plugin permission](#plugin-permissions).
+
+**Parameters:**
+
+- `{path}` (`string`) File path, or `":memory:"`.
+- `{opts?}` (`table?`) Options (see above).
+
+**Returns:** ([`nigiri.db.Database?`](#nigiri-db-Database), `string?`) The handle, or nil plus an error string.
+
+**Example:**
+
+```lua
+local db, err = nigiri.db.open(path, { read_only = true })
+if not db then return nil, err end
+local rows = db:select("SELECT * FROM items")
+```
+
+
+## nigiri.db.Database {#nigiri-db-Database}
+
+A database handle returned by `nigiri.db.create` or `nigiri.db.open`.
+
+Methods serialize on a per-handle worker thread. Call `:close()` when
+finished; dropping the handle also closes it when garbage collected.
+Cancelling a call interrupts the running statement but cannot undo a
+write that committed first, so a cancelled write has an unknown outcome.
+
+---
+
+### `Database:close()` {#Database-close}
+
+```lua
+Database:close()
+```
+
+Close the handle and release its connection. Calling it again answers
+`nil` plus a closed error. Closing a handle that is already closed is
+harmless.
+
+**Returns:** (`true?`, `string?`) `true`, or nil plus an error string.
+
+**Example:**
+
+```lua
+local ok, err = db:close()
+```
+
+---
+
+### `Database:select()` {#Database-select}
+
+```lua
+Database:select({sql}, {params?})
+```
+
+Run a read-only SQL query with optional positional params, returning the
+rows as a 1-indexed array of tables keyed by column name. Requires
+`fs_read`.
+
+SQLite NULL becomes an absent key (`nil`). Integers, reals and text arrive
+as Lua numbers and strings, and BLOBs as a Lua buffer. Duplicate column
+names overwrite each other, so alias them with `AS` when both are needed.
+A single statement is allowed, and write statements are rejected.
+
+**Parameters:**
+
+- `{sql}` (`string`) One read-only SQL statement.
+- `{params?}` (`table?`) Positional params, 1-indexed. `nigiri.NIL` is SQL NULL (a plain `nil` ends the list), booleans become 1/0, and strings or buffers bind text or BLOB.
+
+**Returns:** (`table?`, `string?`) Rows, or nil plus an error string.
+
+**Example:**
+
+```lua
+local rows, err = db:select("SELECT id, name FROM items WHERE id = ?", {1})
+if not rows then return nil, err end
+print(rows[1].name)
+```
+
+---
+
+### `Database:update()` {#Database-update}
+
+```lua
+Database:update({sql}, {params?})
+```
+
+Run a write statement and return the number of affected rows. Requires
+`fs_write`. Fails on a read-only handle.
+
+**Parameters:**
+
+- `{sql}` (`string`) One SQL statement such as `UPDATE`.
+- `{params?}` (`table?`) Positional params, 1-indexed. Use `nigiri.NIL` for SQL NULL.
+
+**Returns:** (`integer?`, `string?`) Affected rows, or nil plus an error string.
+
+**Example:**
+
+```lua
+local changes, err = db:update("UPDATE items SET name = ? WHERE id = ?", {"new", 1})
+```
+
+---
+
+### `Database:delete()` {#Database-delete}
+
+```lua
+Database:delete({sql}, {params?})
+```
+
+Run a delete statement and return the number of affected rows. Requires
+`fs_write`. Fails on a read-only handle.
+
+**Parameters:**
+
+- `{sql}` (`string`) One SQL statement such as `DELETE`.
+- `{params?}` (`table?`) Positional params, 1-indexed. Use `nigiri.NIL` for SQL NULL.
+
+**Returns:** (`integer?`, `string?`) Affected rows, or nil plus an error string.
+
+**Example:**
+
+```lua
+local changes, err = db:delete("DELETE FROM items WHERE id = ?", {1})
+```
+
+---
+
+### `Database:execute()` {#Database-execute}
+
+```lua
+Database:execute({sql}, {params?})
+```
+
+Run a write or DDL statement, such as `CREATE TABLE`, `INSERT` or a
+transaction command, returning affected rows and the last insert rowid.
+Requires `fs_write`. Fails on a read-only handle.
+
+**Parameters:**
+
+- `{sql}` (`string`) One SQL statement that returns no rows.
+- `{params?}` (`table?`) Positional params, 1-indexed. Use `nigiri.NIL` for SQL NULL.
+
+**Returns:** (`table?`, `string?`) `{ rows_affected, last_insert_rowid }`, or nil plus an error string.
+
+**Example:**
+
+```lua
+local result, err = db:execute("INSERT INTO items (name) VALUES (?)", {"one"})
+if result then print(result.last_insert_rowid) end
 ```
 
 

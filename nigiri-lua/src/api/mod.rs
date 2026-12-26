@@ -5,6 +5,7 @@ pub(crate) mod autocmd;
 pub(crate) mod base64;
 pub(crate) mod card;
 pub(crate) mod checkpoint_file;
+pub(crate) mod db;
 pub(crate) mod env;
 pub(crate) mod r#fn;
 pub(crate) mod fs;
@@ -46,6 +47,7 @@ use crate::api::script::PendingScripts;
 use crate::api::tool::{PendingRules, PendingTools};
 use crate::api::util::command::UiAction;
 use crate::plugin_permissions::{Permission, PluginReach, warn_invalid_net_hosts};
+use nigiri_db::Registry as DbRegistry;
 use nigiri_providers::plugin::DeclAuthority;
 
 /// Who a `nigiri` global belongs to: the name everything it registers is filed
@@ -69,6 +71,7 @@ pub(crate) fn create_nigiri_global(
     ui_action_tx: Option<UnboundedSender<UiAction>>,
     reach: &PluginReach,
     opts: PluginOpts,
+    db: Arc<DbRegistry>,
 ) -> LuaResult<Table> {
     let plugin = Arc::clone(&owner.name);
     let nigiri = lua.create_table()?;
@@ -100,6 +103,10 @@ pub(crate) fn create_nigiri_global(
         fs::create_fs_table(lua, permissions, Arc::clone(&plugin))?,
     )?;
     nigiri.set("log", log::create_log_table(lua, Arc::clone(&plugin))?)?;
+    nigiri.set(
+        "db",
+        db::create_db_table(lua, permissions, reach.clone(), db)?,
+    )?;
     nigiri.set(
         "treesitter",
         treesitter::create_treesitter_table(lua, permissions)?,

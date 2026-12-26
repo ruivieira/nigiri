@@ -1,3 +1,4 @@
+mod db;
 mod tool;
 
 use std::cell::RefCell;
@@ -11,6 +12,7 @@ use std::sync::{Arc, LazyLock, PoisonError, RwLock};
 use nigiri_agent::tools::registry::{RegistryError, ToolSource};
 use nigiri_agent::tools::schema::try_from_json;
 use nigiri_agent::tools::{Tool, ToolAudience, ToolRegistry};
+use nigiri_db::Registry as DbRegistry;
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::types::{PyAnyMethods, PyDict, PyDictMethods, PyModule, PyModuleMethods};
 use pyo3::{Bound, Py, PyAny, PyResult, Python, pyfunction, wrap_pyfunction};
@@ -63,12 +65,23 @@ pub struct PythonHost {
     registry: Arc<ToolRegistry>,
 }
 
+fn default_db() -> Arc<DbRegistry> {
+    static DB: LazyLock<Arc<DbRegistry>> = LazyLock::new(|| Arc::new(DbRegistry::default()));
+    Arc::clone(&DB)
+}
+
 impl PythonHost {
     pub fn new(registry: Arc<ToolRegistry>) -> Result<Self, PythonError> {
-        Python::attach(ensure_module).map_err(|error| PythonError::Python {
+        Self::with_db(registry, default_db())
+    }
+
+    pub fn with_db(registry: Arc<ToolRegistry>, db: Arc<DbRegistry>) -> Result<Self, PythonError> {
+        let init_error = |message: String| PythonError::Python {
             plugin: "<init>".to_owned(),
-            message: error.to_string(),
-        })?;
+            message,
+        };
+        Python::attach(ensure_module).map_err(|error| init_error(error.to_string()))?;
+        crate::db::set_registry(db).map_err(init_error)?;
         Ok(Self { registry })
     }
 
@@ -217,6 +230,7 @@ fn ensure_module(py: Python<'_>) -> PyResult<()> {
     api.add_function(wrap_pyfunction!(register_tool, &api)?)?;
     api.add_function(wrap_pyfunction!(register_run, &api)?)?;
     api.add_class::<PyContext>()?;
+    crate::db::add_module(py, &api)?;
     bridge.add_submodule(&api)?;
     modules.set_item(BRIDGE_MODULE, &bridge)?;
     modules.set_item(API_MODULE, &api)?;
