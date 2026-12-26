@@ -201,6 +201,7 @@ declare nigiri: {
     html_to_markdown: @checked (html: string, opts: any) -> (string?, string?),
     html_to_text: @checked (html: string, opts: any) -> (string?, string?),
     to_utf8: @checked (s: string) -> (string),
+    trim: @checked (s: string) -> (string),
     fuzzy: @checked (needle: string, haystack: string, opts: any) -> (number?, any),
     fuzzy_list: @checked (needle: string, haystacks: any, opts: any) -> (any),
   },

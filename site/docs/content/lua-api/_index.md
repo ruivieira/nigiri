@@ -148,7 +148,7 @@ The rules:
 | [`nigiri.skills`](#nigiri-skills) | Pure skill catalog rendering and retrieval, backed by `skill-engine`. |
 | [`nigiri.Timer`](#nigiri-Timer) | Handle returned by `nigiri.defer_fn`. |
 | [`nigiri.task`](#nigiri-task) | The subagents of the focused session and their transcripts. |
-| [`nigiri.text`](#nigiri-text) | Text utilities: format conversion, UTF-8 decoding and the fuzzy matcher the built-in pickers use. |
+| [`nigiri.text`](#nigiri-text) | Text utilities: format conversion, trimming, UTF-8 decoding and the fuzzy matcher the built-in pickers use. |
 | [`nigiri.treesitter`](#nigiri-treesitter) | Tree-sitter parsing and query API. |
 | [`nigiri.treesitter.language`](#nigiri-treesitter-language) | Language registry for tree-sitter grammars. |
 | [`nigiri.treesitter.query`](#nigiri-treesitter-query) | Query compilation and lookup. |
@@ -6996,13 +6996,14 @@ end
 
 ## nigiri.text {#nigiri-text}
 
-Text utilities: format conversion, UTF-8 decoding and the fuzzy matcher
-the built-in pickers use.
+Text utilities: format conversion, trimming, UTF-8 decoding and the
+fuzzy matcher the built-in pickers use.
 
 ```lua
 local md = nigiri.text.html_to_markdown(html)
 local plain = nigiri.text.html_to_text(html)
 local text = nigiri.text.to_utf8(bytes)
+local title = nigiri.text.trim(line)
 local hits = nigiri.text.fuzzy_list("mrs", names, { limit = 10 })
 ```
 
@@ -7093,6 +7094,31 @@ Needs no plugin permission.
 ```lua
 local resp = nigiri.net.request(url)
 local text = nigiri.text.to_utf8(resp.body)
+```
+
+---
+
+### `nigiri.text.trim()` {#nigiri-text-trim}
+
+```lua
+nigiri.text.trim({s})
+```
+
+Strip leading and trailing whitespace from {s}. Unicode whitespace counts,
+so non-breaking and em spaces go too. Invalid UTF-8 becomes U+FFFD.
+
+Needs no plugin permission.
+
+**Parameters:**
+
+- `{s}` (`string`) Text to trim.
+
+**Returns:** (`string`) `s` without leading or trailing whitespace.
+
+**Example:**
+
+```lua
+local title = nigiri.text.trim("  Release notes \n") -- "Release notes"
 ```
 
 ---
