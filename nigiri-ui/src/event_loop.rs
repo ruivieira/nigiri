@@ -84,6 +84,7 @@ use crate::components::input::Submission;
 use crate::components::keybindings::key;
 use crate::components::model_picker::PickerMemory;
 use crate::components::plugin_list::{PluginInfo, PluginRunOutput, PluginRunner};
+use crate::components::tools_modal::ToolInfo;
 use crate::components::usage_modal::{ProviderQuota, UsageFetchState};
 use crate::components::{Action, DisplayRole, ExitRequest};
 use crate::decor_worker;
@@ -139,6 +140,7 @@ pub struct EventLoopParams {
     pub needs_login: bool,
     pub commands: Vec<CustomCommand>,
     pub plugin_list: Arc<[PluginInfo]>,
+    pub tool_list: Arc<[ToolInfo]>,
     pub plugin_runner: Arc<dyn PluginRunner>,
     pub sessions: Vec<OpenSession>,
     pub focused: usize,
@@ -533,6 +535,7 @@ struct SpawnCtx {
     timeouts: Timeouts,
     custom_commands: Arc<[CustomCommand]>,
     plugin_list: Arc<[PluginInfo]>,
+    tool_list: Arc<[ToolInfo]>,
     lua_command_reader: LuaCommandReader,
     keymap_reader: KeymapReader,
     hint_reader: HintReader,
@@ -604,6 +607,7 @@ impl SpawnCtx {
             permissions,
             Arc::clone(&self.custom_commands),
             Arc::clone(&self.plugin_list),
+            Arc::clone(&self.tool_list),
             self.lua_event_handle.clone(),
         );
         app.trust = self.trust.clone();
@@ -1009,6 +1013,7 @@ impl<'t> EventLoop<'t> {
             needs_login,
             commands,
             plugin_list,
+            tool_list,
             plugin_runner,
             sessions,
             focused,
@@ -1096,6 +1101,7 @@ impl<'t> EventLoop<'t> {
             timeouts,
             custom_commands: Arc::from(commands),
             plugin_list,
+            tool_list,
             lua_command_reader,
             keymap_reader,
             hint_reader,

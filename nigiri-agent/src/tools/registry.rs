@@ -91,24 +91,71 @@ impl ToolAudience {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToolLanguage {
+    Lua,
+    Python,
+    Script,
+}
+
+impl ToolLanguage {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Lua => "lua",
+            Self::Python => "python",
+            Self::Script => "script",
+        }
+    }
+}
+
+impl std::fmt::Display for ToolLanguage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.label())
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct ToolSource {
     pub plugin: Arc<str>,
     pub script: Option<Arc<str>>,
+    pub language: ToolLanguage,
+    pub path: Option<Arc<str>>,
 }
 
 impl ToolSource {
     pub fn plugin(plugin: Arc<str>) -> Self {
+        Self::lua(plugin)
+    }
+
+    pub fn lua(plugin: Arc<str>) -> Self {
         Self {
             plugin,
             script: None,
+            language: ToolLanguage::Lua,
+            path: None,
         }
     }
 
-    pub fn script(plugin: Arc<str>, script: Arc<str>) -> Self {
+    pub fn with_path(mut self, path: impl Into<Arc<str>>) -> Self {
+        self.path = Some(path.into());
+        self
+    }
+
+    pub fn python(plugin: Arc<str>, path: impl Into<Arc<str>>) -> Self {
+        Self {
+            plugin,
+            script: None,
+            language: ToolLanguage::Python,
+            path: Some(path.into()),
+        }
+    }
+
+    pub fn script(plugin: Arc<str>, script: Arc<str>, path: impl Into<Arc<str>>) -> Self {
         Self {
             plugin,
             script: Some(script),
+            language: ToolLanguage::Script,
+            path: Some(path.into()),
         }
     }
 
@@ -954,7 +1001,7 @@ mod tests {
         let reg = ToolRegistry::new();
         reg.register(
             mock("script_tool"),
-            ToolSource::script("myplugin".into(), "my_script".into()),
+            ToolSource::script("myplugin".into(), "my_script".into(), "python3 tool.py"),
         )
         .unwrap();
         reg.register(mock("python_tool"), lua_source("myplugin"))
@@ -974,8 +1021,8 @@ mod tests {
     #[test]
     fn remove_script_removes_only_that_script() {
         let reg = ToolRegistry::new();
-        let first = ToolSource::script("owner".into(), "first".into());
-        let second = ToolSource::script("owner".into(), "second".into());
+        let first = ToolSource::script("owner".into(), "first".into(), "first.py");
+        let second = ToolSource::script("owner".into(), "second".into(), "second.py");
         reg.register(mock("a"), first).unwrap();
         reg.register(mock("b"), second).unwrap();
 
@@ -983,6 +1030,25 @@ mod tests {
 
         assert!(!reg.has("a"));
         assert!(reg.has("b"));
+    }
+
+    #[test]
+    fn source_constructors_carry_language_and_path() {
+        let lua = ToolSource::lua("p".into()).with_path("plugins/p/init.lua");
+        assert_eq!(lua.language, ToolLanguage::Lua);
+        assert_eq!(lua.path.as_deref(), Some("plugins/p/init.lua"));
+        assert_eq!(ToolLanguage::Lua.label(), "lua");
+
+        let python = ToolSource::python("p".into(), "plugins/p.py");
+        assert_eq!(python.language, ToolLanguage::Python);
+        assert_eq!(python.path.as_deref(), Some("plugins/p.py"));
+        assert_eq!(python.language.to_string(), "python");
+
+        let script = ToolSource::script("p".into(), "s".into(), "node s.js");
+        assert_eq!(script.language, ToolLanguage::Script);
+        assert_eq!(script.script.as_deref(), Some("s"));
+        assert_eq!(script.path.as_deref(), Some("node s.js"));
+        assert_eq!(script.language.to_string(), "script");
     }
 
     #[test]

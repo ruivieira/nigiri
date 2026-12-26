@@ -131,6 +131,7 @@ impl App {
             ScrollOwner::LoginPicker => self.login_picker.scroll_to(position),
             ScrollOwner::McpPicker => self.mcp_picker.scroll_to(position),
             ScrollOwner::PluginList => self.plugin_list.scroll_to(position),
+            ScrollOwner::Tools => self.tools_modal.scroll_to(position),
             ScrollOwner::Permissions => self.permissions_picker.scroll_to(position),
         }
     }

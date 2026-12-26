@@ -51,6 +51,7 @@ Lua and Python plugins convert JSON to [TOON](https://github.com/toon-format/spe
 * The `blood` theme from the blood-lang.org palette, default on first run.
 * Sushi splash logo and startup summary with `skills`, `plugins`, `tools` and `mcp` counts (`nigiri.api.set_stats`).
 * Emoji prompt role labels: chopsticks for user messages and sushi for assistant messages.
+* `/tools` lists every registered tool with its plugin, language, path, reach, audiences, parameters and enabled state, and opens a scrollable detail view. See the [commands documentation](https://ruivieira.dev/nigiri/docs/commands.html).
 
 ### Fork and docs
 

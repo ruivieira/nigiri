@@ -22,6 +22,7 @@ use crate::components::rewind_picker::RewindEntry;
 use crate::components::scrollbar::ScrollOwner;
 use crate::components::scrollbar::test_support as scrollbar_test;
 use crate::components::split_layout::MIN_CHAT_ROWS;
+use crate::components::tools_modal::{ToolInfo, ToolParam, ToolsModal};
 use crate::components::usage_modal::{ProviderQuota, UsageFetchState};
 use crate::components::{
     BackgroundOutcome, DisplayRole, ExitRequest, NoticeDetail, ToolStatus, buffer_text, key,
@@ -41,7 +42,7 @@ use nigiri_agent::agent::TranscriptError;
 use nigiri_agent::command::{CommandScope, CustomCommand};
 use nigiri_agent::permissions::{DEFAULT_DENY_GUIDANCE, PermissionAnswer, PermissionManager};
 use nigiri_agent::session::NOTHING_TO_STORE;
-use nigiri_agent::tools::ToolRegistry;
+use nigiri_agent::tools::{ToolLanguage, ToolRegistry};
 use nigiri_agent::{
     AgentMode, BackgroundNotice, BufferSnapshot, CallRecord, Cutter, DoneReason, EndReason,
     HistorySnapshot, ImageMediaType, ImageSource, McpConfigErrors, McpPromptArg, McpPromptInfo,
@@ -258,6 +259,7 @@ fn build_app_with_session(
         SessionDefaults::default(),
         100,
         permissions,
+        Arc::from([]),
         Arc::from([]),
         Arc::from([]),
         nigiri_lua::EventHandle::disconnected_for_test(),
@@ -6379,6 +6381,108 @@ fn plugin_command_opens_list() {
     assert!(app.plugin_list.is_open());
 }
 
+const TOOL_MODAL_NAME: &str = "alpha";
+const TOOL_MODAL_PLUGIN: &str = "planner";
+const TOOL_MODAL_DESCRIPTION: &str = "Plans the work";
+const TOOL_MODAL_PARAM: &str = "path";
+
+fn sample_tool_info(name: &str, description: &str) -> ToolInfo {
+    ToolInfo {
+        name: name.into(),
+        description: description.into(),
+        plugin: TOOL_MODAL_PLUGIN.into(),
+        script: None,
+        language: ToolLanguage::Lua,
+        path: None,
+        kind: None,
+        reach: "fs_read".into(),
+        audiences: vec!["main".into()],
+        parameters: vec![ToolParam {
+            name: TOOL_MODAL_PARAM.into(),
+            required: true,
+        }],
+        enabled: true,
+    }
+}
+
+#[test]
+fn tools_command_opens_modal() {
+    let mut app = test_app();
+    app.tools_modal = ToolsModal::new(Arc::from([sample_tool_info(
+        TOOL_MODAL_NAME,
+        TOOL_MODAL_DESCRIPTION,
+    )]));
+    app.execute_command(cmd("/tools"), 0);
+
+    assert!(app.tools_modal.is_open());
+    assert_eq!(app.keyboard_owner(), KeyboardOwner::Tools);
+    let screen = rendered(&mut app);
+    assert!(screen.contains(TOOL_MODAL_NAME), "got {screen:?}");
+    assert!(screen.contains(TOOL_MODAL_PLUGIN), "got {screen:?}");
+}
+
+#[test]
+fn tools_escape_returns_from_detail_then_closes() {
+    let mut app = test_app();
+    app.tools_modal = ToolsModal::new(Arc::from([sample_tool_info(
+        TOOL_MODAL_NAME,
+        TOOL_MODAL_DESCRIPTION,
+    )]));
+    app.execute_command(cmd("/tools"), 0);
+    app.update(Msg::Key(key(KeyCode::Enter)));
+    let screen = rendered(&mut app);
+    assert!(screen.contains(TOOL_MODAL_DESCRIPTION), "got {screen:?}");
+    assert!(screen.contains(TOOL_MODAL_PARAM), "got {screen:?}");
+
+    app.update(Msg::Key(key(KeyCode::Esc)));
+    assert_eq!(app.keyboard_owner(), KeyboardOwner::Tools);
+    assert!(app.tools_modal.is_open());
+    let screen = rendered(&mut app);
+    assert!(!screen.contains(TOOL_MODAL_DESCRIPTION), "got {screen:?}");
+
+    app.update(Msg::Key(key(KeyCode::Esc)));
+    assert_eq!(app.keyboard_owner(), KeyboardOwner::Chat);
+    assert!(!app.tools_modal.is_open());
+}
+
+#[test]
+fn tools_detail_keeps_pastes_out_of_the_chat() {
+    let mut app = test_app();
+    app.tools_modal = ToolsModal::new(Arc::from([sample_tool_info(
+        TOOL_MODAL_NAME,
+        TOOL_MODAL_DESCRIPTION,
+    )]));
+    app.execute_command(cmd("/tools"), 0);
+    app.update(Msg::Key(key(KeyCode::Enter)));
+
+    app.update(Msg::Paste("ignored".into()));
+
+    assert_eq!(app.input_box.buffer.value(), "");
+}
+
+#[test]
+fn tools_detail_scrolls_with_the_wheel() {
+    let description = (0..60)
+        .map(|line| format!("detail line {line}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut app = test_app();
+    app.tools_modal = ToolsModal::new(Arc::from([sample_tool_info(TOOL_MODAL_NAME, &description)]));
+    app.execute_command(cmd("/tools"), 0);
+    app.update(Msg::Key(key(KeyCode::Enter)));
+    let before = rendered(&mut app);
+
+    app.update(Msg::Scroll {
+        column: 40,
+        row: 12,
+        delta: -5,
+    });
+
+    let after = rendered(&mut app);
+    assert_ne!(before, after);
+    assert!(after.contains("detail line"), "got {after:?}");
+}
+
 #[test]
 fn plugin_list_selection_dispatches_run() {
     let mut app = test_app();
@@ -8380,6 +8484,10 @@ fn open_mcp(app: &mut App) {
 
 fn open_plugin_list(app: &mut App) {
     app.execute_command(cmd("/plugin"), 0);
+}
+
+fn open_tools(app: &mut App) {
+    app.execute_command(cmd("/tools"), 0);
 }
 
 fn open_permissions(app: &mut App) {
@@ -14189,6 +14297,7 @@ fn open_owner(app: &mut App, owner: KeyboardOwner) {
         KeyboardOwner::LoginPicker => open_login_provider_list(app),
         KeyboardOwner::McpPicker => open_mcp(app),
         KeyboardOwner::PluginList => open_plugin_list(app),
+        KeyboardOwner::Tools => open_tools(app),
         KeyboardOwner::Permissions => open_permissions(app),
         KeyboardOwner::Chat => {}
     }
@@ -14212,6 +14321,7 @@ fn open_owner(app: &mut App, owner: KeyboardOwner) {
 #[test_case(KeyboardOwner::LoginPicker ; "login_picker")]
 #[test_case(KeyboardOwner::McpPicker ; "mcp_picker")]
 #[test_case(KeyboardOwner::PluginList ; "plugin_list")]
+#[test_case(KeyboardOwner::Tools ; "tools")]
 #[test_case(KeyboardOwner::Permissions ; "permissions")]
 #[test_case(KeyboardOwner::Chat ; "chat")]
 fn each_owner_alone_holds_the_keyboard(owner: KeyboardOwner) {
@@ -14255,7 +14365,8 @@ fn each_owner_alone_holds_the_keyboard(owner: KeyboardOwner) {
 #[test_case(KeyboardOwner::ModelPicker, KeyboardOwner::LoginPicker ; "model_picker_over_login_picker")]
 #[test_case(KeyboardOwner::LoginPicker, KeyboardOwner::McpPicker ; "login_picker_over_mcp_picker")]
 #[test_case(KeyboardOwner::McpPicker, KeyboardOwner::PluginList ; "mcp_picker_over_plugin_list")]
-#[test_case(KeyboardOwner::PluginList, KeyboardOwner::Permissions ; "plugin_list_over_permissions")]
+#[test_case(KeyboardOwner::PluginList, KeyboardOwner::Tools ; "plugin_list_over_tools")]
+#[test_case(KeyboardOwner::Tools, KeyboardOwner::Permissions ; "tools_over_permissions")]
 fn the_earlier_owner_holds_the_keyboard_over_the_next(
     earlier: KeyboardOwner,
     later: KeyboardOwner,
@@ -14313,6 +14424,7 @@ const OWNER_LEAKED_A_KEY: &str = "a key the holder of the keyboard answers must 
 #[test_case(KeyboardOwner::LoginPicker ; "login_picker")]
 #[test_case(KeyboardOwner::McpPicker ; "mcp_picker")]
 #[test_case(KeyboardOwner::PluginList ; "plugin_list")]
+#[test_case(KeyboardOwner::Tools ; "tools")]
 fn the_holder_of_the_keyboard_keeps_a_shortcut_from_the_chat(owner: KeyboardOwner) {
     let mut app = test_app();
     open_owner(&mut app, owner);

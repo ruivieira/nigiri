@@ -3925,6 +3925,7 @@ enum ScriptOutcome {
     Started {
         server: Arc<ScriptServer>,
         tools: Vec<Arc<dyn Tool>>,
+        command_line: String,
     },
     Failed(String),
 }
@@ -3943,13 +3944,18 @@ impl ScriptCandidate {
 async fn spawn_scripts(specs: Vec<ScriptSpec>) -> Vec<ScriptCandidate> {
     join_all(specs.into_iter().map(|spec| {
         let name = Arc::clone(&spec.name);
+        let command_line = spec.command_line();
         async move {
             match ScriptServer::spawn(spec).await {
                 Ok(server) => {
                     let tools = server.tools();
                     ScriptCandidate {
                         name,
-                        outcome: ScriptOutcome::Started { server, tools },
+                        outcome: ScriptOutcome::Started {
+                            server,
+                            tools,
+                            command_line,
+                        },
                     }
                 }
                 Err(error) => ScriptCandidate {
@@ -4450,6 +4456,7 @@ impl LuaRuntime {
                 ScriptOutcome::Started {
                     server,
                     tools: script_tools,
+                    command_line,
                 } => {
                     let tool_count = script_tools.len();
                     let tool_names = script_tools
@@ -4459,7 +4466,11 @@ impl LuaRuntime {
                     for tool in script_tools {
                         tools.push((
                             tool,
-                            ToolSource::script(Arc::clone(plugin), Arc::clone(&candidate.name)),
+                            ToolSource::script(
+                                Arc::clone(plugin),
+                                Arc::clone(&candidate.name),
+                                command_line.clone(),
+                            ),
                         ));
                     }
                     entries.push(ScriptEntry {
@@ -4673,6 +4684,23 @@ impl LuaRuntime {
             None => RequireRoot::sandboxed(dir),
         });
         let own_bundled = bundled_plugin(&name).filter(|_| authority == DeclAuthority::Bundled);
+        let source_path: Option<Arc<str>> = if authority == DeclAuthority::Bundled {
+            Some(Arc::from(format!("plugins/{name}/init.lua")))
+        } else if let Some(config) = config {
+            Some(match &plugin_dir {
+                Some(dir) => Arc::from(dir.join("init.lua").display().to_string()),
+                None => Arc::from(config.scope.label()),
+            })
+        } else {
+            match &load {
+                PluginLoad::Chunks(chunks) => {
+                    chunks.first().map(|chunk| Arc::from(chunk.name.as_str()))
+                }
+                PluginLoad::Function { .. } => plugin_dir
+                    .as_ref()
+                    .map(|dir| Arc::from(dir.display().to_string())),
+            }
+        };
         let bundled_dirs: Arc<[&'static BundledPlugin]> = own_bundled
             .into_iter()
             .chain(also_requires)
@@ -4796,6 +4824,10 @@ impl LuaRuntime {
         let candidates = spawn_scripts(pending_scripts).await;
         let (script_entries, script_tools) = self.apply_scripts(&name, candidates, &pending);
 
+        let lua_source = match &source_path {
+            Some(path) => ToolSource::lua(Arc::clone(&name)).with_path(Arc::clone(path)),
+            None => ToolSource::plugin(Arc::clone(&name)),
+        };
         let mut registry_entries: Vec<(Arc<dyn Tool>, ToolSource)> = pending
             .iter()
             .map(|t| {
@@ -4808,7 +4840,7 @@ impl LuaRuntime {
                     permission: t.permission.as_ref().map(DeclaredReach::kind),
                     has_describe_fn: t.describe_key.is_some(),
                 });
-                (tool, ToolSource::plugin(Arc::clone(&name)))
+                (tool, lua_source.clone())
             })
             .collect();
         registry_entries.extend(script_tools);

@@ -146,6 +146,13 @@ pub const BUILTIN_COMMANDS: &[BuiltinCommand] = &[
         plugin_access: PluginAccess::Open,
     },
     BuiltinCommand {
+        name: "/tools",
+        description: "List registered tools",
+        max_args: 0,
+        bang: false,
+        plugin_access: PluginAccess::Open,
+    },
+    BuiltinCommand {
         name: "/login",
         description: "Authenticate with an LLM provider",
         max_args: 0,
@@ -890,7 +897,8 @@ mod tests {
     /// or acts on the process. A new builtin lands outside this list, so
     /// opening one is a decision someone writes down here, never a default.
     const OPEN_TO_PLUGINS: &[&str] = &[
-        "/help", "/usage", "/queue", "/theme", "/mcp", "/plugin", "/login", "/exit", "/reload",
+        "/help", "/usage", "/queue", "/theme", "/mcp", "/plugin", "/tools", "/login", "/exit",
+        "/reload",
     ];
 
     #[test]

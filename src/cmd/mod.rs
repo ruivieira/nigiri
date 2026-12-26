@@ -6,6 +6,7 @@ mod subcmd;
 mod tui;
 mod usage;
 
+use std::collections::HashSet;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -13,17 +14,22 @@ use std::sync::Arc;
 
 use color_eyre::Result;
 use color_eyre::eyre::Context;
+use serde_json::Value;
 
-use nigiri_agent::tools::ToolRegistry;
+use nigiri_agent::tools::{
+    AUDIENCE_NAMES, DescriptionContext, ToolAudience, ToolFilter, ToolReach, ToolRegistry,
+    is_tool_enabled,
+};
 use nigiri_config::project::{self, TrustMode};
 use nigiri_config::{
-    Config, install_memory_config, install_model_settings, load_env_files, load_permissions,
+    AgentConfig, Config, install_memory_config, install_model_settings, load_env_files,
+    load_permissions,
 };
 use nigiri_db::Registry as DbRegistry;
 use nigiri_lua::{DiscoveredPackage, InitFiles, Interaction, PluginHost};
 use nigiri_python::PythonHost;
 use nigiri_storage::StateDir;
-use nigiri_ui::{PluginInfo, PluginLanguage};
+use nigiri_ui::{PluginInfo, PluginLanguage, ToolInfo, ToolParam};
 
 use crate::cli::{AuthAction, Cli, Command, McpAction, MigrateAction, SessionAction, TrustAction};
 use crate::project_trust;
@@ -79,7 +85,7 @@ async fn load_plugins(
     on_builtin_failure: BuiltinFailure,
     interaction: Interaction,
     build_config: impl FnOnce(&PluginHost, &KnownNames<'_>, &mut Vec<String>) -> Result<Config>,
-) -> Result<(Config, Vec<String>, Vec<PluginInfo>)> {
+) -> Result<(Config, Vec<String>, Vec<PluginInfo>, Vec<ToolInfo>)> {
     // Opens the provider registration window and drops what the previous load
     // registered: on a `/reload` this host is a new one, and an entry the old
     // one left behind answers on a channel nobody serves.
@@ -154,7 +160,77 @@ async fn load_plugins(
     // window in which a registered provider answers "unknown".
     nigiri_providers::plugin::commit_load();
 
-    Ok((config, sanitize_warnings(&warnings), plugin_list))
+    let tool_list = build_tool_list(&config.agent);
+    Ok((config, sanitize_warnings(&warnings), plugin_list, tool_list))
+}
+
+fn reach_label(reach: Option<ToolReach>) -> String {
+    match reach {
+        None => "undeclared".to_owned(),
+        Some(ToolReach::Inert) => "inert".to_owned(),
+        Some(ToolReach::Capability { permission, .. }) => permission.to_string(),
+    }
+}
+
+fn build_tool_list(config: &AgentConfig) -> Vec<ToolInfo> {
+    let filter = ToolFilter::All;
+    let ctx = DescriptionContext {
+        filter: &filter,
+        audience: ToolAudience::default(),
+        workflow: false,
+        mcp: false,
+    };
+    let mut tools: Vec<ToolInfo> = ToolRegistry::global()
+        .iter()
+        .iter()
+        .map(|entry| {
+            let tool = &entry.tool;
+            let schema = tool.schema();
+            let required: HashSet<&str> = schema
+                .get("required")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect();
+            let parameters = schema
+                .get("properties")
+                .and_then(Value::as_object)
+                .map(|properties| {
+                    properties
+                        .keys()
+                        .map(|name| ToolParam {
+                            name: name.clone(),
+                            required: required.contains(name.as_str()),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let audiences = AUDIENCE_NAMES
+                .iter()
+                .filter(|(flag, _)| tool.audience().contains(*flag))
+                .map(|(_, name)| (*name).to_owned())
+                .collect();
+            let name = tool.name().to_owned();
+            let enabled = is_tool_enabled(&config.disabled_tools, &name)
+                && (config.allowed_tools.is_empty() || config.allowed_tools.contains(&name));
+            ToolInfo {
+                name,
+                description: tool.description(&ctx).into_owned(),
+                plugin: entry.source.plugin.to_string(),
+                script: entry.source.script.as_deref().map(str::to_owned),
+                language: entry.source.language,
+                path: entry.source.path.as_deref().map(str::to_owned),
+                kind: tool.tool_kind().map(str::to_owned),
+                reach: reach_label(tool.reach()),
+                audiences,
+                parameters,
+                enabled,
+            }
+        })
+        .collect();
+    tools.sort_by(|left, right| left.name.cmp(&right.name));
+    tools
 }
 
 fn declared_packages(host: &PluginHost) -> Result<Vec<nigiri_lua::Declared>> {
@@ -290,7 +366,7 @@ async fn cli_stack(
         !no_jit,
     )
     .context("initialize lua plugin host")?;
-    let (config, warnings, _) = load_plugins(
+    let (config, warnings, _, _) = load_plugins(
         &mut host,
         no_plugins,
         BuiltinFailure::Fatal,
