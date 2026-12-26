@@ -236,7 +236,7 @@ fn render(_lua: &Lua, records: Table, opts: Option<Table>) -> LuaResult<String> 
 /// `on_demand` and `lexical` use lexical BM25F ranking with a character
 /// trigram fallback for identifier and path queries. `catalog` performs no
 /// retrieval and returns an empty array. Untrusted records are included by
-/// default to match the visible catalog; pass `include_untrusted = false` to
+/// default to match the visible catalog. Pass `include_untrusted = false` to
 /// keep only trusted records.
 ///
 /// @param records table Array of skill record tables.

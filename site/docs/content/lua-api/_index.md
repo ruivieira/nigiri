@@ -6708,7 +6708,7 @@ Search skill records for a query. Pure: no filesystem or network access.
 `on_demand` and `lexical` use lexical BM25F ranking with a character
 trigram fallback for identifier and path queries. `catalog` performs no
 retrieval and returns an empty array. Untrusted records are included by
-default to match the visible catalog; pass `include_untrusted = false` to
+default to match the visible catalog. Pass `include_untrusted = false` to
 keep only trusted records.
 
 **Parameters:**
