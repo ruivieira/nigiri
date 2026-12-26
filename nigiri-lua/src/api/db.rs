@@ -5,7 +5,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use mlua::{Lua, Result as LuaResult, Table, UserDataRef, Value as LuaValue};
-use nigiri_db::{DbError, DbHandle, OpenOptions, Registry, Value as DbValue};
+use nigiri_db::{
+    DbCall, DbError, DbHandle, OpenOptions, OperationGuard, Registry, Value as DbValue,
+};
 use nigiri_lua_macro::{lua_class, lua_fn, lua_table};
 use tokio::task::spawn_blocking;
 
@@ -33,6 +35,18 @@ async fn blocking<T: Send + 'static>(
         .await
         .map_err(|error| format!("database worker failed: {error}"))?
         .map_err(|error| error.to_string())
+}
+
+async fn run_call<T: Send + 'static>(
+    prepared: Result<(OperationGuard, DbCall<T>), DbError>,
+) -> Result<T, String> {
+    let (guard, call) = prepared.map_err(|error| error.to_string())?;
+    let result = spawn_blocking(move || call.wait()).await;
+    drop(guard);
+    match result {
+        Ok(result) => result.map_err(|error| error.to_string()),
+        Err(error) => Err(format!("database worker failed: {error}")),
+    }
 }
 
 fn parse_create_opts(opts: Option<&Table>) -> LuaResult<Option<String>> {
@@ -241,7 +255,7 @@ async fn select(
     let params = parse_params(params)?;
     let handle = this.handle.clone();
     drop(this);
-    let result = try_pair!(blocking(move || handle.select(&sql, &params)).await);
+    let result = try_pair!(run_call(handle.prepare_select(&sql, &params)).await);
     Ok((
         Some(query_to_lua(&lua, &result.columns, &result.rows)?),
         None,
@@ -270,7 +284,7 @@ async fn update(
     let params = parse_params(params)?;
     let handle = this.handle.clone();
     drop(this);
-    let changed = try_pair!(blocking(move || handle.update(&sql, &params)).await);
+    let changed = try_pair!(run_call(handle.prepare_execute(&sql, &params)).await).rows_affected;
     Ok((Some(changed), None))
 }
 
@@ -296,7 +310,7 @@ async fn delete(
     let params = parse_params(params)?;
     let handle = this.handle.clone();
     drop(this);
-    let changed = try_pair!(blocking(move || handle.delete(&sql, &params)).await);
+    let changed = try_pair!(run_call(handle.prepare_execute(&sql, &params)).await).rows_affected;
     Ok((Some(changed), None))
 }
 
@@ -324,7 +338,7 @@ async fn execute(
     let params = parse_params(params)?;
     let handle = this.handle.clone();
     drop(this);
-    let result = try_pair!(blocking(move || handle.execute(&sql, &params)).await);
+    let result = try_pair!(run_call(handle.prepare_execute(&sql, &params)).await);
     let table = lua.create_table()?;
     table.set("rows_affected", result.rows_affected)?;
     table.set("last_insert_rowid", result.last_insert_rowid)?;

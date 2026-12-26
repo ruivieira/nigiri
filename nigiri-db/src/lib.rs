@@ -8,7 +8,7 @@ mod sqlite;
 mod value;
 
 pub use error::DbError;
-pub use handle::DbHandle;
-pub use registry::{Backend, Connection, DEFAULT_BACKEND, OpenOptions, Registry};
+pub use handle::{DbCall, DbHandle, OperationGuard};
+pub use registry::{Backend, Connection, DEFAULT_BACKEND, Interrupt, OpenOptions, Registry};
 pub use sqlite::SqliteBackend;
 pub use value::{QueryResult, Value, WriteResult};

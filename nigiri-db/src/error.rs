@@ -23,6 +23,8 @@ pub enum DbError {
     NotAllowed,
     #[error("database handle is closed")]
     Closed,
+    #[error("database operation cancelled")]
+    Cancelled,
     #[error("database worker failed: {0}")]
     Worker(String),
     #[error("invalid database options: {0}")]

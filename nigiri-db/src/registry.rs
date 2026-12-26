@@ -20,10 +20,18 @@ pub trait Backend: Send + Sync {
     fn open(&self, options: &OpenOptions) -> Result<Box<dyn Connection>, DbError>;
 }
 
+pub trait Interrupt: Send + Sync {
+    fn interrupt(&self);
+    fn reset(&self) {}
+}
+
 pub trait Connection: Send {
     fn select(&mut self, sql: &str, params: &[Value]) -> Result<QueryResult, DbError>;
     fn execute(&mut self, sql: &str, params: &[Value]) -> Result<WriteResult, DbError>;
     fn close(&mut self) -> Result<(), DbError>;
+    fn interruptor(&self) -> Option<Arc<dyn Interrupt>> {
+        None
+    }
 }
 
 #[derive(Clone)]

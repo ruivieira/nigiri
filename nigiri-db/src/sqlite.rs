@@ -1,6 +1,8 @@
 use std::fs::OpenOptions as FsOpenOptions;
 use std::io;
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
@@ -8,11 +10,12 @@ use rusqlite::types::ValueRef;
 use rusqlite::{Connection as SqliteConnection, ErrorCode, OpenFlags, params_from_iter};
 
 use crate::error::DbError;
-use crate::registry::{Backend, Connection, OpenOptions};
+use crate::registry::{Backend, Connection, Interrupt, OpenOptions};
 use crate::value::{QueryResult, Value, WriteResult};
 
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 const MEMORY_TARGET: &str = ":memory:";
+const PROGRESS_OPS: i32 = 1_000;
 
 pub struct SqliteBackend;
 
@@ -33,9 +36,15 @@ impl Backend for SqliteBackend {
         } else {
             self.open_file(path, options)?
         };
+        let cancel = Arc::new(AtomicBool::new(false));
+        let progress_cancel = Arc::clone(&cancel);
         connection.authorizer(Some(deny_attach))?;
+        connection.progress_handler(
+            PROGRESS_OPS,
+            Some(move || progress_cancel.load(Ordering::Acquire)),
+        )?;
         connection.busy_timeout(BUSY_TIMEOUT)?;
-        Ok(Box::new(SqliteConnectionHandle { connection }))
+        Ok(Box::new(SqliteConnectionHandle { connection, cancel }))
     }
 }
 
@@ -87,9 +96,26 @@ fn deny_attach(context: AuthContext<'_>) -> Authorization {
 
 struct SqliteConnectionHandle {
     connection: SqliteConnection,
+    cancel: Arc<AtomicBool>,
+}
+
+struct SqliteInterrupt(Arc<AtomicBool>);
+
+impl Interrupt for SqliteInterrupt {
+    fn interrupt(&self) {
+        self.0.store(true, Ordering::Release);
+    }
+
+    fn reset(&self) {
+        self.0.store(false, Ordering::Release);
+    }
 }
 
 impl Connection for SqliteConnectionHandle {
+    fn interruptor(&self) -> Option<Arc<dyn Interrupt>> {
+        Some(Arc::new(SqliteInterrupt(Arc::clone(&self.cancel))))
+    }
+
     fn select(&mut self, sql: &str, params: &[Value]) -> Result<QueryResult, DbError> {
         let mut statement = self.connection.prepare(sql).map_err(map_sqlite_error)?;
         if !statement.readonly() {
