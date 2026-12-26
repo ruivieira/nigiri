@@ -1,9 +1,12 @@
-use std::fs::OpenOptions as FsOpenOptions;
+use std::fs::{File, Metadata, OpenOptions as FsOpenOptions};
 use std::io;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
+
+#[cfg(unix)]
+use std::os::unix::fs::MetadataExt;
 
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use rusqlite::types::ValueRef;
@@ -55,15 +58,27 @@ impl SqliteBackend {
             if options.read_only {
                 return Err(DbError::ReadOnlyCreate { path: display });
             }
-            create_new_file(path).map_err(|error| match error.kind() {
+            let created = create_new_file(path).map_err(|error| match error.kind() {
                 io::ErrorKind::AlreadyExists => DbError::AlreadyExists {
                     path: display.clone(),
                 },
                 _ => DbError::Create(format!("{display}: {error}")),
             })?;
             let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-            return SqliteConnection::open_with_flags(path, flags)
-                .map_err(|error| DbError::Create(format!("{display}: {error}")));
+            let connection = match SqliteConnection::open_with_flags(path, flags) {
+                Ok(connection) => connection,
+                Err(error) => {
+                    remove_created(path, &created);
+                    return Err(DbError::Create(format!("{display}: {error}")));
+                }
+            };
+            if !created_file_matches(path, &created) {
+                drop(connection);
+                return Err(DbError::Create(format!(
+                    "{display}: file changed during creation"
+                )));
+            }
+            return Ok(connection);
         }
 
         if !path.exists() {
@@ -79,12 +94,39 @@ impl SqliteBackend {
     }
 }
 
-fn create_new_file(path: &Path) -> io::Result<()> {
-    FsOpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
-        .map(drop)
+fn create_new_file(path: &Path) -> io::Result<File> {
+    FsOpenOptions::new().write(true).create_new(true).open(path)
+}
+
+fn created_file_matches(path: &Path, created: &File) -> bool {
+    let Ok(created) = created.metadata() else {
+        return false;
+    };
+    let Ok(current) = std::fs::metadata(path) else {
+        return false;
+    };
+    same_file(&created, &current)
+}
+
+#[cfg(unix)]
+fn same_file(a: &Metadata, b: &Metadata) -> bool {
+    a.dev() == b.dev() && a.ino() == b.ino()
+}
+
+#[cfg(not(unix))]
+fn same_file(a: &Metadata, b: &Metadata) -> bool {
+    a.len() == b.len()
+        && a.modified().ok() == b.modified().ok()
+        && a.created().ok() == b.created().ok()
+}
+
+fn remove_created(path: &Path, created: &File) {
+    if !created_file_matches(path, created) {
+        return;
+    }
+    if let Err(error) = std::fs::remove_file(path) {
+        tracing::debug!(%error, path = %path.display(), "could not remove failed database file");
+    }
 }
 
 fn deny_attach(context: AuthContext<'_>) -> Authorization {
@@ -388,6 +430,18 @@ mod tests {
             .execute("CREATE TABLE only_first (id INTEGER)", &[])
             .unwrap();
         assert!(second.select("SELECT * FROM only_first", &[]).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn created_file_identity_check_detects_replacement() {
+        let dir = TempDir::new().unwrap();
+        let path = temp_db(&dir, "data.db");
+        let created = create_new_file(&path).unwrap();
+        assert!(created_file_matches(&path, &created));
+        std::fs::remove_file(&path).unwrap();
+        std::fs::write(&path, b"replacement").unwrap();
+        assert!(!created_file_matches(&path, &created));
     }
 
     #[test]
