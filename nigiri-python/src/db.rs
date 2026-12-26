@@ -253,7 +253,10 @@ impl Database {
         _traceback: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<()> {
         let handle = self.handle.clone();
-        py.detach(move || handle.close()).map_err(db_error)
+        match py.detach(move || handle.close()) {
+            Ok(()) | Err(DbError::Closed) => Ok(()),
+            Err(error) => Err(db_error(error)),
+        }
     }
 }
 
@@ -412,6 +415,31 @@ except db.DatabaseError:
             path = path
         );
         host().load_source("db_file_plugin", &source).unwrap();
+    }
+
+    #[test]
+    fn plugin_context_exit_allows_closed_handle() {
+        host()
+            .load_source(
+                "db_context_plugin",
+                r#"
+import nigiri
+from nigiri.api import db
+
+with db.create(":memory:") as conn:
+    conn.close()
+
+try:
+    with db.create(":memory:") as conn:
+        conn.close()
+        raise ValueError("body")
+except ValueError as error:
+    assert str(error) == "body"
+else:
+    raise AssertionError("expected ValueError")
+"#,
+            )
+            .unwrap();
     }
 
     #[test]
