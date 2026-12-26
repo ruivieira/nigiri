@@ -12,6 +12,7 @@ local SELECT_SLOT = "skill.select"
 local SCOPE_USER = "user"
 local TRUST_TRUSTED = "trusted"
 local NO_MATCH = "no skills matched: "
+local SEARCH_NOTE = "Loading by name uses the current catalog. Search again if skill files changed."
 local SLOT_CAPABILITY = { capability = { "fs_read" } }
 local BLANK_NAME_WARNING = "skill: ignoring record with blank name at "
 
@@ -123,6 +124,7 @@ function M.install(config)
       local skill = skills[hit.name]
       lines[#lines + 1] = "- " .. hit.name .. ": " .. ((skill and skill.description) or "")
     end
+    lines[#lines + 1] = SEARCH_NOTE
     return table.concat(lines, "\n")
   end
 

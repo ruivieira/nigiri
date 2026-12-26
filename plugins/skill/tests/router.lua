@@ -29,6 +29,7 @@ local SKILLS = {
 local QUERY = "tagged release"
 local MISS_QUERY = "zzzz"
 local UNKNOWN = "graph"
+local SEARCH_NOTE = "Loading by name uses the current catalog. Search again if skill files changed."
 
 local failures = {}
 
@@ -153,7 +154,7 @@ end)
 
 case("search_output_lists_description_and_no_match_catalog", function()
   local hits = state.select_slot(SKILLS, QUERY)
-  eq(state.search_output(SKILLS, QUERY, hits), "- alpha: Cut a tagged release")
+  eq(state.search_output(SKILLS, QUERY, hits), "- alpha: Cut a tagged release\n" .. SEARCH_NOTE)
   local missing = state.search_output(SKILLS, MISS_QUERY, {})
   has(missing, "no skills matched: " .. MISS_QUERY)
   has(missing, "- alpha [git, release]")

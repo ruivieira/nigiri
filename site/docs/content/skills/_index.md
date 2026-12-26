@@ -86,6 +86,8 @@ An unknown value fails plugin load. The preset changes the tool description and 
 
 `on_demand` omits descriptions and lists names, optional tags and search guidance. `lexical` retains descriptions clipped to the character budget. Both cost fewer prefix characters than `catalog` as the library grows, rank skills lexically for a query, gain an optional `query` schema field and still load by name. A missing name reprints the active preset's catalog in the error.
 
+A query returns recommended names, and loading by name resolves against the skills discovered on that call. If skill files or a catalog layer change a same-name record between the search and the load, search again.
+
 ### Slots
 
 The plugin declares three slots so another plugin can experiment with routing without Rust changes:
