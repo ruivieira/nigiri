@@ -2920,7 +2920,7 @@ A single statement is allowed, and write statements are rejected.
 **Parameters:**
 
 - `{sql}` (`string`) One read-only SQL statement.
-- `{params?}` (`table?`) Positional params, 1-indexed. `nil`/`nigiri.NIL` is SQL NULL, booleans become 1/0, and strings or buffers bind text or BLOB.
+- `{params?}` (`table?`) Positional params, 1-indexed. `nigiri.NIL` is SQL NULL (a plain `nil` ends the list), booleans become 1/0, and strings or buffers bind text or BLOB.
 
 **Returns:** (`table?`, `string?`) Rows, or nil plus an error string.
 
@@ -2946,7 +2946,7 @@ Run a write statement and return the number of affected rows. Requires
 **Parameters:**
 
 - `{sql}` (`string`) One SQL statement such as `UPDATE`.
-- `{params?}` (`table?`) Positional params, 1-indexed.
+- `{params?}` (`table?`) Positional params, 1-indexed. Use `nigiri.NIL` for SQL NULL.
 
 **Returns:** (`integer?`, `string?`) Affected rows, or nil plus an error string.
 
@@ -2970,7 +2970,7 @@ Run a delete statement and return the number of affected rows. Requires
 **Parameters:**
 
 - `{sql}` (`string`) One SQL statement such as `DELETE`.
-- `{params?}` (`table?`) Positional params, 1-indexed.
+- `{params?}` (`table?`) Positional params, 1-indexed. Use `nigiri.NIL` for SQL NULL.
 
 **Returns:** (`integer?`, `string?`) Affected rows, or nil plus an error string.
 
@@ -2995,7 +2995,7 @@ Requires `fs_write`. Fails on a read-only handle.
 **Parameters:**
 
 - `{sql}` (`string`) One SQL statement that returns no rows.
-- `{params?}` (`table?`) Positional params, 1-indexed.
+- `{params?}` (`table?`) Positional params, 1-indexed. Use `nigiri.NIL` for SQL NULL.
 
 **Returns:** (`table?`, `string?`) `{ rows_affected, last_insert_rowid }`, or nil plus an error string.
 

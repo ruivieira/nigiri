@@ -87,19 +87,20 @@ version.
 
 | Plugin value | SQLite value |
 |--------------|--------------|
-| `nil`, `nigiri.NIL`, `None` | `NULL` |
+| `nigiri.NIL`, `None` | `NULL` |
 | boolean | `INTEGER` 1 or 0 |
 | integer | `INTEGER` |
 | number, float | `REAL` |
 | string, str | `TEXT` |
 | buffer, bytes, bytearray | `BLOB` |
 
-Other parameter types are programmer errors: Lua raises an error and Python
-raises `TypeError`.
+In Lua, use `nigiri.NIL` for SQL `NULL`: a plain `nil` ends the positional
+array, so it cannot appear mid-list. Other parameter types are programmer
+errors: Lua raises an error and Python raises `TypeError`.
 
 ```lua
 local blob = buffer.fromstring("\0\1")
-db:execute("INSERT INTO t VALUES (?, ?, ?, ?, ?)", {1, "text", blob, nil, true})
+db:execute("INSERT INTO t VALUES (?, ?, ?, ?, ?)", {1, "text", blob, nigiri.NIL, true})
 ```
 
 Python:

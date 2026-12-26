@@ -238,7 +238,7 @@ async fn close(_lua: Lua, this: UserDataRef<Database>) -> LuaResult<Pair<bool>> 
 /// A single statement is allowed, and write statements are rejected.
 ///
 /// @param sql string One read-only SQL statement.
-/// @param params table? Positional params, 1-indexed. `nil`/`nigiri.NIL` is SQL NULL, booleans become 1/0, and strings or buffers bind text or BLOB.
+/// @param params table? Positional params, 1-indexed. `nigiri.NIL` is SQL NULL (a plain `nil` ends the list), booleans become 1/0, and strings or buffers bind text or BLOB.
 /// @return (table?, string?) Rows, or nil plus an error string.
 /// @example
 /// local rows, err = db:select("SELECT id, name FROM items WHERE id = ?", {1})
@@ -266,7 +266,7 @@ async fn select(
 /// `fs_write`. Fails on a read-only handle.
 ///
 /// @param sql string One SQL statement such as `UPDATE`.
-/// @param params table? Positional params, 1-indexed.
+/// @param params table? Positional params, 1-indexed. Use `nigiri.NIL` for SQL NULL.
 /// @return (integer?, string?) Affected rows, or nil plus an error string.
 /// @example
 /// local changes, err = db:update("UPDATE items SET name = ? WHERE id = ?", {"new", 1})
@@ -292,7 +292,7 @@ async fn update(
 /// `fs_write`. Fails on a read-only handle.
 ///
 /// @param sql string One SQL statement such as `DELETE`.
-/// @param params table? Positional params, 1-indexed.
+/// @param params table? Positional params, 1-indexed. Use `nigiri.NIL` for SQL NULL.
 /// @return (integer?, string?) Affected rows, or nil plus an error string.
 /// @example
 /// local changes, err = db:delete("DELETE FROM items WHERE id = ?", {1})
@@ -319,7 +319,7 @@ async fn delete(
 /// Requires `fs_write`. Fails on a read-only handle.
 ///
 /// @param sql string One SQL statement that returns no rows.
-/// @param params table? Positional params, 1-indexed.
+/// @param params table? Positional params, 1-indexed. Use `nigiri.NIL` for SQL NULL.
 /// @return (table?, string?) `{ rows_affected, last_insert_rowid }`, or nil plus an error string.
 /// @example
 /// local result, err = db:execute("INSERT INTO items (name) VALUES (?)", {"one"})
