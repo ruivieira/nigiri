@@ -102,7 +102,7 @@ fn query_to_lua(lua: &Lua, columns: &[String], rows: &[Vec<DbValue>]) -> LuaResu
         let row_table = lua.create_table()?;
         for (column, value) in columns.iter().zip(row) {
             match value {
-                DbValue::Null => {}
+                DbValue::Null => row_table.set(column.as_str(), LuaValue::Nil)?,
                 DbValue::Integer(value) => row_table.set(column.as_str(), *value)?,
                 DbValue::Real(value) => row_table.set(column.as_str(), *value)?,
                 DbValue::Text(value) => row_table.set(column.as_str(), value.as_str())?,
@@ -480,6 +480,23 @@ assert(rows[1].id == 1 and rows[1].s == "x" and rows[1].n == nil and rows[1].fla
 assert(buffer.tostring(rows[1].b) == "bin")
 local only_null = assert(db:select("SELECT NULL AS missing"))
 assert(next(only_null[1]) == nil)
+"#,
+        )
+        .exec_async()
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn duplicate_null_column_clears_earlier_value() {
+        let lua = lua_with_db(PluginPermissions::trusted());
+        lua.load(
+            r#"
+local db = assert(db.create(":memory:"))
+local rows = assert(db:select("SELECT 1 AS v, NULL AS v"))
+assert(next(rows[1]) == nil, "NULL should clear the earlier value")
+rows = assert(db:select("SELECT NULL AS v, 1 AS v"))
+assert(rows[1].v == 1)
 "#,
         )
         .exec_async()
