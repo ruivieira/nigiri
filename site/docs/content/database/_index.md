@@ -157,6 +157,8 @@ fs_write = true
 ```
 
 Method checks happen at call time, so an action ceiling applies as well.
+`open` uses a native read-only connection for file databases whenever the plugin
+or current action lacks `fs_write`, even if `read_only` is omitted.
 
 Python plugins run in process and already have full filesystem access, so
 `nigiri.api.db` adds no separate permission gate.

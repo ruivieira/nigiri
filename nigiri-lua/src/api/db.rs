@@ -1,7 +1,7 @@
 //! `nigiri.db`: database handles for plugins, backed by the host's backend
 //! registry (SQLite by default).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use mlua::{Lua, Result as LuaResult, Table, UserDataRef, Value as LuaValue};
@@ -20,6 +20,10 @@ pub(crate) const READ_ONLY_ERR: &str = "database handle is read-only";
 const MEMORY_TARGET: &str = ":memory:";
 const BACKEND_FIELD: &str = "backend";
 const READ_ONLY_FIELD: &str = "read_only";
+
+fn is_memory(path: &Path) -> bool {
+    path == Path::new(MEMORY_TARGET)
+}
 
 fn resolve_path(path: &str) -> Result<PathBuf, String> {
     if path == MEMORY_TARGET {
@@ -181,14 +185,16 @@ async fn create(
 /// local rows = db:select("SELECT * FROM items")
 #[lua_fn(guard = FsRead)]
 async fn open(
-    _lua: Lua,
+    lua: Lua,
     #[ctx] reach: PluginReach,
     #[ctx] db: Arc<Registry>,
     path: String,
     opts: Option<Table>,
 ) -> LuaResult<Pair<Database>> {
-    let (backend, read_only) = parse_open_opts(opts.as_ref())?;
+    let (backend, requested_read_only) = parse_open_opts(opts.as_ref())?;
     let target = try_pair!(resolve_path(&path));
+    let may_write = reach.now(&lua).is_allowed(Permission::FsWrite);
+    let read_only = requested_read_only || (!is_memory(&target) && !may_write);
     let handle = try_pair!(
         blocking(move || {
             let options = OpenOptions {
@@ -541,6 +547,44 @@ assert(ok == nil and err:find("closed"), tostring(err))
         .exec_async()
         .await
         .unwrap();
+    }
+
+    #[tokio::test]
+    async fn open_without_write_grant_uses_a_read_only_connection() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("existing.db");
+        let registry = Arc::new(Registry::default());
+        registry
+            .create(
+                None,
+                &OpenOptions {
+                    target: path.clone(),
+                    create: true,
+                    read_only: false,
+                },
+            )
+            .unwrap();
+        let path = path.to_str().unwrap().to_owned();
+        let lua = Lua::new();
+        let perms = PluginPermissions::from_approved(["fs_read"]);
+        let (database, error) = open(
+            lua.clone(),
+            PluginReach::new(perms),
+            Arc::clone(&registry),
+            path.clone(),
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(error.is_none(), "{error:?}");
+        assert!(database.unwrap().read_only);
+
+        let perms = PluginPermissions::from_approved(["fs_read", "fs_write"]);
+        let (database, error) = open(lua, PluginReach::new(perms), registry, path, None)
+            .await
+            .unwrap();
+        assert!(error.is_none(), "{error:?}");
+        assert!(!database.unwrap().read_only);
     }
 
     #[tokio::test]
