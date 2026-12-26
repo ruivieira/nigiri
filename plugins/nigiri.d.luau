@@ -184,6 +184,11 @@ declare nigiri: {
     set_title: @checked (opts: any) -> (boolean?, string?),
     data_dir: @checked (opts: any) -> (string?, string?),
   },
+  skills: {
+    render: @checked (records: any, opts: any) -> (string),
+    search: @checked (records: any, query: string, opts: any) -> (any),
+    presets: @checked () -> (any),
+  },
   task: {
     list: @checked () -> (any, string?),
     focus: @checked (id: string) -> (boolean?, string?),

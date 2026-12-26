@@ -22,6 +22,7 @@ pub(crate) mod plan;
 pub(crate) mod provider;
 pub(crate) mod script;
 pub(crate) mod session;
+pub(crate) mod skills;
 pub(crate) mod slot;
 pub(crate) mod split;
 pub(crate) mod task;
@@ -146,6 +147,7 @@ pub(crate) fn create_nigiri_global(
         task::create_task_table(lua, ui_action_tx.clone(), permissions)?,
     )?;
     nigiri.set("memory", memory::create_memory_table(lua, permissions)?)?;
+    nigiri.set("skills", skills::create_skills_table(lua)?)?;
     nigiri.set(
         "ui",
         ui::create_ui_table(

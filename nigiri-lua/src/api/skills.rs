@@ -1,0 +1,461 @@
+//! `nigiri.skills`: pure skill catalog rendering and retrieval backed by
+//! `skill-engine`.
+//!
+//! No filesystem or network access. Discovery, frontmatter parsing and
+//! loading stay in the Lua skill plugin; these functions only convert records
+//! and run the routing presets.
+
+use std::str::FromStr;
+
+use mlua::{Lua, Result as LuaResult, Table};
+use nigiri_lua_macro::{lua_fn, lua_table};
+use serde::Serialize;
+use skill_engine::traits::SkillRetriever;
+use skill_engine::{
+    Catalog, ContentHash, LexicalConfig, MatchField, PRESET_NAMES, Preset, RenderedCatalog,
+    RetrieveRequest, SkillHit, SkillRecord, SkillScope, SkillTrust, StaticDiscovery, TrustFilter,
+    catalog, lexical, on_demand,
+};
+
+use crate::api::util::convert::{TableExt, reject_unknown_fields};
+
+const CONTEXT: &str = "nigiri.skills";
+const RECORD_FIELDS: [&str; 9] = [
+    "name",
+    "description",
+    "body",
+    "tags",
+    "requires",
+    "scope",
+    "location",
+    "trust",
+    "content_hash",
+];
+const RENDER_OPTS: [&str; 2] = ["preset", "budget_chars"];
+const SEARCH_OPTS: [&str; 3] = ["preset", "limit", "include_untrusted"];
+
+#[derive(Serialize)]
+struct RecordSource<'a> {
+    name: &'a str,
+    description: &'a str,
+    body: Option<&'a str>,
+    tags: &'a [String],
+    requires: &'a [String],
+    scope: SkillScope,
+    location: &'a str,
+    trust: SkillTrust,
+}
+
+fn runtime_error(error: impl std::fmt::Display) -> mlua::Error {
+    mlua::Error::runtime(error.to_string())
+}
+
+fn string_list(table: Option<Table>) -> LuaResult<Vec<String>> {
+    let Some(table) = table else {
+        return Ok(Vec::new());
+    };
+    table.sequence_values::<String>().collect()
+}
+
+fn parse_scope(value: Option<String>) -> LuaResult<SkillScope> {
+    match value {
+        None => Ok(SkillScope::User),
+        Some(text) => SkillScope::from_str(&text).map_err(runtime_error),
+    }
+}
+
+fn parse_trust(value: Option<String>) -> LuaResult<SkillTrust> {
+    match value {
+        None => Ok(SkillTrust::Trusted),
+        Some(text) => SkillTrust::from_str(&text).map_err(runtime_error),
+    }
+}
+
+fn parse_preset(opts: Option<&Table>) -> LuaResult<Preset> {
+    match opts.opt::<String>("preset")? {
+        None => Ok(Preset::default()),
+        Some(text) => Preset::from_str(&text).map_err(runtime_error),
+    }
+}
+
+fn derive_content_hash(record: &SkillRecord) -> LuaResult<ContentHash> {
+    let source = RecordSource {
+        name: &record.name,
+        description: &record.description,
+        body: record.body.as_deref(),
+        tags: &record.tags,
+        requires: &record.requires,
+        scope: record.scope,
+        location: &record.location,
+        trust: record.trust,
+    };
+    let bytes = serde_json::to_vec(&source).map_err(runtime_error)?;
+    Ok(ContentHash::of(bytes))
+}
+
+fn parse_record(table: Table) -> LuaResult<SkillRecord> {
+    reject_unknown_fields(&table, &RECORD_FIELDS, CONTEXT)?;
+    let name: String = table
+        .opt::<String>("name")?
+        .ok_or_else(|| mlua::Error::runtime(format!("{CONTEXT}: record 'name' is required")))?;
+    let description = table.opt::<String>("description")?.unwrap_or_default();
+    let body = table.opt::<String>("body")?;
+    let tags = string_list(table.opt::<Table>("tags")?)?;
+    let requires = string_list(table.opt::<Table>("requires")?)?;
+    let scope = parse_scope(table.opt::<String>("scope")?)?;
+    let trust = parse_trust(table.opt::<String>("trust")?)?;
+    let location = table.opt::<String>("location")?.unwrap_or_default();
+    let content_hash_text = table.opt::<String>("content_hash")?;
+    let supplied_hash = content_hash_text.is_some();
+    let content_hash = match content_hash_text {
+        Some(hex) => ContentHash::from_str(&hex).map_err(runtime_error)?,
+        None => ContentHash::default(),
+    };
+    let mut record = SkillRecord::new(name, description, content_hash)
+        .tags(tags)
+        .requires(requires)
+        .scope(scope)
+        .location(location)
+        .trust(trust);
+    if let Some(body) = body {
+        record = record.body(body);
+    }
+    if !supplied_hash {
+        record.content_hash = derive_content_hash(&record)?;
+    }
+    Ok(record)
+}
+
+fn parse_records(records: Table) -> LuaResult<Vec<SkillRecord>> {
+    let mut parsed = Vec::new();
+    for (index, entry) in records.sequence_values::<Table>().enumerate() {
+        let entry = entry?;
+        let record = parse_record(entry).map_err(|error| {
+            mlua::Error::runtime(format!("{CONTEXT}: records[{index}]: {error}"))
+        })?;
+        parsed.push(record);
+    }
+    Ok(parsed)
+}
+
+fn render_with(
+    records: Vec<SkillRecord>,
+    preset: Preset,
+    budget_chars: Option<usize>,
+) -> skill_engine::Result<RenderedCatalog> {
+    match preset {
+        Preset::Catalog => {
+            let engine = catalog(StaticDiscovery::new(records));
+            let catalog = engine.refresh()?;
+            engine.render(&catalog, budget_chars)
+        }
+        Preset::OnDemand => {
+            let engine = on_demand(StaticDiscovery::new(records));
+            let catalog = engine.refresh()?;
+            engine.render(&catalog, budget_chars)
+        }
+        Preset::Lexical => {
+            let engine = lexical(StaticDiscovery::new(records), LexicalConfig::default());
+            let catalog = engine.refresh()?;
+            engine.render(&catalog, budget_chars)
+        }
+    }
+}
+
+fn search_with(
+    records: Vec<SkillRecord>,
+    preset: Preset,
+    request: &RetrieveRequest,
+) -> skill_engine::Result<Vec<SkillHit>> {
+    let catalog = Catalog::from_records(records)?;
+    let records = catalog.records();
+    match preset {
+        Preset::Catalog => skill_engine::NoRetrieval.retrieve(&records, request),
+        Preset::OnDemand | Preset::Lexical => {
+            skill_engine::LexicalRetriever::new(LexicalConfig::default())
+                .retrieve(&records, request)
+        }
+    }
+}
+
+fn match_field_name(field: MatchField) -> &'static str {
+    match field {
+        MatchField::Name => "name",
+        MatchField::Description => "description",
+        MatchField::Tags => "tags",
+        MatchField::Body => "body",
+        MatchField::Trigram => "trigram",
+    }
+}
+
+/// Render skill records as an `<available_skills>` catalog block. Pure: no
+/// filesystem or network access.
+///
+/// Records are `{ name, description, body?, tags?, requires?, scope?,
+/// location?, trust?, content_hash? }`. A missing `content_hash` is derived
+/// deterministically from the supplied fields and body. Unknown presets,
+/// scopes and trust values throw an error.
+///
+/// The preset changes the prefix bytes: `catalog` reproduces the current
+/// `<available_skills>` text exactly, `on_demand` lists names with a search
+/// guidance line, and `lexical` lists clipped descriptions under a character
+/// budget.
+///
+/// @param records table Array of skill record tables.
+/// @param opts table? `{ preset = "catalog"|"on_demand"|"lexical", budget_chars = integer }`.
+/// @return (string) Rendered catalog text.
+/// @example
+/// local text = nigiri.skills.render(records, { preset = "on_demand" })
+/// local compact = nigiri.skills.render(records, { preset = "lexical", budget_chars = 400 })
+#[lua_fn]
+fn render(_lua: &Lua, records: Table, opts: Option<Table>) -> LuaResult<String> {
+    if let Some(opts) = &opts {
+        reject_unknown_fields(opts, &RENDER_OPTS, "nigiri.skills.render")?;
+    }
+    let preset = parse_preset(opts.as_ref())?;
+    let budget_chars = opts.as_ref().opt::<usize>("budget_chars")?;
+    let parsed = parse_records(records)?;
+    render_with(parsed, preset, budget_chars)
+        .map(|rendered| rendered.text)
+        .map_err(runtime_error)
+}
+
+/// Search skill records for a query. Pure: no filesystem or network access.
+///
+/// `on_demand` and `lexical` use lexical BM25F ranking with a character
+/// trigram fallback for identifier and path queries. `catalog` performs no
+/// retrieval and returns an empty array. Untrusted records are included by
+/// default to match the visible catalog; pass `include_untrusted = false` to
+/// keep only trusted records.
+///
+/// @param records table Array of skill record tables.
+/// @param query string Search query.
+/// @param opts table? `{ preset = "catalog"|"on_demand"|"lexical", limit = integer, include_untrusted = boolean }`.
+/// @return (table) Array of `{ name, score, matched_fields }`, best first.
+/// @example
+/// local hits = nigiri.skills.search(records, "cut a release", { preset = "lexical", limit = 5 })
+/// for _, hit in ipairs(hits) do print(hit.name, hit.score) end
+#[lua_fn]
+fn search(lua: &Lua, records: Table, query: String, opts: Option<Table>) -> LuaResult<Table> {
+    if let Some(opts) = &opts {
+        reject_unknown_fields(opts, &SEARCH_OPTS, "nigiri.skills.search")?;
+    }
+    let preset = parse_preset(opts.as_ref())?;
+    let limit = opts.as_ref().opt::<usize>("limit")?;
+    let include_untrusted = opts.as_ref().opt_bool("include_untrusted").unwrap_or(true);
+    let mut request = RetrieveRequest::new(query);
+    if let Some(limit) = limit {
+        request = request.limit(limit);
+    }
+    request = request.trust(if include_untrusted {
+        TrustFilter::All
+    } else {
+        TrustFilter::TrustedOnly
+    });
+    let parsed = parse_records(records)?;
+    let hits = search_with(parsed, preset, &request).map_err(runtime_error)?;
+    let out = lua.create_table_with_capacity(hits.len(), 0)?;
+    for hit in hits {
+        let entry = lua.create_table_with_capacity(0, 3)?;
+        entry.set("name", hit.name)?;
+        entry.set("score", hit.score)?;
+        let fields = lua.create_table_with_capacity(hit.matched_fields.len(), 0)?;
+        for field in hit.matched_fields {
+            fields.push(match_field_name(field))?;
+        }
+        entry.set("matched_fields", fields)?;
+        out.push(entry)?;
+    }
+    Ok(out)
+}
+
+/// Return the built-in preset names in stable order.
+///
+/// @return (table) Array of strings: `catalog`, `on_demand`, `lexical`.
+/// @example
+/// local names = nigiri.skills.presets()
+#[lua_fn]
+fn presets(lua: &Lua) -> LuaResult<Table> {
+    let out = lua.create_table_with_capacity(PRESET_NAMES.len(), 0)?;
+    for name in PRESET_NAMES {
+        out.push(name)?;
+    }
+    Ok(out)
+}
+
+lua_table! {
+    /// Pure skill catalog rendering and retrieval, backed by `skill-engine`.
+    ///
+    /// Discovery, frontmatter parsing and loading stay in the Lua skill
+    /// plugin. These functions only convert record tables and run the routing
+    /// presets, with no filesystem or network access.
+    ///
+    /// ```lua
+    /// local text = nigiri.skills.render(records, { preset = "catalog" })
+    /// local hits = nigiri.skills.search(records, "release", { limit = 5 })
+    /// ```
+    "nigiri.skills" => pub(crate) fn create_skills_table(), DOCS [
+        render, search, presets,
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lua() -> Lua {
+        let lua = Lua::new();
+        let table = create_skills_table(&lua).unwrap();
+        lua.globals().set("skills", table).unwrap();
+        lua
+    }
+
+    #[test]
+    fn presets_lists_all_built_in_names() {
+        let lua = lua();
+        let presets: Vec<String> = lua.load("return skills.presets()").eval().unwrap();
+        assert_eq!(presets, PRESET_NAMES);
+    }
+
+    #[test]
+    fn render_catalog_matches_lua_bytes() {
+        let lua = lua();
+        let text: String = lua
+            .load(
+                r#"
+                return skills.render({
+                    { name = "zeta", description = "Z skill" },
+                    { name = "alpha", description = "A skill", tags = { "git" } },
+                })
+                "#,
+            )
+            .eval()
+            .unwrap();
+        assert_eq!(
+            text,
+            "\n\n<available_skills>\n- alpha: A skill\n- zeta: Z skill\n</available_skills>"
+        );
+    }
+
+    #[test]
+    fn render_on_demand_and_lexical() {
+        let lua = lua();
+        let on_demand: String = lua
+            .load(r#"return skills.render({ { name = "alpha", description = "hidden", tags = { "git" } } }, { preset = "on_demand" })"#)
+            .eval()
+            .unwrap();
+        assert!(on_demand.contains("- alpha [git]"));
+        assert!(!on_demand.contains("hidden"));
+        let lexical: String = lua
+            .load(r#"return skills.render({ { name = "alpha", description = "A skill" } }, { preset = "lexical", budget_chars = 400 })"#)
+            .eval()
+            .unwrap();
+        assert!(lexical.contains("- alpha: A skill"));
+    }
+
+    #[test]
+    fn search_returns_hits_and_respects_limit_and_trust() {
+        let lua = lua();
+        let names: Vec<String> = lua
+            .load(
+                r#"
+                local hits = skills.search({
+                    { name = "release", description = "Cut a tagged release", tags = { "git" } },
+                    { name = "project", description = "Project release notes", scope = "project", trust = "untrusted" },
+                }, "release", { preset = "lexical", limit = 1 })
+                local out = {}
+                for _, hit in ipairs(hits) do out[#out + 1] = hit.name end
+                return out
+                "#,
+            )
+            .eval()
+            .unwrap();
+        assert_eq!(names, vec!["release"]);
+
+        let trusted_only: usize = lua
+            .load(
+                r#"
+                local hits = skills.search({
+                    { name = "release", description = "Cut a tagged release" },
+                    { name = "project", description = "Project release", trust = "untrusted" },
+                }, "release", { preset = "on_demand", include_untrusted = false })
+                for _, hit in ipairs(hits) do
+                    assert(hit.name ~= "project")
+                end
+                return #hits
+                "#,
+            )
+            .eval()
+            .unwrap();
+        assert!(trusted_only >= 1);
+    }
+
+    #[test]
+    fn search_catalog_preset_returns_empty() {
+        let lua = lua();
+        let count: usize = lua
+            .load(r#"return #skills.search({ { name = "a", description = "a" } }, "a")"#)
+            .eval()
+            .unwrap();
+        assert_eq!(count, 0);
+    }
+
+    #[test]
+    fn invalid_preset_scope_trust_hash_and_fields_throw() {
+        let lua = lua();
+        let cases = [
+            (
+                r#"skills.render({}, { preset = "graph" })"#,
+                "unknown skill preset",
+            ),
+            (
+                r#"skills.render({ { name = "a", scope = "other" } })"#,
+                "unknown skill scope",
+            ),
+            (
+                r#"skills.render({ { name = "a", trust = "other" } })"#,
+                "unknown skill trust",
+            ),
+            (
+                r#"skills.render({ { name = "a", content_hash = "abc" } })"#,
+                "content hash",
+            ),
+            (
+                r#"skills.render({ { name = "a", extra = true } })"#,
+                "unknown field",
+            ),
+            (
+                r#"skills.search({}, "", { extra = true })"#,
+                "unknown field",
+            ),
+        ];
+        for (source, expected) in cases {
+            let error = lua.load(source).exec().unwrap_err().to_string();
+            assert!(error.contains(expected), "{source}: {error}");
+        }
+    }
+
+    #[test]
+    fn content_hash_is_derived_deterministically_and_round_trips() {
+        let lua = lua();
+        let hex: String = lua
+            .load(
+                r#"
+                local records = { { name = "a", description = "d", body = "b", tags = { "t" } } }
+                return skills.render(records, { preset = "on_demand" }) .. "x"
+                "#,
+            )
+            .eval()
+            .unwrap();
+        assert!(hex.ends_with('x'));
+        let first: String = lua
+            .load(r#"return skills.render({ { name = "a", description = "d" } })"#)
+            .eval()
+            .unwrap();
+        let second: String = lua
+            .load(r#"return skills.render({ { name = "a", description = "d" } })"#)
+            .eval()
+            .unwrap();
+        assert_eq!(first, second);
+    }
+}

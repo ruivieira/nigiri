@@ -421,6 +421,7 @@ nigiri.setup({
 | Field | Type | Default | Min | Description |
 |-------|------|---------|-----|-------------|
 | `plugin_dev` | boolean | `true` | - | Offer the builtin nigiri-plugin-dev skill for writing nigiri plugins. |
+| `router` | string | `"catalog"` | - | Skill catalogue routing preset: catalog, on_demand or lexical. |
 
 ### `plugins.task`
 

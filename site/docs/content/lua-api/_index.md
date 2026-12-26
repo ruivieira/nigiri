@@ -145,6 +145,7 @@ The rules:
 | [`nigiri.provider`](#nigiri-provider) | Providers implemented in Lua. |
 | [`nigiri.provider.auth`](#nigiri-provider-auth) | Credential storage for the providers this plugin registered. |
 | [`nigiri.session`](#nigiri-session) | Host session primitives. |
+| [`nigiri.skills`](#nigiri-skills) | Pure skill catalog rendering and retrieval, backed by `skill-engine`. |
 | [`nigiri.Timer`](#nigiri-Timer) | Handle returned by `nigiri.defer_fn`. |
 | [`nigiri.task`](#nigiri-task) | The subagents of the focused session and their transcripts. |
 | [`nigiri.text`](#nigiri-text) | Text utilities: format conversion, UTF-8 decoding and the fuzzy matcher the built-in pickers use. |
@@ -6642,6 +6643,104 @@ if dir then
   nigiri.fs.mkdir(dir, { parents = true })
   nigiri.fs.write(nigiri.fs.joinpath(dir, "scratch.md"), text)
 end
+```
+
+
+## nigiri.skills {#nigiri-skills}
+
+Pure skill catalog rendering and retrieval, backed by `skill-engine`.
+
+Discovery, frontmatter parsing and loading stay in the Lua skill
+plugin. These functions only convert record tables and run the routing
+presets, with no filesystem or network access.
+
+```lua
+local text = nigiri.skills.render(records, { preset = "catalog" })
+local hits = nigiri.skills.search(records, "release", { limit = 5 })
+```
+
+---
+
+### `nigiri.skills.render()` {#nigiri-skills-render}
+
+```lua
+nigiri.skills.render({records}, {opts?})
+```
+
+Render skill records as an `<available_skills>` catalog block. Pure: no
+filesystem or network access.
+
+Records are `{ name, description, body?, tags?, requires?, scope?,
+location?, trust?, content_hash? }`. A missing `content_hash` is derived
+deterministically from the supplied fields and body. Unknown presets,
+scopes and trust values throw an error.
+
+The preset changes the prefix bytes: `catalog` reproduces the current
+`<available_skills>` text exactly, `on_demand` lists names with a search
+guidance line, and `lexical` lists clipped descriptions under a character
+budget.
+
+**Parameters:**
+
+- `{records}` (`table`) Array of skill record tables.
+- `{opts?}` (`table?`) `{ preset = "catalog"|"on_demand"|"lexical", budget_chars = integer }`.
+
+**Returns:** (`string`) Rendered catalog text.
+
+**Example:**
+
+```lua
+local text = nigiri.skills.render(records, { preset = "on_demand" })
+local compact = nigiri.skills.render(records, { preset = "lexical", budget_chars = 400 })
+```
+
+---
+
+### `nigiri.skills.search()` {#nigiri-skills-search}
+
+```lua
+nigiri.skills.search({records}, {query}, {opts?})
+```
+
+Search skill records for a query. Pure: no filesystem or network access.
+
+`on_demand` and `lexical` use lexical BM25F ranking with a character
+trigram fallback for identifier and path queries. `catalog` performs no
+retrieval and returns an empty array. Untrusted records are included by
+default to match the visible catalog; pass `include_untrusted = false` to
+keep only trusted records.
+
+**Parameters:**
+
+- `{records}` (`table`) Array of skill record tables.
+- `{query}` (`string`) Search query.
+- `{opts?}` (`table?`) `{ preset = "catalog"|"on_demand"|"lexical", limit = integer, include_untrusted = boolean }`.
+
+**Returns:** (`table`) Array of `{ name, score, matched_fields }`, best first.
+
+**Example:**
+
+```lua
+local hits = nigiri.skills.search(records, "cut a release", { preset = "lexical", limit = 5 })
+for _, hit in ipairs(hits) do print(hit.name, hit.score) end
+```
+
+---
+
+### `nigiri.skills.presets()` {#nigiri-skills-presets}
+
+```lua
+nigiri.skills.presets()
+```
+
+Return the built-in preset names in stable order.
+
+**Returns:** (`table`) Array of strings: `catalog`, `on_demand`, `lexical`.
+
+**Example:**
+
+```lua
+local names = nigiri.skills.presets()
 ```
 
 

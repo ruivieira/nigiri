@@ -26,6 +26,10 @@ So project skills beat personal ones, and a skill at the repo root beats one wit
 name and description is in the system prompt from startup, trusted or not, so
 read a repository's skills before you work in it.
 
+Discovery records each skill's scope and trust metadata: project skills are
+marked untrusted, builtin and user skills trusted. The default configuration
+does not enforce that metadata, so project skills stay visible as before.
+
 Only `SKILL.md` is read. If you want extra notes, put them in files next to it and link them from the body, like `./notes.md`.
 
 ## Writing one
@@ -53,9 +57,54 @@ The frontmatter is optional. Without it, the directory name is the skill name an
 
 ## How it gets used
 
-The `skill` tool lists every skill it found, the agent calls it with a name and gets the body back. A wrong name errors and reprints the list so the model can pick again.
+The `skill` tool lists every skill it found, the agent calls it with a name and gets the body back. A wrong name errors and reprints the active catalog so the model can pick again.
 
 Skills are not slash commands: typing `/git-release` does nothing unless you also add a [custom command](/docs/commands/#custom-commands). Ask the agent to use a skill, or let it pick one on its own.
+
+## Routing presets
+
+`plugins.skill.router` picks how the `skill` tool advertises and searches skills. The default is `catalog`.
+
+| Preset | Prefix | Search |
+| --- | --- | --- |
+| `catalog` | The `<available_skills>` list with each name and description, exact current bytes | No query search. Call the tool with `name`. |
+| `on_demand` | One `- name` line per skill, optional tags, and a search guidance line | The schema accepts an optional `query` alongside `name` and returns matches to load by name. |
+| `lexical` | A compact `<available_skills>` block with clipped descriptions under a character budget | Same query search as `on_demand`. |
+
+Set it in `nigiri.setup`:
+
+```lua
+-- ~/.config/nigiri/init.lua
+nigiri.setup({
+    plugins = {
+        skill = { router = "on_demand" },
+    },
+})
+```
+
+An unknown value fails plugin load. The preset changes the tool description and schema, both part of the static prompt prefix. The prefix is rendered once when the plugin loads and stays fixed for the session. Switching the preset starts a new session or `/reload`, the same as `/workflow`. New or changed skill files are picked up on the next session or reload, not mid-session.
+
+`on_demand` and `lexical` cost fewer prefix characters than `catalog` as the library grows, because descriptions leave the prefix and queries rank skills lexically. The schema gains an optional `query` field. A load by `name` still works, and a missing name reprints the active preset's catalog in the error.
+
+### Slots
+
+The plugin declares three slots so another plugin can experiment with routing without Rust changes:
+
+- `skill.catalog` returns the discovered skills table used at runtime.
+- `skill.render` renders the skills table for the active preset.
+- `skill.select` ranks skills for a query and returns `{ name, score, matched_fields }` entries.
+
+The boot-time tool description is built before other plugins can layer these slots, so a layer affects runtime search, error listings and runtime rendering. To change the prefix itself, set `plugins.skill.router` and start a new session.
+
+## Implementation
+
+Skill discovery, frontmatter parsing and loading stay in the Lua plugin. Rendering and retrieval policies live in the standalone `skill-engine` crate, exposed to Lua as [`nigiri.skills`](/docs/lua-api/#nigiri-skills).
+
+The plugin converts each discovered skill into a record with its name, description, body source, tags, prerequisites, scope, location and trust. `nigiri.skills.render` renders the active preset. The `catalog` preset uses the same Lua renderer as before, so the default bytes stay identical. The `on_demand` and `lexical` presets render compact catalogs through `skill-engine`, and `nigiri.skills.search` runs its BM25F lexical retriever with a character trigram fallback for identifier and path queries.
+
+Each skill record carries a content hash of its source, so a changed file is a changed record. The crate keeps deterministic rendering and retrieval behind replaceable traits and ships an opt-in harness for measuring prefix cost and selection quality. The default preset is `catalog`. Graph, prospective and embedding presets are deferred.
+
+Trust metadata is recorded on records but not enforced by the default preset. Folder trust still does not gate skill visibility.
 
 ## The builtin: nigiri-plugin-dev
 

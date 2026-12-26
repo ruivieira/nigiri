@@ -6,9 +6,10 @@ local REFERENCE_UNAVAILABLE = "(unavailable; full reference inlined below)"
 local shorten_path = require("nigiri.shorten_path")
 local ToolView = require("nigiri.tool_view")
 local helpers = require("skill_helpers")
+local router = require("router")
 local parse_frontmatter = helpers.parse_frontmatter
 local skill_fields = helpers.skill_fields
-local build_skill_list = helpers.build_skill_list
+local string_list = helpers.string_list
 local format_output = helpers.format_output
 local parse_output = helpers.parse_output
 
@@ -24,7 +25,7 @@ local GLOBAL_SKILL_DIRS = {
   ".agents/skills",
 }
 
-local function scan_skill_dir(dir, skills)
+local function scan_skill_dir(dir, skills, scope)
   local entries = nigiri.fs.dir(dir, { depth = MAX_SKILL_DEPTH })
   if not entries then
     return
@@ -43,6 +44,11 @@ local function scan_skill_dir(dir, skills)
             name = name,
             description = description,
             content = body,
+            source = content,
+            tags = string_list(fm.tags),
+            requires = string_list(fm.requires),
+            scope = scope,
+            trust = scope == "project" and "untrusted" or "trusted",
             location = skill_path,
           }
         end
@@ -71,6 +77,7 @@ end
 
 local opts = nigiri.api.register_options({
   plugin_dev = { default = true, desc = "Offer the builtin nigiri-plugin-dev skill for writing nigiri plugins." },
+  router = { default = "catalog", desc = "Skill catalogue routing preset: catalog, on_demand or lexical." },
 })
 
 local ok, builtin, reference = pcall(function()
@@ -109,6 +116,11 @@ local function discover_skills()
       name = builtin.name,
       description = builtin.description,
       content = builtin.content,
+      source = builtin.content,
+      tags = {},
+      requires = {},
+      scope = "builtin",
+      trust = "trusted",
       location = "builtin:" .. builtin.name,
       resolve = resolve_builtin_content,
     }
@@ -116,24 +128,26 @@ local function discover_skills()
 
   local config = nigiri.env.config_dir()
   if config then
-    scan_skill_dir(nigiri.fs.joinpath(config, "skills"), skills)
+    scan_skill_dir(nigiri.fs.joinpath(config, "skills"), skills, "user")
   end
 
   local home = nigiri.uv.os_homedir()
   if home then
     for _, rel in ipairs(GLOBAL_SKILL_DIRS) do
-      scan_skill_dir(nigiri.fs.joinpath(home, rel), skills)
+      scan_skill_dir(nigiri.fs.joinpath(home, rel), skills, "user")
     end
   end
 
   for _, ancestor in ipairs(find_project_ancestors()) do
     for _, rel in ipairs(PROJECT_SKILL_DIRS) do
-      scan_skill_dir(nigiri.fs.joinpath(ancestor, rel), skills)
+      scan_skill_dir(nigiri.fs.joinpath(ancestor, rel), skills, "project")
     end
   end
 
   return skills
 end
+
+local router_state = router.install({ preset = opts.router, discover = discover_skills })
 
 local function view_opts(ctx)
   local tol = ctx:tool_output_lines()
@@ -171,23 +185,35 @@ local function skill_count(skills)
 end
 nigiri.api.set_stats({ skills = skill_count(boot_skills) })
 local description = "Load a skill that provides instructions and workflows for specific tasks."
-  .. build_skill_list(boot_skills)
+  .. router_state.boot_render(boot_skills)
+
+local schema
+if router_state.supports_query then
+  schema = {
+    type = "object",
+    properties = {
+      name = { type = "string", description = "Name of the skill to load" },
+      query = { type = "string", description = "Search query for matching skills" },
+    },
+  }
+else
+  schema = {
+    type = "object",
+    properties = {
+      name = { type = "string", description = "Name of the skill to load", required = true },
+    },
+  }
+end
 
 nigiri.api.register_tool({
   name = "skill",
   kind = "read",
   description = description,
   permission = "fs_read",
-
-  schema = {
-    type = "object",
-    properties = {
-      name = { type = "string", description = "Name of the skill to load", required = true },
-    },
-  },
+  schema = schema,
 
   header = function(input)
-    return input.name
+    return input.name or input.query
   end,
 
   restore = function(_input, output, _is_error, ctx)
@@ -195,15 +221,28 @@ nigiri.api.register_tool({
   end,
 
   handler = function(input, ctx)
-    if not input.name then
-      return { llm_output = "error: name is required", is_error = true }
+    local name = input.name
+    if not name then
+      if not router_state.supports_query then
+        return { llm_output = "error: name is required", is_error = true }
+      end
+      local query = input.query
+      if query == nil then
+        return { llm_output = "error: name or query is required", is_error = true }
+      end
+      if type(query) ~= "string" or query:match("^%s*$") then
+        return { llm_output = "error: query is required", is_error = true }
+      end
+      local skills = router_state.catalog_slot()
+      local hits = router_state.select_slot(skills, query)
+      return { llm_output = router_state.search_output(skills, query, hits) }
     end
 
-    local skills = discover_skills()
-    local skill = skills[input.name]
+    local skills = router_state.catalog_slot()
+    local skill = skills[name]
     if not skill then
-      local available = build_skill_list(skills)
-      return { llm_output = NOT_FOUND .. input.name .. available, is_error = true }
+      local available = router_state.render_slot(skills)
+      return { llm_output = NOT_FOUND .. name .. available, is_error = true }
     end
     if skill.resolve then
       skill.content = skill.resolve()
