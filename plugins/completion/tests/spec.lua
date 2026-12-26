@@ -2,7 +2,7 @@ local Events = require("events")
 local Menu = require("menu")
 local Sources = require("sources")
 local Trigger = require("trigger")
-local th = require("maki.test_helpers")
+local th = require("nigiri.test_helpers")
 
 local case = th.case
 local eq = th.eq
@@ -11,7 +11,7 @@ local eq = th.eq
 -- real chain. The harness empties `offered` after each case.
 local offered = {}
 Sources.declare()
-maki.api.set_slot(Sources.SLOT, function(prev, list)
+nigiri.api.set_slot(Sources.SLOT, function(prev, list)
   for _, source in ipairs(offered) do
     table.insert(list, source)
   end
@@ -80,7 +80,7 @@ case("trigger_opens_after_a_newline", function()
 end)
 
 -- `close` runs from four autocmd handlers that a refresh does not hold up, so
--- the popup can go while `maki.ui.input` is in flight.
+-- the popup can go while `nigiri.ui.input` is in flight.
 
 local MATCH = "src/main.rs"
 local OTHER_MATCH = "src/menu.rs"
@@ -110,31 +110,31 @@ local HOST_GONE = "the host went away"
 -- A case presses a binding in `h.bound` the way the host does while the
 -- popup is on screen.
 --
--- With `h.defer` set, a refresh handed off with `maki.async.run` waits in
+-- With `h.defer` set, a refresh handed off with `nigiri.async.run` waits in
 -- `h.pending` until `h.flush()`. That is the window the popup is on screen in
 -- with rows ranked for the snapshot before the last keystroke, and it cannot
 -- be seen at all when every round trip lands inline.
 --
--- `h.timers` holds what the menu armed with `maki.defer_fn`, and `h.fire_timers`
+-- `h.timers` holds what the menu armed with `nigiri.defer_fn`, and `h.fire_timers`
 -- is the clock running out, which is how a case waits out a walk that never
 -- reports in without waiting at all.
 local function harness(body)
   local saved = {
-    input = maki.ui.input,
-    input_edit = maki.ui.input_edit,
-    buf = maki.ui.buf,
-    open_win = maki.ui.open_win,
-    terminal_size = maki.ui.terminal_size,
-    flash = maki.ui.flash,
-    fuzzy_files = maki.fs.fuzzy_files,
-    session = maki.session.read,
-    run = maki.async.run,
-    create_autocmd = maki.api.create_autocmd,
-    del_autocmd = maki.api.del_autocmd,
-    defer_fn = maki.defer_fn,
-    warn = maki.log.warn,
-    keymap_set = maki.keymap.set,
-    keymap_del = maki.keymap.del,
+    input = nigiri.ui.input,
+    input_edit = nigiri.ui.input_edit,
+    buf = nigiri.ui.buf,
+    open_win = nigiri.ui.open_win,
+    terminal_size = nigiri.ui.terminal_size,
+    flash = nigiri.ui.flash,
+    fuzzy_files = nigiri.fs.fuzzy_files,
+    session = nigiri.session.read,
+    run = nigiri.async.run,
+    create_autocmd = nigiri.api.create_autocmd,
+    del_autocmd = nigiri.api.del_autocmd,
+    defer_fn = nigiri.defer_fn,
+    warn = nigiri.log.warn,
+    keymap_set = nigiri.keymap.set,
+    keymap_del = nigiri.keymap.del,
   }
   local h = {
     input = INPUT,
@@ -179,11 +179,11 @@ local function harness(body)
     end
   end
 
-  maki.ui.input = function()
+  nigiri.ui.input = function()
     h.input_calls = h.input_calls + 1
     return h.input
   end
-  maki.ui.input_edit = function(edit)
+  nigiri.ui.input_edit = function(edit)
     table.insert(h.edits, edit)
     if h.raise_edit then
       error(h.raise_edit)
@@ -193,14 +193,14 @@ local function harness(body)
     end
     return { version = edit.version + 1, cursor = edit.start + #edit.text }
   end
-  maki.ui.buf = function()
+  nigiri.ui.buf = function()
     return {
       set_lines = function(_, painted)
         h.rows = painted
       end,
     }
   end
-  maki.ui.open_win = function(_, win_opts)
+  nigiri.ui.open_win = function(_, win_opts)
     h.opens = h.opens + 1
     h.focus = win_opts.focus
     return {
@@ -214,15 +214,15 @@ local function harness(body)
       end,
     }
   end
-  maki.ui.terminal_size = function()
+  nigiri.ui.terminal_size = function()
     return { cols = 80 }
   end
-  maki.ui.flash = function(msg)
+  nigiri.ui.flash = function(msg)
     table.insert(h.flashes, msg)
   end
   -- Once asked, the host reports highlights for every item, so a fixture
   -- without them matched nothing.
-  maki.fs.fuzzy_files = function(rank_opts)
+  nigiri.fs.fuzzy_files = function(rank_opts)
     h.rank_opts = rank_opts
     if h.before_rank then
       h.before_rank()
@@ -232,42 +232,42 @@ local function harness(body)
     end
     return h.found
   end
-  maki.session.read = function()
+  nigiri.session.read = function()
     h.session_reads = h.session_reads + 1
     return { cwd = "." }
   end
   -- The menu hands its round-trips off so autocmd dispatch does not wait on
   -- them. Running them here keeps the cases synchronous, unless the case is
   -- about the window one of them leaves open.
-  maki.async.run = function(fn)
+  nigiri.async.run = function(fn)
     if h.defer then
       table.insert(h.pending, fn)
       return
     end
     fn()
   end
-  maki.api.create_autocmd = function(event, opts)
+  nigiri.api.create_autocmd = function(event, opts)
     eq(event, INDEX_EVENT, "the menu only ever waits on the walk")
     h.subscriptions = h.subscriptions + 1
     h.on_index_ready = opts.callback
     return h.subscriptions
   end
-  maki.api.del_autocmd = function()
+  nigiri.api.del_autocmd = function()
     h.on_index_ready = nil
   end
-  maki.defer_fn = function(fn, ms)
+  nigiri.defer_fn = function(fn, ms)
     table.insert(h.timers, { run = fn, ms = ms })
     return { stop = function() end }
   end
-  maki.log.warn = function(msg)
+  nigiri.log.warn = function(msg)
     table.insert(h.warnings, msg)
   end
-  maki.keymap.set = function(mode, lhs, fn, set_opts)
+  nigiri.keymap.set = function(mode, lhs, fn, set_opts)
     eq(mode, "i", "the popup's keys rest while a vim plugin holds normal mode")
     assert(set_opts.buffer, "the popup's keys are its buffer's")
     h.bound[lhs] = fn
   end
-  maki.keymap.del = function(_, lhs)
+  nigiri.keymap.del = function(_, lhs)
     h.bound[lhs] = nil
   end
 
@@ -275,15 +275,15 @@ local function harness(body)
 
   h.on_close = nil
   Menu.close()
-  maki.ui.input, maki.ui.input_edit = saved.input, saved.input_edit
-  maki.ui.buf, maki.ui.open_win = saved.buf, saved.open_win
-  maki.ui.terminal_size, maki.ui.flash = saved.terminal_size, saved.flash
-  maki.fs.fuzzy_files = saved.fuzzy_files
-  maki.session.read, maki.async.run = saved.session, saved.run
-  maki.api.create_autocmd, maki.api.del_autocmd = saved.create_autocmd, saved.del_autocmd
-  maki.defer_fn = saved.defer_fn
-  maki.log.warn = saved.warn
-  maki.keymap.set, maki.keymap.del = saved.keymap_set, saved.keymap_del
+  nigiri.ui.input, nigiri.ui.input_edit = saved.input, saved.input_edit
+  nigiri.ui.buf, nigiri.ui.open_win = saved.buf, saved.open_win
+  nigiri.ui.terminal_size, nigiri.ui.flash = saved.terminal_size, saved.flash
+  nigiri.fs.fuzzy_files = saved.fuzzy_files
+  nigiri.session.read, nigiri.async.run = saved.session, saved.run
+  nigiri.api.create_autocmd, nigiri.api.del_autocmd = saved.create_autocmd, saved.del_autocmd
+  nigiri.defer_fn = saved.defer_fn
+  nigiri.log.warn = saved.warn
+  nigiri.keymap.set, nigiri.keymap.del = saved.keymap_set, saved.keymap_del
   for i = #offered, 1, -1 do
     offered[i] = nil
   end
@@ -722,7 +722,7 @@ end)
 case("a_walk_that_landed_before_the_subscription_still_fills_the_rows", function()
   local h = harness(function(hh)
     local looks = 0
-    maki.fs.fuzzy_files = function()
+    nigiri.fs.fuzzy_files = function()
       looks = looks + 1
       if looks == 1 then
         return { complete = false, root = ROOT, items = {} }

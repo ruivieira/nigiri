@@ -4,12 +4,12 @@
 -- The tool in init.lua spawns the subagents, this file only shows both.
 --
 -- The host keeps the transcripts, so there is no task state here. Every
--- refresh rebuilds the rows from maki.task.list() and maki.fn.joblist(), and
--- previewing is just maki.task.focus() with a restore on cancel.
+-- refresh rebuilds the rows from nigiri.task.list() and nigiri.fn.joblist(), and
+-- previewing is just nigiri.task.focus() with a restore on cancel.
 
-local TextInput = require("maki.text_input")
-local ListPicker = require("maki.list_picker")
-local ListNav = require("maki.list_nav")
+local TextInput = require("nigiri.text_input")
+local ListPicker = require("nigiri.list_picker")
+local ListNav = require("nigiri.list_nav")
 local Rows = require("picker_rows")
 
 local TITLE = " Tasks "
@@ -55,15 +55,15 @@ local function dispw(s)
 end
 
 -- The input area advertises the picker key while subagents are still working,
--- and drops the hint once the last one finishes. maki.task.list() suspends and
+-- and drops the hint once the last one finishes. nigiri.task.list() suspends and
 -- autocmd callbacks cannot, so the round-trip runs off to the side.
 local function refresh_hint()
-  maki.async.run(function()
-    local n = Rows.working(maki.task.list() or {})
+  nigiri.async.run(function()
+    local n = Rows.working(nigiri.task.list() or {})
     if n == 0 then
-      maki.ui.set_status_hint(nil)
+      nigiri.ui.set_status_hint(nil)
     else
-      maki.ui.set_status_hint({
+      nigiri.ui.set_status_hint({
         { string.format(" %d %s ", n, n == 1 and "task" or "tasks"), "foreground" },
         { HINT_KEY, "keybind_key" },
         { " ", "" },
@@ -132,7 +132,7 @@ local function render()
   local words = ListPicker.split_words(board.input:value())
   -- Over every task, not the filtered rows, so columns hold still while a
   -- query is typed.
-  local columns = Rows.columns(board.tasks, board.drawn_at, maki.ui.humantime)
+  local columns = Rows.columns(board.tasks, board.drawn_at, nigiri.ui.humantime)
   for _, row in ipairs(board.rows) do
     if row.section then
       lines[#lines + 1] = { { "  " .. row.section, "keybind_section" } }
@@ -157,7 +157,7 @@ local function render()
     -- view.
     local name = Rows.row_name(row)
     local fixed = 2 + dispw(indent) + dispw(icon) + dispw(hint)
-    local owner = task and Rows.trailer(task, board.drawn_at, 0, maki.ui.humantime, columns) or ""
+    local owner = task and Rows.trailer(task, board.drawn_at, 0, nigiri.ui.humantime, columns) or ""
     local match_style = selected and "match_selected" or "match"
     local spans = ListPicker.highlight_spans(name, words, base, match_style)
     local name_width = 0
@@ -171,7 +171,7 @@ local function render()
     -- Rows with nothing on the right would otherwise end short of the border
     -- and read as padding on one side only, so the bar runs the full width.
     local room = board.width - fixed - name_width
-    local trailer = task and Rows.trailer(task, board.drawn_at, room, maki.ui.humantime, columns) or ""
+    local trailer = task and Rows.trailer(task, board.drawn_at, room, nigiri.ui.humantime, columns) or ""
     local trail = room - dispw(trailer)
     if trail > 0 then
       line[#line + 1] = { string.rep(" ", trail), base }
@@ -195,28 +195,28 @@ end
 -- close while it waits, so bail out unless this board is still the current one.
 local function refresh()
   local this_board = board
-  local tasks, err = maki.task.list()
+  local tasks, err = nigiri.task.list()
   if board ~= this_board then
     return
   end
   if err then
-    maki.ui.flash(err)
+    nigiri.ui.flash(err)
     return
   end
   -- Session jobs belong to the plugin that started them, but a shared one is
   -- listed here too, so a monitor shows up and can be stopped from this list.
   local jobs
-  local session, session_err = maki.session.current()
+  local session, session_err = nigiri.session.current()
   if session_err then
-    maki.ui.flash(session_err)
+    nigiri.ui.flash(session_err)
   else
     board.session = session
-    local listed, jobs_err = maki.fn.joblist(session)
+    local listed, jobs_err = nigiri.fn.joblist(session)
     if board ~= this_board then
       return
     end
     if jobs_err then
-      maki.ui.flash(jobs_err)
+      nigiri.ui.flash(jobs_err)
     else
       jobs = listed
     end
@@ -236,7 +236,7 @@ local function finish(commit)
   end
   board = nil
   if not commit and closing.origin_id then
-    local _ = maki.task.focus(closing.origin_id)
+    local _ = nigiri.task.focus(closing.origin_id)
   end
   closing.win:close()
 end
@@ -257,9 +257,9 @@ local function preview(idx)
   if not row.task then
     return
   end
-  local _, err = maki.task.focus(board.sel_id)
+  local _, err = nigiri.task.focus(board.sel_id)
   if err then
-    maki.ui.flash(err)
+    nigiri.ui.flash(err)
   end
 end
 
@@ -278,12 +278,12 @@ local function open_selected()
   end
   local row = board.rows[idx]
   if not row.task then
-    maki.ui.flash("a job has no transcript to open")
+    nigiri.ui.flash("a job has no transcript to open")
     return
   end
-  local _, err = maki.task.focus(board.sel_id)
+  local _, err = nigiri.task.focus(board.sel_id)
   if err then
-    maki.ui.flash(err)
+    nigiri.ui.flash(err)
     return
   end
   finish(true)
@@ -319,14 +319,14 @@ local function stop_selected()
   board.confirm = nil
   if row.job then
     if row.job.status ~= "running" then
-      maki.ui.flash("job " .. tostring(row.job.id) .. " already exited")
+      nigiri.ui.flash("job " .. tostring(row.job.id) .. " already exited")
       return
     end
     -- jobstop raises instead of answering with an error slot. Naming the
     -- session keeps the stop to the jobs this list could see.
-    local ok, stop_err = pcall(maki.fn.jobstop, row.job.id, board.session)
+    local ok, stop_err = pcall(nigiri.fn.jobstop, row.job.id, board.session)
     if not ok then
-      maki.ui.flash(tostring(stop_err))
+      nigiri.ui.flash(tostring(stop_err))
       return
     end
     refresh()
@@ -334,12 +334,12 @@ local function stop_selected()
   end
   local task = row.task
   local this_board = board
-  local _, err = maki.task.stop(task.id, { session = task.session })
+  local _, err = nigiri.task.stop(task.id, { session = task.session })
   if board ~= this_board then
     return
   end
   if err then
-    maki.ui.flash(err)
+    nigiri.ui.flash(err)
   end
   refresh()
 end
@@ -366,12 +366,12 @@ local function delete_selected()
   end
   board.confirm = nil
   local this_board = board
-  local _, err = maki.task.remove(task.id)
+  local _, err = nigiri.task.remove(task.id)
   if board ~= this_board then
     return
   end
   if err then
-    maki.ui.flash(err)
+    nigiri.ui.flash(err)
     render()
     return
   end
@@ -384,9 +384,9 @@ local function delete_selected()
     if not landed or not landed.task then
       return
     end
-    local _, focus_err = maki.task.focus(board.sel_id)
+    local _, focus_err = nigiri.task.focus(board.sel_id)
     if focus_err then
-      maki.ui.flash(focus_err)
+      nigiri.ui.flash(focus_err)
     end
   end
 end
@@ -467,8 +467,8 @@ local function open()
   if board then
     return
   end
-  local buf = maki.ui.buf()
-  local win = maki.ui.open_win(buf, {
+  local buf = nigiri.ui.buf()
+  local win = nigiri.ui.open_win(buf, {
     title = TITLE,
     width = "70%",
     height = "70%",
@@ -509,7 +509,7 @@ end
 -- handlers only raise a flag and let the recv tick do the work. `JobStart` and
 -- `JobExit` reach every plugin, which is how a job another plugin started and
 -- shared reaches this list.
-maki.api.create_autocmd({ "TaskStatusChanged", "SessionStatusChanged", "JobStart", "JobExit" }, {
+nigiri.api.create_autocmd({ "TaskStatusChanged", "SessionStatusChanged", "JobStart", "JobExit" }, {
   callback = function()
     if board then
       board.dirty = true
@@ -519,7 +519,7 @@ maki.api.create_autocmd({ "TaskStatusChanged", "SessionStatusChanged", "JobStart
 
 -- The picker only ever shows the focused session, so a session switch closes it
 -- instead of leaving ids from elsewhere on screen.
-maki.api.create_autocmd("SessionFocusChanged", {
+nigiri.api.create_autocmd("SessionFocusChanged", {
   callback = function()
     if board then
       board.expired = true
@@ -528,14 +528,14 @@ maki.api.create_autocmd("SessionFocusChanged", {
 })
 
 -- Every way the subagent count of the focused session can change.
-maki.api.create_autocmd({ "TaskStatusChanged", "SessionFocusChanged", "SessionReset" }, {
+nigiri.api.create_autocmd({ "TaskStatusChanged", "SessionFocusChanged", "SessionReset" }, {
   callback = refresh_hint,
 })
 
-maki.api.register_command({
+nigiri.api.register_command({
   name = "/tasks",
   description = "Browse and search tasks",
   handler = open,
 })
 
-maki.keymap.set({ "n", "i" }, "<C-x>", open, { desc = "Open tasks" })
+nigiri.keymap.set({ "n", "i" }, "<C-x>", open, { desc = "Open tasks" })

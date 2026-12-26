@@ -1,16 +1,16 @@
 -- State and rendering for the /thinking picker: a radio list of the ladder
--- `maki.model.get()` reported, where each effort level draws a gauge of what it
+-- `nigiri.model.get()` reported, where each effort level draws a gauge of what it
 -- costs next to the priciest one. The rows, their order and their budgets all
 -- come from Rust, so a level added there shows up here untouched.
 --
--- Nothing in this file calls `maki.*`. It takes a model table in and answers
+-- Nothing in this file calls `nigiri.*`. It takes a model table in and answers
 -- with lines and an action, which is what lets the spec drive it with plain
 -- tables. `thinking_window.lua` owns the window and the round-trips.
 --
 -- Module names are shared across bundled plugins, hence the prefix: a plain
 -- `picker` would collide with the one the task plugin ships.
 
-local ListNav = require("maki.list_nav")
+local ListNav = require("nigiri.list_nav")
 
 local M = {}
 
@@ -105,7 +105,7 @@ local function row_name(row)
   return row.custom and CUSTOM_NAME or ""
 end
 
--- {model} is a `maki.model.get()` table. The cursor opens on the row named by
+-- {model} is a `nigiri.model.get()` table. The cursor opens on the row named by
 -- the effective mode the session shows, while the stored intent remains held.
 -- A value no row names is a raw token budget, so the custom row takes it,
 -- pre-filled.

@@ -9,7 +9,7 @@ The landing, `/plugins/` and the docs are one site. `docs/DESIGN.md` covers the 
 
 - Nunito (`--font-body`, self-hosted variable latin woff2, 39KB, preloaded) carries wordmark, tagline, headings, body. Nothing is fetched from Google.
 - Mono is the machine voice only: nav breadcrumb, install command, code, and labels that are identifiers (a tool's name, a file, a command). A prose label (`Full visibility`), a provider name, the footer and the DOOM line are Nunito. Mono prose is on every AI-slop checklist.
-- The wordmark is plain `maki` in Nunito 800: no caret, no accent block, no dot on the `i`. Metrics are load-bearing (`clamp(2.5rem, 5vw, 3.5rem)`, `-0.03em`, `line-height: 1.05`); 4rem reads heavy with the same face. Mono (squat `m`) and Fraunces were both tried and rejected.
+- The wordmark is plain `nigiri` in Nunito 800: no caret, no accent block, no dot on the `i`. Metrics are load-bearing (`clamp(2.5rem, 5vw, 3.5rem)`, `-0.03em`, `line-height: 1.05`); 4rem reads heavy with the same face. Mono (squat `m`) and Fraunces were both tried and rejected.
 
 ## Theme
 

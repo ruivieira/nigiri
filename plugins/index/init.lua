@@ -1,17 +1,17 @@
-local dir_listing = require("maki.dir_listing")
+local dir_listing = require("nigiri.dir_listing")
 local indexer = require("indexer")
-local ToolView = require("maki.tool_view")
-local shorten_path = require("maki.shorten_path")
+local ToolView = require("nigiri.tool_view")
+local shorten_path = require("nigiri.shorten_path")
 
 local TRUNCATED_SUFFIX = indexer.TRUNCATED_SUFFIX
 local TRUNCATED_INFIX = " more truncated]"
 
-local opts = maki.api.register_options({
+local opts = nigiri.api.register_options({
   max_file_size_mb = { default = 2, min = 1, desc = "Refuse to index files larger than this many MB." },
 })
 
 local languages =
-  maki.api.declare_slot(indexer.LANGUAGES_SLOT, indexer.default_languages, { capability = { "fs_read" } })
+  nigiri.api.declare_slot(indexer.LANGUAGES_SLOT, indexer.default_languages, { capability = { "fs_read" } })
 
 local function split_trailing_range(line)
   local pos = line:find(" %[%d[%d%-,]*%]$")
@@ -59,7 +59,7 @@ end
 
 local function render_skeleton(view, text, meta)
   local hl_entries = {}
-  for line_nr, line in ipairs(maki.split(text:gsub("\n+$", ""), "\n")) do
+  for line_nr, line in ipairs(nigiri.split(text:gsub("\n+$", ""), "\n")) do
     local m = (meta and meta[line_nr]) or infer_line_meta(line)
     if line == "" then
       view:append("")
@@ -90,7 +90,7 @@ local function apply_highlights(view, hl_entries, ext)
   for _, e in ipairs(hl_entries) do
     texts[#texts + 1] = e.text
   end
-  local highlighted = maki.ui.highlight(table.concat(texts, "\n"), ext, { independent = true })
+  local highlighted = nigiri.ui.highlight(table.concat(texts, "\n"), ext, { independent = true })
   if not highlighted then
     return
   end
@@ -113,7 +113,7 @@ end
 
 local function render_index(skeleton, ctx, ext, line_meta)
   local tol = ctx:tool_output_lines()
-  local buf = maki.ui.buf()
+  local buf = nigiri.ui.buf()
   local view = ToolView.new(buf, {
     max_lines = (tol and tol.index) or 0,
     keep = "head",
@@ -125,24 +125,24 @@ local function render_index(skeleton, ctx, ext, line_meta)
   view:finish()
 
   if ext then
-    maki.async.run(function()
+    nigiri.async.run(function()
       apply_highlights(view, hl_entries, ext)
     end)
   end
   return buf
 end
 
-maki.api.register_prompt_hint({
+nigiri.api.register_prompt_hint({
   slot = "tool_usage",
   content = "- Use the **index** tool first on individual files to get their skeleton, then use the **read** tool with offset/limit for the specific section you need.",
 })
 
-maki.api.register_prompt_hint({
+nigiri.api.register_prompt_hint({
   slot = "efficient_tools",
   content = "index",
 })
 
-maki.api.register_tool({
+nigiri.api.register_tool({
   name = "index",
   permission = "fs_read",
   kind = "read",
@@ -160,7 +160,7 @@ Return a compact overview of a source file: imports, type definitions, function 
     },
   },
   header = function(input)
-    local buf = maki.ui.buf()
+    local buf = nigiri.ui.buf()
     buf:line({ { shorten_path(input.path or ""), "path" } })
     return buf
   end,
@@ -168,7 +168,7 @@ Return a compact overview of a source file: imports, type definitions, function 
     if is_error then
       return nil
     end
-    local meta = input.path and maki.fs.metadata(input.path :: string)
+    local meta = input.path and nigiri.fs.metadata(input.path :: string)
     if meta and meta.is_dir then
       return dir_listing.view(output, ctx)
     end
@@ -180,7 +180,7 @@ Return a compact overview of a source file: imports, type definitions, function 
       return { llm_output = "error: path is required", is_error = true }
     end
 
-    local meta = maki.fs.metadata(path)
+    local meta = nigiri.fs.metadata(path)
     if not meta then
       return { llm_output = "error: path not found: " .. path, is_error = true }
     end
@@ -213,7 +213,7 @@ Return a compact overview of a source file: imports, type definitions, function 
       return { llm_output = resolve_err, is_error = true }
     end
 
-    local source, err = maki.fs.read(path)
+    local source, err = nigiri.fs.read(path)
     if not source then
       return { llm_output = "error: " .. err, is_error = true }
     end

@@ -7,9 +7,9 @@ group = "Reference"
 
 # Tools
 
-Maki ships with 23 built-in tools in this reference (22 on by default, 1 opt-in via plugin options). Tools marked **opt-in** are off until you enable them under `plugins` in [Configuration](/docs/configuration/).
+Nigiri ships with 23 built-in tools in this reference (22 on by default, 1 opt-in via plugin options). Tools marked **opt-in** are off until you enable them under `plugins` in [Configuration](/docs/configuration/).
 
-**Permission** is the [plugin permission](/docs/lua-api/#plugin-permissions) a tool declares. A plugin must hold it to [hook](/docs/hooks/#rules) the tool or to give the tool to a `maki.agent` session. A tool marked none reaches nothing past the conversation. A tool marked undeclared may reach anything, so it costs every permission except `agent` and `input`.
+**Permission** is the [plugin permission](/docs/lua-api/#plugin-permissions) a tool declares. A plugin must hold it to [hook](/docs/hooks/#rules) the tool or to give the tool to a `nigiri.agent` session. A tool marked none reaches nothing past the conversation. A tool marked undeclared may reach anything, so it costs every permission except `agent` and `input`.
 
 ## File Operations
 
@@ -252,17 +252,20 @@ Create or update a structured todo list to track tasks.
 
 ### `memory` {#memory}
 
-Persistent, project-scoped scratchpad for learnings, patterns, decisions, and gotchas across sessions.
+Durable facts that persist across sessions: who the user is, project conventions, gotchas, and decisions.
 
 **Permission:** undeclared
 
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `command` | string | yes | - `list`: tag-grouped index, no bodies; optional `tags`.<br>- `read`: one body by `path`, or collated bodies by `tags`.<br>- `write`: create `path` with `content`, or replace its whole body and discard what was there. An existing note needs `force = true` to be replaced. Optional `tags`.<br>- `append`: add `content` to the end of `path`, creating it with `tags` when missing. Refused when the note would pass the read cap, condense it with `write` using `force = true`.<br>- `delete`: `path`. |
-| `content` | string | no | Body for write or append. For `write` this is the whole note and everything not in it is discarded. Tags go in `tags`. Never include frontmatter. |
-| `force` | boolean | no | Replace an existing memory, discarding what it holds. Updates go through append or edit; force is for deliberate rewrites. |
-| `path` | string | no | Relative path, e.g. 'architecture.md'. |
-| `tags` | array | no | snake_case tags. Filter for list/read; assigned on write, or on append when the memory is new (defaults to the filename stem). |
+| Parameter | Type | Required | Default | Description |
+|-----------|------|----------|---------|-------------|
+| `command` | string | yes | project | - `list`: facts with ids, titles, and bodies for consolidation; optional `scope`.<br>- `search`: ranked search over titles, bodies, and tags; needs `query`, optional `scope`, `tags`, `limit`.<br>- `add`: create a fact with `title` and `content`; optional `tags`, `scope`.<br>- `update`: change a fact by `id`; pass any of `title`, `content`, `tags`.<br>- `delete`: remove a fact by `id`. |
+| `content` | string | no |  | Fact body. Keep it concise: one durable fact per entry. |
+| `id` | string | no |  | Fact id from `list`, `search`, or the system prompt, e.g. quiet-harbor. |
+| `limit` | integer | no | 10 | Maximum results for `search`. |
+| `query` | string | no |  | Search terms for `search`. |
+| `scope` | string | no |  | `project` (default) for this codebase, `user` for who the user is across projects. |
+| `tags` | array | no |  | snake_case tags for `add`/`update`, or a filter for `search`. |
+| `title` | string | no |  | Short fact title for `add`, or a replacement title for `update`. |
 
 ### `skill` {#skill}
 

@@ -1,4 +1,4 @@
-local th = require("maki.test_helpers")
+local th = require("nigiri.test_helpers")
 local helpers = require("tests.helpers")
 local indexer = require("indexer")
 local case = th.case
@@ -8,7 +8,7 @@ local lacks = helpers.lacks
 
 case("yaml_top_level_keys", function()
   local src = [==[
-name: maki
+name: nigiri
 version: "0.4.0"
 description: AI coding agent
 ]==]
@@ -81,7 +81,7 @@ end)
 
 case("yaml_quoted_keys_preserved", function()
   local src = [==[
-"full name": maki
+"full name": nigiri
 'machine': x86
 ]==]
   local out = idx(src, "yaml")
@@ -313,7 +313,7 @@ end)
 
 case("yaml_ranged_meta", function()
   local src = [==[
-name: maki
+name: nigiri
 metadata:
   author: alice
 ]==]

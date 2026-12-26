@@ -1,4 +1,4 @@
-local th = require("maki.test_helpers")
+local th = require("nigiri.test_helpers")
 local indexer = require("indexer")
 local languages = require("languages")
 local case = th.case
@@ -54,8 +54,8 @@ local ROUTES = {
   ["/a.b/Makefile"] = "make",
 }
 
-local routes = maki.api.declare_slot(SLOT, indexer.default_languages, { capability = { "fs_read" } })
-maki.api.set_slot(SLOT, function(prev, file)
+local routes = nigiri.api.declare_slot(SLOT, indexer.default_languages, { capability = { "fs_read" } })
+nigiri.api.set_slot(SLOT, function(prev, file)
   if file.name:sub(1, #LOWER_PREFIX) == LOWER_PREFIX then
     return { LOWER_SPEC }
   end
@@ -64,7 +64,7 @@ maki.api.set_slot(SLOT, function(prev, file)
   end
   return prev(file)
 end)
-maki.api.set_slot(SLOT, languages.layer)
+nigiri.api.set_slot(SLOT, languages.layer)
 
 -- What answers {path}, in order and comma separated: each spec's parser or
 -- the error string, or else why nothing answers.

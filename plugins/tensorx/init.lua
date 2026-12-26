@@ -7,7 +7,7 @@
 -- The `thinking` param is per-model at best (minimax 400s on it) and adds
 -- nothing the effort knob does not cover, so it stays off the wire.
 
-local parse = require("maki.provider_parse")
+local parse = require("nigiri.provider_parse")
 
 local MODELS_PATH = "/models"
 local CHAT_MODE = "chat"
@@ -47,7 +47,7 @@ local function model_row(entry)
   }
 end
 
-maki.provider.register({
+nigiri.provider.register({
   slug = "tensorx",
   display_name = "TensorX",
   codec = "openai",

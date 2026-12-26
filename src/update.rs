@@ -1,14 +1,14 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use maki_storage::paths::canonicalize_clean;
-use maki_storage::stdin;
-use maki_storage::version::{self, VersionError};
-use maki_storage::{StateDir, StorageError};
+use nigiri_storage::paths::canonicalize_clean;
+use nigiri_storage::stdin;
+use nigiri_storage::version::{self, VersionError};
+use nigiri_storage::{StateDir, StorageError};
 
 #[cfg(not(windows))]
 const INSTALLER: Installer = Installer {
-    url: "https://maki.sh/install.sh",
+    url: "https://nigiri.sh/install.sh",
     lang: "bash",
     suffix: ".sh",
     program: "sh",
@@ -16,7 +16,7 @@ const INSTALLER: Installer = Installer {
 };
 #[cfg(windows)]
 const INSTALLER: Installer = Installer {
-    url: "https://maki.sh/install.ps1",
+    url: "https://nigiri.sh/install.ps1",
     lang: "powershell",
     // PowerShell's -File refuses scripts that don't end in .ps1.
     suffix: ".ps1",
@@ -24,8 +24,8 @@ const INSTALLER: Installer = Installer {
     args: &["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"],
 };
 
-const BACKUP_FILENAME: &str = "maki_backup";
-const INSTALL_DIR_ENV: &str = "MAKI_INSTALL_DIR";
+const BACKUP_FILENAME: &str = "nigiri_backup";
+const INSTALL_DIR_ENV: &str = "NIGIRI_INSTALL_DIR";
 
 struct Installer {
     url: &'static str,
@@ -79,7 +79,7 @@ pub enum UpdateError {
     #[error("failed to check latest version: {0}")]
     VersionCheck(#[from] VersionError),
 
-    #[error("maki was installed through an external package manager and cannot {0} itself")]
+    #[error("nigiri was installed through an external package manager and cannot {0} itself")]
     Disabled(&'static str),
 }
 
@@ -98,7 +98,7 @@ async fn fetch_script() -> Result<String, UpdateError> {
     response.text().await.map_err(fetch)
 }
 
-/// Where `maki update` keeps the binary it replaced, for `maki rollback`.
+/// Where `nigiri update` keeps the binary it replaced, for `nigiri rollback`.
 pub fn backup_path() -> Result<PathBuf, StorageError> {
     Ok(StateDir::resolve()?.path().join(BACKUP_FILENAME))
 }
@@ -123,7 +123,7 @@ fn execute_script(script: &str, install_dir: &Path) -> Result<(), UpdateError> {
     // Close our handle before spawning: on Windows, powershell -File refuses to
     // open the script while we still hold it open for write ("The process
     // cannot access the file ... it is being used by another process"), so
-    // every `maki update` on Windows fails. TempPath still deletes the file
+    // every `nigiri update` on Windows fails. TempPath still deletes the file
     // when dropped.
     let tmp_path = tmp.into_temp_path();
 
@@ -142,7 +142,7 @@ fn execute_script(script: &str, install_dir: &Path) -> Result<(), UpdateError> {
 
 fn current_exe_resolved() -> Result<PathBuf, UpdateError> {
     // canonicalize_clean drops the `\\?\` prefix Windows adds. Otherwise it leaks
-    // into MAKI_INSTALL_DIR and install.ps1 adds a second, duplicate PATH entry.
+    // into NIGIRI_INSTALL_DIR and install.ps1 adds a second, duplicate PATH entry.
     std::env::current_exe()
         .map(|p| canonicalize_clean(&p))
         .map_err(UpdateError::CurrentExe)
@@ -162,7 +162,7 @@ fn needs_sudo(_path: &Path) -> bool {
 }
 
 /// Windows won't overwrite a running exe, but it will rename one. So rollback
-/// parks the live maki.exe as maki.exe.old, the same trick install.ps1 uses.
+/// parks the live nigiri.exe as nigiri.exe.old, the same trick install.ps1 uses.
 #[cfg(windows)]
 fn move_exe_aside(exe_path: &Path) -> Option<PathBuf> {
     let old = exe_path.with_extension("exe.old");
@@ -181,7 +181,7 @@ fn restore_backup(backup_path: &Path, exe_path: &Path) -> Result<(), UpdateError
         source: e,
     };
 
-    let tmp = exe_path.with_extension("maki_tmp");
+    let tmp = exe_path.with_extension("nigiri_tmp");
     if needs_sudo(exe_path) {
         println!("Restoring to {} (requires sudo)...", exe_path.display());
         let status = std::process::Command::new("sudo")
@@ -189,7 +189,7 @@ fn restore_backup(backup_path: &Path, exe_path: &Path) -> Result<(), UpdateError
                 "sh",
                 "-c",
                 r#"cp -- "$1" "$2" && mv -- "$2" "$3""#,
-                "maki-restore",
+                "nigiri-restore",
             ])
             .arg(backup_path)
             .arg(&tmp)
@@ -256,7 +256,7 @@ pub async fn update(skip_confirm: bool, no_color: bool) -> Result<(), UpdateErro
     if no_color {
         println!("{script}");
     } else {
-        println!("{}", maki_ui::highlight_ansi(INSTALLER.lang, &script));
+        println!("{}", nigiri_ui::highlight_ansi(INSTALLER.lang, &script));
     }
 
     if !skip_confirm && !prompt_yes(&install_dir).await {
@@ -271,7 +271,7 @@ pub async fn update(skip_confirm: bool, no_color: bool) -> Result<(), UpdateErro
     println!();
     println!("Updated successfully.");
     println!("Previous version saved to: {}", backup_path.display());
-    println!("To restore: maki rollback");
+    println!("To restore: nigiri rollback");
 
     Ok(())
 }
@@ -308,8 +308,8 @@ mod tests {
     #[test_case(true; "with_stale_old_file")]
     fn restore_backup_replaces_exe(has_stale_old: bool) {
         let dir = tempfile::tempdir().unwrap();
-        let exe_path = dir.path().join("maki.exe");
-        let backup_path = dir.path().join("maki_backup");
+        let exe_path = dir.path().join("nigiri.exe");
+        let backup_path = dir.path().join("nigiri_backup");
         let old_path = exe_path.with_extension("exe.old");
 
         std::fs::write(&exe_path, CURRENT_EXE_CONTENT).unwrap();

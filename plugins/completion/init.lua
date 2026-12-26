@@ -5,7 +5,7 @@
 -- Nothing here is special-cased in the host. The popup is an ordinary
 -- unfocused float on the input caret anchor, the navigation keys are
 -- keymaps bound to the popup's buffer, the ranking is the one the built-in file
--- picker uses, and accepting is one `maki.ui.input_edit` over the range the
+-- picker uses, and accepting is one `nigiri.ui.input_edit` over the range the
 -- `@` opened.
 --
 -- It triggers on `InputChanged`, not on a key. A shifted `@` arrives with
@@ -25,17 +25,17 @@ Sources.declare()
 -- costs `session_read`, like reading the input. Enter sends the path only
 -- when its writer could send a message, so that takes `agent` and
 -- `session_write`. The callback holds only this list.
-maki.api.register_action("accept", Menu.accept_if_open, {
+nigiri.api.register_action("accept", Menu.accept_if_open, {
   capability = { "fs_read", "input", "session_read", "agent", "session_write" },
 })
 
-maki.api.create_autocmd("InputChanged", {
+nigiri.api.create_autocmd("InputChanged", {
   callback = function(ev)
     Events.input_changed(ev.data)
   end,
 })
 
-maki.api.create_autocmd("SessionReset", {
+nigiri.api.create_autocmd("SessionReset", {
   callback = function(ev)
     Events.session_reset(ev.data)
   end,
@@ -45,11 +45,11 @@ maki.api.create_autocmd("SessionReset", {
 -- fires. The popup's keys are asked before the chat's own, so one left
 -- open over a subagent takes `<Up>` away from the input history and lets
 -- `<CR>` write a path into a tab the user is not looking at.
-maki.api.create_autocmd("TaskFocusChanged", {
+nigiri.api.create_autocmd("TaskFocusChanged", {
   callback = Menu.close,
 })
 
-maki.api.create_autocmd("SessionStatusChanged", {
+nigiri.api.create_autocmd("SessionStatusChanged", {
   callback = function(ev)
     Events.session_status_changed(ev.data)
   end,

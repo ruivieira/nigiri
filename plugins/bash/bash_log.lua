@@ -16,11 +16,11 @@ Log.__index = Log
 --- Creates the log file (and its directories), emptying any older file there.
 --- Returns the log, or nil plus an error message.
 function M.open(path, max_bytes)
-  local made, err = maki.fs.mkdir(maki.fs.dirname(path), { parents = true })
+  local made, err = nigiri.fs.mkdir(nigiri.fs.dirname(path), { parents = true })
   if not made then
     return nil, err
   end
-  local emptied, write_err = maki.fs.write(path, "")
+  local emptied, write_err = nigiri.fs.write(path, "")
   if not emptied then
     return nil, write_err
   end
@@ -34,7 +34,7 @@ function M.open(path, max_bytes)
     broken = false,
     rotated_path = nil,
     truncated = false,
-    gate = maki.async.semaphore(1),
+    gate = nigiri.async.semaphore(1),
   }, Log)
 end
 
@@ -42,19 +42,19 @@ function Log:fail(action, err)
   self.broken = true
   self.pending = {}
   self.pending_bytes = 0
-  maki.log.warn(("bash: cannot %s %s: %s"):format(action, self.path, tostring(err)))
+  nigiri.log.warn(("bash: cannot %s %s: %s"):format(action, self.path, tostring(err)))
 end
 
 -- A reload cancels the writer where it stands, and its flag would keep every
 -- later push from starting a new one.
 function Log:write_behind()
-  maki.async.on_cancel(function()
+  nigiri.async.on_cancel(function()
     self.draining = false
   end)
   local ok, err = pcall(self.drain, self)
   self.draining = false
   if not ok then
-    maki.log.warn(("bash: writing %s failed: %s"):format(self.path, tostring(err)))
+    nigiri.log.warn(("bash: writing %s failed: %s"):format(self.path, tostring(err)))
   end
 end
 
@@ -71,7 +71,7 @@ function Log:push(text)
     self:drain()
   elseif not self.draining then
     self.draining = true
-    local started = pcall(maki.async.spawn, function()
+    local started = pcall(nigiri.async.spawn, function()
       self:write_behind()
     end)
     if not started then
@@ -85,14 +85,14 @@ end
 --- fresh log starts. Without a rename the old file is truncated instead, which
 --- loses it but still holds the cap.
 function Log:rotate()
-  local renamed, err = maki.fs.rename(self.path, self.path .. ROTATED_SUFFIX)
+  local renamed, err = nigiri.fs.rename(self.path, self.path .. ROTATED_SUFFIX)
   if renamed then
     self.rotated_path = self.path .. ROTATED_SUFFIX
   else
     self.truncated = true
-    maki.log.warn(("bash: cannot rotate %s: %s"):format(self.path, tostring(err)))
+    nigiri.log.warn(("bash: cannot rotate %s: %s"):format(self.path, tostring(err)))
   end
-  local emptied, write_err = maki.fs.write(self.path, "")
+  local emptied, write_err = nigiri.fs.write(self.path, "")
   if not emptied then
     self:fail("empty", write_err)
     return
@@ -108,7 +108,7 @@ function Log:drain()
     while #self.pending > 0 and not self.broken do
       local count = #self.pending
       local chunk = table.concat(self.pending, "", 1, count)
-      local appended, append_err = maki.fs.append(self.path, chunk)
+      local appended, append_err = nigiri.fs.append(self.path, chunk)
       if not appended then
         self:fail("write", append_err)
         return

@@ -1,0 +1,28 @@
+[package]
+name = "nigiri-docgen"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "nigiri-docgen"
+path = "src/main.rs"
+
+[dependencies]
+tokio = { workspace = true }
+nigiri-agent = { workspace = true }
+nigiri-config = { workspace = true }
+nigiri-lua = { workspace = true }
+nigiri-providers = { workspace = true }
+nigiri-ui = { workspace = true }
+regex = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+test-case = { workspace = true }
+
+[lints]
+workspace = true

@@ -5,12 +5,12 @@ return {
     lint = { TableOperations = false, ImplicitReturn = false },
   },
   lute = {
-    check = { definitions = { maki = "./maki.d.luau" } },
+    check = { definitions = { nigiri = "./nigiri.d.luau" } },
     lint = {
       rulepaths = { "./lint" },
       ruleconfigs = {
         -- Test setup calls fail the test anyway, at the assertion that needed them.
-        dropped_maki_error = { ignores = { "**/tests/**", "lib/maki/test_helpers.lua" } },
+        dropped_nigiri_error = { ignores = { "**/tests/**", "lib/nigiri/test_helpers.lua" } },
       },
     },
   },

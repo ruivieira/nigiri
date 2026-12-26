@@ -1,11 +1,11 @@
 -- OpenRouter, as a declaration plus the one hook the openai codec cannot spell.
 
-local parse = require("maki.provider_parse")
+local parse = require("nigiri.provider_parse")
 
 local MODELS_PATH = "/models"
 local KEY_PATH = "/key"
 local CREDITS_PATH = "/credits"
-local MALFORMED_KEY_INFO = "openrouter: /key answered in a shape maki cannot read"
+local MALFORMED_KEY_INFO = "openrouter: /key answered in a shape nigiri cannot read"
 -- The key's spend windows, as the /key answer names them.
 local SPEND_WINDOWS = {
   { label = "total", field = "usage" },
@@ -64,7 +64,7 @@ end
 -- The `reasoning` block in its three states: mandatory (always on, Off sends
 -- nothing), default enabled (Off sends `none`) and default off (Off sends
 -- nothing, any effort turns it on). Effort names go through as listed, and
--- maki drops the ones it has no level for.
+-- nigiri drops the ones it has no level for.
 local function effort_of(reasoning)
   if type(reasoning) ~= "table" then
     return nil
@@ -117,7 +117,7 @@ end
 
 -- One row per budget layer that can refuse the key: guardrails, the workspace
 -- budget, then the key's own cap, in the order enforcement checks them.
--- `resets_at` rides through as the ISO string; maki reads it into a timestamp.
+-- `resets_at` rides through as the ISO string; nigiri reads it into a timestamp.
 local function budget_limits(info)
   local rows = {}
   for _, budget in ipairs(type(info.budgets) == "table" and info.budgets or {}) do
@@ -195,7 +195,7 @@ local function credits_limit(body)
   }
 end
 
-maki.provider.register({
+nigiri.provider.register({
   slug = "openrouter",
   display_name = "OpenRouter",
   codec = "openai",
@@ -219,7 +219,7 @@ maki.provider.register({
     -- `prefer-high` is only for models the listing never described. Each listed
     -- model narrows it with the `effort` on its row.
     thinking = { dialect = "prefer-high", field = "reasoning.effort", requires_support = true },
-    headers = { ["HTTP-Referer"] = "https://maki.sh", ["X-OpenRouter-Title"] = "maki" },
+    headers = { ["HTTP-Referer"] = "https://nigiri.sh", ["X-OpenRouter-Title"] = "nigiri" },
     -- Marks the whole prompt as cacheable, for the upstreams that only cache
     -- when asked to.
     extra_body = { cache_control = { type = "ephemeral" } },
@@ -240,7 +240,7 @@ maki.provider.register({
   fetch_usage = function(ctx)
     -- gather keeps only each child's first return value, so a child answers
     -- with a single { body, err } table rather than a pair.
-    local results = maki.async.gather({
+    local results = nigiri.async.gather({
       function()
         local body, err = ctx.get_json(KEY_PATH)
         return { body = body, err = err }

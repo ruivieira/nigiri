@@ -1,7 +1,7 @@
 -- Regolo, as a declaration plus the catalogue and the usage report the openai
 -- codec cannot fetch.
 
-local parse = require("maki.provider_parse")
+local parse = require("nigiri.provider_parse")
 
 local MODELS_PATH = "/models"
 -- The management endpoints live at the host root, outside the versioned API.
@@ -29,7 +29,7 @@ local GROUP_NUMBERS = {
   "max_output_tokens",
   "max_tokens",
 }
-local MALFORMED_KEY_INFO = "regolo: /key/info answered in a shape maki cannot read"
+local MALFORMED_KEY_INFO = "regolo: /key/info answered in a shape nigiri cannot read"
 
 local function root_url(base)
   local trimmed = (string.gsub(base, "/+$", ""))
@@ -54,7 +54,7 @@ local function day_url(root, path, day)
 end
 
 -- A group with any field in the wrong shape fails the whole answer, the way
--- one unreadable group fails maki's own parse of it.
+-- one unreadable group fails nigiri's own parse of it.
 local function valid_group(group)
   if
     type(group) ~= "table"
@@ -154,7 +154,7 @@ local function spend_limit(info)
       percentage = math.clamp(math.floor(spend / budget * 100), 0, 100)
     end
   end
-  -- Handed back as the timestamp it arrived as: maki reads RFC 3339 itself, and
+  -- Handed back as the timestamp it arrived as: nigiri reads RFC 3339 itself, and
   -- a string that is no timestamp is no reset.
   return { label = "Spend", percentage = percentage, reset_at = reset, detail = detail }
 end
@@ -233,7 +233,7 @@ local function settled(result)
   return nil
 end
 
-maki.provider.register({
+nigiri.provider.register({
   slug = "regolo",
   display_name = "Regolo",
   codec = "openai",
@@ -311,7 +311,7 @@ maki.provider.register({
     local spend = assert(spend_limit(type(body) == "table" and body.info), MALFORMED_KEY_INFO)
 
     local today = os.date(UTC_DAY_FORMAT)
-    local side = maki.async.gather({
+    local side = nigiri.async.gather({
       function()
         return fetch_optional(ctx, day_url(root, ACTIVITY_PATH, today), activity_limit)
       end,

@@ -1,440 +1,504 @@
-local ToolView = require("maki.tool_view")
+local ToolView = require("nigiri.tool_view")
 local helpers = require("memory_helpers")
-local ListPicker = require("maki.list_picker")
-local Toast = require("maki.toast")
+local ListPicker = require("nigiri.list_picker")
+local Toast = require("nigiri.toast")
 
-local WRITE_TOOLS = { "write", "edit", "multiedit", "edit_lines", "insert_lines" }
-local VIEW_PREF_FILE = "picker_view"
+local DEFAULT_OUTPUT_LINES = 5
+local DETAIL_WIDTH = "80%"
+local DETAIL_HEIGHT = "80%"
+local DETAIL_FOOTER = {
+  { "↑↓", "scroll" },
+  { "PgUp/PgDn", "page" },
+  { "Esc", "close" },
+}
+local SCROLL_KEYS = {
+  ["<Down>"] = { "line", 1 },
+  ["j"] = { "line", 1 },
+  ["<Up>"] = { "line", -1 },
+  ["k"] = { "line", -1 },
+  ["<PageDown>"] = { "page", 1 },
+  ["<C-d>"] = { "page", 1 },
+  ["<PageUp>"] = { "page", -1 },
+  ["<C-u>"] = { "page", -1 },
+  ["g"] = { "start" },
+  ["<Home>"] = { "start" },
+  ["G"] = { "end" },
+  ["<End>"] = { "end" },
+}
+local REVIEW_TRANSCRIPT_MESSAGES = 60
+local REVIEW_SYSTEM = [[You review a conversation and update durable memory.
+Use only the memory tool. Save durable facts that apply to future sessions: who the user is, project conventions, gotchas, and decisions.
+Search before adding. Prefer updating a near-duplicate by id over adding a new fact.
+Project gotchas and conventions go to scope `project`. User preferences and identity go to scope `user`.
+Delete facts the conversation proved wrong or obsolete. Do nothing when nothing qualifies.
+Do not save secrets, ephemeral details, or anything the memory already says.]]
 
--- A toast and not a flash, because this feedback has to stay readable while
--- the picker is still covering the screen. Kept local on purpose: claiming the
--- global `maki.notify` slot here would put a "memory" toast in front of every
--- other plugin's notices too.
 local function notify(msg)
   Toast.show(msg, { title = "memory" })
 end
 
-local function memories_path_suffix(): string?
-  local cwd = maki.uv.cwd()
-  if not cwd then
-    return nil
-  end
-  local root = maki.fs.root(cwd, ".git") or cwd
-  return "projects/" .. helpers.project_id(root) .. "/memories"
-end
-
--- Notes live outside cwd, where file-write tools normally prompt; pre-allow
--- them here so the agent can edit notes directly.
-local function register_write_rules()
-  local state = maki.env.state_dir()
-  local suffix = memories_path_suffix()
-  if not state or not suffix then
-    return
-  end
-  local dir = maki.fs.joinpath(state, suffix)
-  for _, tool in ipairs(WRITE_TOOLS) do
-    -- The edit sub-tools are opt-in, and a rule naming an unregistered tool
-    -- is dropped with a warning. Ask first, or a default config logs that
-    -- warning at every startup.
-    if maki.api.get_tool(tool) then
-      maki.api.register_permission_rule({ tool = tool, scope = dir .. "/**" })
-    end
-  end
-end
-register_write_rules()
-
--- Reads and writes share one directory: the state dir. `~/.maki` is read only
--- by `maki migrate xdg`, so preferring it here would return a directory this
--- version never writes to.
-local function resolve_dir(): string?
-  local suffix = memories_path_suffix()
-  local state = maki.env.state_dir()
-  if not state then
-    return nil, "cannot resolve state dir"
-  end
-  if not suffix then
-    return nil, "cannot resolve project dir"
-  end
-  return maki.fs.joinpath(state, suffix)
-end
-
-maki.api.register_prompt_hint({
-  prompt = "system",
-  slot = "after_instructions",
-  content = function()
-    local dir = resolve_dir()
-    if not dir then
-      return nil
-    end
-    local tag_line = helpers.format_tag_line(dir, helpers.MAX_TAGS)
-    if not tag_line then
-      return nil
-    end
-    return "\n\nMemory tags (memory `read` by `tags`): " .. tag_line .. "\n"
-  end,
-})
-
-maki.api.register_prompt_hint({
-  slot = "tool_usage",
-  content = "- Proactively save non-obvious project gotchas and architecture decisions to **memory**.",
-})
-
-local function render_content(content, path, ctx)
-  local buf = maki.ui.buf()
-  local tol = ctx:tool_output_lines()
+local function render_body(text, ctx)
+  local buf = nigiri.ui.buf()
+  local tol = ctx and ctx:tool_output_lines()
   local view = ToolView.new(buf, {
-    max_lines = (tol and tol.write) or 5,
+    max_lines = (tol and tol.write) or DEFAULT_OUTPUT_LINES,
     keep = "head",
   })
   buf:on("click", function()
     view:toggle()
   end)
-
-  local ext = path:match("%.([^%.]+)$") or "md"
-  if not view:set_highlight(content, ext) then
-    view:append_text(content)
+  if not view:set_highlight(text, "md") then
+    view:append_text(text)
   end
   view:finish()
   return buf
 end
 
-local function cmd_read(path, dir, ctx)
-  local file_path, err = helpers.safe_resolve(dir, path)
-  if not file_path then
-    return nil, err
+local function dispatch(input)
+  local command = input.command
+  if command == "list" then
+    return nigiri.memory.list({ scope = input.scope })
+  elseif command == "search" then
+    return nigiri.memory.search(input.query, {
+      scope = input.scope,
+      tags = input.tags,
+      limit = input.limit,
+    })
+  elseif command == "add" then
+    return nigiri.memory.add({
+      title = input.title,
+      content = input.content,
+      tags = input.tags,
+      scope = input.scope or "project",
+      source = input._source,
+    })
+  elseif command == "update" then
+    return nigiri.memory.update({
+      id = input.id,
+      title = input.title,
+      content = input.content,
+      tags = input.tags,
+      source = input._source,
+    })
+  elseif command == "delete" then
+    return nigiri.memory.delete(input.id)
   end
-  local content, read_err = maki.fs.read(file_path)
-  if not content then
-    return nil, "read error: " .. read_err
-  end
-  local formatted =
-    helpers.cap_read_output(helpers.format_read_entry(path, #content, content), helpers.CAP_HINT_REWRITE, ctx)
-  return {
-    llm_output = formatted,
-    body = render_content(formatted, path, ctx),
-  }
 end
 
--- A frontmatter block in `content` is honoured but worth teaching around, so the
--- result says where the tags went instead of leaving that to guesswork.
-local function cmd_write(path, content, tags, force, dir, ctx)
-  local file_path, err = helpers.safe_resolve(dir, path)
-  if not file_path then
-    return nil, err
+local function format_result(command, input, result)
+  if command == "list" then
+    return helpers.format_list(result)
+  elseif command == "search" then
+    return helpers.format_facts(result, 'Matches for "' .. input.query .. '":')
+  elseif command == "add" then
+    return helpers.format_saved(result, "saved")
+  elseif command == "update" then
+    return helpers.format_saved(result, "updated")
+  elseif command == "delete" then
+    return helpers.format_deleted(input.id, result)
   end
-
-  local inline_tags, body, stripped = helpers.take_frontmatter(content)
-  local size_err = helpers.validate_write_size(body)
-  if size_err then
-    return nil, size_err
-  end
-  local explicit = tags and #tags > 0
-  local adopted = not explicit and inline_tags ~= nil
-  local normalized, tag_err, note = helpers.validate_write_tags(explicit and tags or inline_tags or {})
-  if tag_err then
-    return nil, tag_err
-  end
-  local full = helpers.encode_frontmatter(normalized) .. body
-  local _, mkdir_err = maki.fs.mkdir(dir, { parents = true })
-  if mkdir_err then
-    return nil, "write error: " .. mkdir_err
-  end
-  -- A replace reports both sizes, because the drop is the only cue the model
-  -- gets that the rewrite discarded content.
-  local existing = maki.fs.metadata(file_path)
-  local gate_err = helpers.check_replace_gate(existing, force)
-  if gate_err then
-    return nil, gate_err
-  end
-  local ok, write_err = maki.fs.write(file_path, full)
-  if not ok then
-    return nil, "write error: " .. tostring(write_err)
-  end
-  local head
-  if existing then
-    head = "replaced " .. path .. " (" .. existing.size .. " -> " .. #full .. " bytes, tags: "
-  else
-    head = "wrote " .. path .. " (tags: "
-  end
-  return {
-    llm_output = head
-      .. (#normalized > 0 and table.concat(normalized, ", ") or helpers.TAGS_FROM_STEM)
-      .. ")"
-      .. helpers.advisory_suffix(note, stripped, adopted),
-    body = render_content(body, path, ctx),
-  }
 end
 
--- A running note grows by delta, so `append` never asks the model to re-send what
--- is already on it. The reply view shows the delta, not the whole note.
-local function cmd_append(path, content, tags, dir, ctx)
-  local res, err = helpers.append_note(dir, path, content, tags)
-  if not res then
-    return nil, err
+local function run(input, ctx, source_override)
+  helpers.normalize_input(input)
+  local verr = helpers.validate_input(input)
+  if verr then
+    return { llm_output = "error: " .. verr, is_error = true }
   end
-  res.body = render_content(res.body, path, ctx)
-  return res
+  if source_override then
+    input._source = source_override
+  end
+  local result, err = dispatch(input)
+  if err then
+    return { llm_output = "error: " .. tostring(err), is_error = true }
+  end
+  local text = format_result(input.command, input, result)
+  if ctx then
+    return { llm_output = text, body = render_body(text, ctx) }
+  end
+  return { llm_output = text }
 end
 
-local function cmd_delete(path, dir)
-  local file_path, err = helpers.safe_resolve(dir, path)
-  if not file_path then
-    return nil, err
-  end
-  if not maki.fs.metadata(file_path) then
-    return nil, "'" .. path .. "' does not exist"
-  end
-  local ok, rm_err = maki.fs.rm(file_path)
-  if not ok then
-    return nil, "delete error: " .. tostring(rm_err)
-  end
-  return "deleted " .. path
+local function config()
+  return nigiri.memory.config()
 end
 
-local function with_dir(res, dir)
-  local prefix = "dir: " .. dir .. "\n\n"
-  if type(res) == "string" then
-    return prefix .. res
-  end
-  res.llm_output = prefix .. res.llm_output
-  return res
-end
-
-maki.api.register_tool({
-  name = "memory",
-  description = "Persistent, project-scoped scratchpad for learnings, patterns, decisions, and gotchas across sessions.\n\n"
-    .. "- Notes are retrieved by tag; reuse the tags from your system prompt when they fit.\n"
-    .. "- Save important context before compaction or to build up project knowledge.\n"
-    .. "- Keep entries concise and current. Delete outdated information.\n"
-    .. "- Notes are plain files, and `list` and `read` report the dir.\n"
-    .. "- To update a note, use `append` to add to the end without reading it first, or the `edit` tool on `<dir>/<name>` for targeted changes. `write` replaces the whole note and discards everything not in `content`; an existing note needs `force = true` to be replaced, so reserve it for new notes and deliberate rewrites.",
-
-  schema = {
-    type = "object",
-    properties = {
-      command = {
-        type = "string",
-        enum = { "list", "read", "write", "append", "delete" },
-        hint = "memory has no search. Use list or read with tags to find an entry. To update it, use `append` or the `edit` tool on its file. `write` replaces the whole body and needs `force = true` on an existing memory.",
-        description = "- `list`: tag-grouped index, no bodies; optional `tags`.\n"
-          .. "- `read`: one body by `path`, or collated bodies by `tags`.\n"
-          .. "- `write`: create `path` with `content`, or replace its whole body and discard what was there. An existing note needs `force = true` to be replaced. Optional `tags`.\n"
-          .. "- `append`: add `content` to the end of `path`, creating it with `tags` when missing. Refused when the note would pass the read cap, condense it with `write` using `force = true`.\n"
-          .. "- `delete`: `path`.",
-        required = true,
-      },
-      path = {
-        type = "string",
-        description = "Relative path, e.g. 'architecture.md'.",
-      },
-      content = {
-        type = "string",
-        description = "Body for write or append. For `write` this is the whole note and everything not in it is discarded. Tags go in `tags`. Never include frontmatter.",
-      },
-      tags = {
-        type = "array",
-        items = { type = "string" },
-        description = "snake_case tags. Filter for list/read; assigned on write, or on append when the memory is new (defaults to the filename stem).",
-      },
-      force = {
-        type = "boolean",
-        description = "Replace an existing memory, discarding what it holds. Updates go through append or edit; force is for deliberate rewrites.",
-      },
-    },
-  },
-
-  header = function(input)
-    local parts = { input.command or "" }
-    if input.path then
-      parts[#parts + 1] = input.path
-    elseif input.tags then
-      parts[#parts + 1] = table.concat(input.tags, ",")
+nigiri.api.register_prompt_hint({
+  prompt = "system",
+  slot = "after_instructions",
+  content = function()
+    local cfg = config()
+    if not cfg.enabled then
+      return nil
     end
-    return table.concat(parts, " ")
-  end,
-
-  restore = function(input, output, _is_error, ctx)
-    local content = ((input.command == "write" or input.command == "append") and input.content) or output
-    return render_content(content, input.path or "memory.md", ctx)
-  end,
-
-  handler = function(input, ctx)
-    if type(input.tags) == "string" then
-      input.tags = { input.tags }
-    end
-    local cmd = input.command
-    local dir, dir_err = resolve_dir()
-    local verr = helpers.validate_input(input, dir)
-    if verr then
-      return { llm_output = "error: " .. verr, is_error = true }
-    end
-    if not dir then
-      return { llm_output = "error: " .. dir_err, is_error = true }
-    end
-
-    local result, err
-    if cmd == "list" then
-      result, err = helpers.format_list(dir, input.tags, ctx)
-    elseif cmd == "read" then
-      if input.tags and #input.tags > 0 then
-        result, err = helpers.format_read(dir, input.tags, ctx)
-      else
-        result, err = cmd_read(input.path, dir, ctx)
-      end
-    elseif cmd == "write" then
-      result, err = cmd_write(input.path, input.content, input.tags, input.force, dir, ctx)
-    elseif cmd == "append" then
-      result, err = cmd_append(input.path, input.content, input.tags, dir, ctx)
-    elseif cmd == "delete" then
-      result, err = cmd_delete(input.path, dir)
-    end
+    local block, err = nigiri.memory.recall()
     if err then
-      return { llm_output = "error: " .. err, is_error = true }
+      nigiri.log.warn("memory: recall failed: " .. tostring(err))
+      return nil
     end
-    if cmd == "list" or cmd == "read" then
-      return with_dir(result, dir)
+    if not block or block == "" then
+      return nil
     end
-    return result
+    return "\n\n" .. block .. "\n"
   end,
 })
 
-local function flat_rows(files)
-  local items = {}
-  for i, f in ipairs(files) do
-    items[i] = { label = f.name, detail = helpers.detail_parts(f.size, f.tags) }
-  end
-  return items
-end
+nigiri.api.register_prompt_hint({
+  slot = "tool_usage",
+  content = "- Save durable facts that apply to every session to **memory**. Search before adding; project gotchas go to project scope, user preferences to user scope.",
+})
 
--- No tags on the row: the section header names the tag, and the tint shows
--- which other sections hold the same file.
-local function grouped_rows(files)
-  local items = {}
-  for _, g in ipairs(helpers.group_by_tag(files)) do
-    for _, f in ipairs(g.files) do
-      items[#items + 1] = {
-        label = f.name,
-        detail = helpers.format_size(f.size),
-        section = g.tag,
-        section_detail = "(" .. #g.files .. ")",
-      }
-    end
-  end
-  return items
-end
-
-local VIEWS = {
-  { id = "flat", rows = flat_rows },
-  { id = "grouped", rows = grouped_rows },
+local schema = {
+  type = "object",
+  properties = {
+    command = {
+      type = "string",
+      enum = helpers.COMMANDS,
+      description = "- `list`: facts with ids, titles, and bodies for consolidation; optional `scope`.\n"
+        .. "- `search`: ranked search over titles, bodies, and tags; needs `query`, optional `scope`, `tags`, `limit`.\n"
+        .. "- `add`: create a fact with `title` and `content`; optional `tags`, `scope` (default project).\n"
+        .. "- `update`: change a fact by `id`; pass any of `title`, `content`, `tags`.\n"
+        .. "- `delete`: remove a fact by `id`.",
+    },
+    id = {
+      type = "string",
+      description = "Fact id from `list`, `search`, or the system prompt, e.g. quiet-harbor.",
+    },
+    query = {
+      type = "string",
+      description = "Search terms for `search`.",
+    },
+    title = {
+      type = "string",
+      description = "Short fact title for `add`, or a replacement title for `update`.",
+    },
+    content = {
+      type = "string",
+      description = "Fact body. Keep it concise: one durable fact per entry.",
+    },
+    tags = {
+      type = "array",
+      items = { type = "string" },
+      description = "snake_case tags for `add`/`update`, or a filter for `search`.",
+    },
+    scope = {
+      type = "string",
+      enum = { "project", "user" },
+      description = "`project` (default) for this codebase, `user` for who the user is across projects.",
+    },
+    limit = {
+      type = "integer",
+      description = "Maximum results for `search` (default 10).",
+    },
+  },
+  required = { "command" },
 }
 
--- Remembered across runs, so /memory opens the way you left it. A preference
--- and not project data, so it lives with maki's other state and not in the
--- memories directory.
-local function view_pref_path()
-  local state = maki.env.state_dir()
-  return state and maki.fs.joinpath(state, "memory", VIEW_PREF_FILE)
-end
-
-local function load_view()
-  local path = view_pref_path()
-  local saved = path and maki.fs.read(path)
-  for i, v in ipairs(VIEWS) do
-    if v.id == saved then
-      return i
+nigiri.api.register_tool({
+  name = "memory",
+  description = "Durable facts that persist across sessions: who the user is, project conventions, gotchas, and decisions.\n\n"
+    .. "- Search first to avoid duplicates; update near-duplicates by `id` instead of adding.\n"
+    .. "- Save facts that apply to every session. Skip trivia, secrets, and ephemeral details.\n"
+    .. "- Project gotchas and conventions go to scope `project` (the default). User preferences go to scope `user`.\n"
+    .. "- Facts are injected into the system prompt at the start of each session. Keep them concise and current.\n"
+    .. "- When a scope is full, the error echoes its current facts: consolidate with `update` or `delete`, then retry.",
+  schema = schema,
+  header = function(input)
+    local parts = { input.command or "" }
+    if input.id then
+      parts[#parts + 1] = input.id
+    elseif input.query then
+      parts[#parts + 1] = input.query
+    elseif input.title then
+      parts[#parts + 1] = input.title
     end
-  end
-  return 1
-end
-
-local function save_view(view)
-  local path = view_pref_path()
-  if not path then
-    return
-  end
-  local _, err = maki.fs.mkdir(maki.fs.dirname(path), { parents = true })
-  if not err then
-    _, err = maki.fs.write(path, VIEWS[view].id)
-  end
-  if err then
-    maki.log.warn("memory: cannot save the picker view to " .. path .. ": " .. tostring(err))
-  end
-end
-
-maki.api.register_command({
-  name = "/memory",
-  description = "View, edit, and delete memory files",
-  handler = function()
-    local dir = resolve_dir()
-    if not dir then
-      maki.ui.flash("Cannot resolve memory directory")
-      return
+    return table.concat(parts, " ")
+  end,
+  restore = function(input, output, _is_error, ctx)
+    return render_body(input.content or output or input.title or "memory", ctx)
+  end,
+  handler = function(input, ctx)
+    local res = run(input, ctx, nil)
+    if res.is_error then
+      return { llm_output = res.llm_output, is_error = true }
     end
+    return res
+  end,
+})
 
-    local view = load_view()
-    -- The only place rows are built, so the two views can never disagree about
-    -- what is on disk.
-    local function build()
-      local files, warnings = helpers.files_with_tags(dir)
-      if #warnings > 0 then
-        notify(#warnings .. " unreadable memory file(s)")
+local function build_detail_lines(fact, width)
+  local lines = helpers.fact_header(fact)
+  lines[#lines + 1] = {}
+  local content = fact.content or ""
+  if content == "" then
+    lines[#lines + 1] = { { "(empty)", "dim" } }
+    return lines
+  end
+  for _, line in ipairs(nigiri.ui.markdown(content, math.max(width, 1))) do
+    lines[#lines + 1] = line
+  end
+  return lines
+end
+
+local function open_fact(fact)
+  local buf = nigiri.ui.buf()
+  local win = nigiri.ui.open_win(buf, {
+    title = " " .. helpers.collapse(fact.title) .. " ",
+    width = DETAIL_WIDTH,
+    height = DETAIL_HEIGHT,
+    border = "rounded",
+    focus = true,
+    footer = DETAIL_FOOTER,
+  })
+  local lines = build_detail_lines(fact, win.width)
+  local viewport = math.max(win.height, 1)
+  local max_top = math.max(#lines - viewport + 1, 1)
+  local top = 1
+
+  local function clamp_top()
+    top = math.max(math.min(top, max_top), 1)
+  end
+
+  local function draw()
+    local visible = {}
+    for i = top, math.min(top + viewport - 1, #lines) do
+      visible[#visible + 1] = lines[i]
+    end
+    buf:set_lines(visible)
+  end
+
+  local function scroll(action, amount)
+    if action == "start" then
+      top = 1
+    elseif action == "end" then
+      top = max_top
+    elseif action == "page" then
+      top = top + amount * math.max(viewport - 1, 1)
+    else
+      top = top + amount
+    end
+    clamp_top()
+    draw()
+  end
+
+  draw()
+  while true do
+    local ev = win:recv()
+    if not ev or ev.type == "close" then
+      break
+    elseif ev.type == "key" then
+      local key = ev.key
+      if key == "<Esc>" or key == "q" or key == "<CR>" then
+        break
       end
-      return VIEWS[view].rows(files)
+      local action = SCROLL_KEYS[key]
+      if action then
+        scroll(action[1], action[2])
+      end
+    elseif ev.type == "resize" then
+      lines = build_detail_lines(fact, ev.width)
+      viewport = math.max(ev.height, 1)
+      max_top = math.max(#lines - viewport + 1, 1)
+      clamp_top()
+      draw()
     end
+  end
+  win:close()
+end
 
-    local items = build()
+local function picker_rows()
+  local facts, err = nigiri.memory.list({})
+  if err then
+    notify("Cannot list memories: " .. tostring(err))
+    return {}
+  end
+  local items = {}
+  for _, fact in ipairs(facts) do
+    items[#items + 1] = {
+      label = fact.title,
+      detail = helpers.detail_parts(fact),
+      id = fact.id,
+      fact = fact,
+    }
+  end
+  return items
+end
+
+nigiri.api.register_command({
+  name = "/memory",
+  description = "View and delete durable memory facts",
+  handler = function()
+    local items = picker_rows()
     if #items == 0 then
-      maki.ui.flash("No memories yet")
+      nigiri.ui.flash("No memories yet")
       return
     end
     local last_cursor = 1
     while true do
       local event = ListPicker.open(items, {
-        title = " Memory Files ",
+        title = " Memory Facts ",
         cursor = last_cursor,
         key = function(item)
-          return item.label
+          return item.id
         end,
-        submit_keys = { "<C-o>" },
-        live_keys = {
-          ["<Tab>"] = function()
-            view = view % #VIEWS + 1
-            save_view(view)
-            return build()
-          end,
-        },
         footer = {
-          { "Enter", "open" },
-          { "Ctrl+O", "edit" },
+          { "Enter", "view" },
           { "Ctrl+D", "delete" },
-          { "Tab", "switch view" },
         },
       })
-
       if event.type == "close" then
         break
       end
-
-      last_cursor = event.index
+      if event.index then
+        last_cursor = event.index
+      end
       if event.type == "choice" then
-        local path = maki.fs.joinpath(dir, event.item.label)
-        if maki.ui.open_editor(path) == 0 then
-          items = build()
-        end
+        open_fact(event.item.fact)
       elseif event.type == "delete" then
-        local ok, err = maki.fs.rm(maki.fs.joinpath(dir, event.item.label))
-        if ok then
-          notify("Deleted " .. event.item.label)
-          items = build()
+        local deleted, err = nigiri.memory.delete(event.item.id)
+        if err then
+          notify("Delete failed: " .. tostring(err))
+        elseif deleted then
+          notify("Deleted [" .. event.item.id .. "]")
+          items = picker_rows()
           if #items == 0 then
             break
           end
-        else
-          notify("Delete failed: " .. tostring(err))
         end
       else
         break
       end
     end
+  end,
+})
+
+local function build_transcript(session_id, max_chars)
+  local messages, err = nigiri.session.messages({ session = session_id, last = REVIEW_TRANSCRIPT_MESSAGES })
+  if not messages then
+    return nil, err
+  end
+  local lines = {}
+  for _, message in ipairs(messages) do
+    local parts = {}
+    for _, block in ipairs(message.content or {}) do
+      if block.type == "text" and block.text then
+        parts[#parts + 1] = block.text
+      elseif block.type == "tool_use" and block.name then
+        parts[#parts + 1] = "[tool " .. block.name .. "]"
+      end
+    end
+    if #parts > 0 then
+      lines[#lines + 1] = (message.role or "message") .. ": " .. table.concat(parts, "\n")
+    end
+  end
+  local text = table.concat(lines, "\n\n")
+  if #text > max_chars then
+    text = text:sub(#text - max_chars + 1)
+  end
+  return text
+end
+
+local function review_prompt(session_id, cfg)
+  local recall, recall_err = nigiri.memory.recall()
+  if recall_err then
+    return nil, recall_err
+  end
+  local transcript, transcript_err = build_transcript(session_id, cfg.review.max_chars)
+  if not transcript then
+    return nil, transcript_err
+  end
+  return table.concat({
+    "Review the conversation below and update durable memory using the memory tool.",
+    "",
+    "Current memory:",
+    recall ~= "" and recall or "(empty)",
+    "",
+    "Recent conversation:",
+    transcript,
+  }, "\n")
+end
+
+local function review_tool()
+  return {
+    description = "Add, update, search, list, or delete durable memory facts. Every write is recorded with source=review.",
+    input_schema = schema,
+    handler = function(input)
+      local res = run(input, nil, "review")
+      if res.is_error then
+        return nil, res.llm_output
+      end
+      return res.llm_output
+    end,
+  }
+end
+
+local function run_review(session_id, cfg)
+  local prompt, prompt_err = review_prompt(session_id, cfg)
+  if not prompt then
+    nigiri.log.warn("memory review: " .. tostring(prompt_err))
+    return
+  end
+  local spec = cfg.review.model
+  if not spec or spec == "" then
+    local weak, tier_err = nigiri.model.tier("weak")
+    if weak then
+      spec = weak.spec
+    elseif tier_err then
+      nigiri.log.warn("memory review: cannot resolve weak tier: " .. tostring(tier_err))
+    end
+  end
+  local session, open_err = nigiri.agent.session({
+    session = session_id,
+    scope = "task",
+    model_spec = spec ~= "" and spec or nil,
+    system = REVIEW_SYSTEM,
+    local_tools = { memory = review_tool() },
+    name = "memory review",
+  })
+  if not session then
+    nigiri.log.warn("memory review: " .. tostring(open_err))
+    return
+  end
+  local _, prompt_err2 = session:prompt(prompt)
+  session:close()
+  if prompt_err2 then
+    nigiri.log.warn("memory review prompt failed: " .. tostring(prompt_err2))
+  end
+end
+
+local turn_counts = {}
+local reviewed = {}
+
+local function forget_session(session_id)
+  if session_id then
+    turn_counts[session_id] = nil
+    reviewed[session_id] = nil
+  end
+end
+
+nigiri.api.create_autocmd("TurnEnd", {
+  callback = function(ev)
+    local cfg = config()
+    if not cfg.enabled or not cfg.review.enabled then
+      return
+    end
+    local session_id = ev.data and ev.data.session_id
+    if not session_id or reviewed[session_id] then
+      return
+    end
+    turn_counts[session_id] = (turn_counts[session_id] or 0) + 1
+    if turn_counts[session_id] < cfg.review.interval then
+      return
+    end
+    reviewed[session_id] = true
+    nigiri.async.spawn(function()
+      run_review(session_id, cfg)
+    end)
+  end,
+})
+
+nigiri.api.create_autocmd({ "SessionEnd", "SessionReset" }, {
+  callback = function(ev)
+    forget_session(ev.data and ev.data.session_id)
   end,
 })

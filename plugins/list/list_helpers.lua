@@ -1,4 +1,4 @@
-local dir_listing = require("maki.dir_listing")
+local dir_listing = require("nigiri.dir_listing")
 
 local M = {}
 
@@ -9,8 +9,8 @@ function M.handler(input, ctx)
   if not raw then
     return { llm_output = "error: path is required", is_error = true }
   end
-  local path = maki.fs.abspath(raw)
-  local meta, meta_err = maki.fs.metadata(path)
+  local path = nigiri.fs.abspath(raw)
+  local meta, meta_err = nigiri.fs.metadata(path)
   if meta_err then
     return { llm_output = "error: cannot read " .. path .. ": " .. meta_err, is_error = true }
   end

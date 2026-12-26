@@ -11,7 +11,7 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 
 use color_eyre::Result;
 use color_eyre::eyre::{Context, bail};
-use maki_storage::paths::{self, tilde};
+use nigiri_storage::paths::{self, tilde};
 
 use crate::provider_scripts::{self, MIGRATE_COMMAND, Reference, Script};
 
@@ -21,7 +21,7 @@ const AUTH_FILE_MODE: u32 = 0o600;
 const AUTH_DIR: &str = "auth";
 const WAYLAND_DISPLAY_ENV: &str = "WAYLAND_DISPLAY";
 
-const BACKUP_DIR: &str = ".maki.bak";
+const BACKUP_DIR: &str = ".nigiri.bak";
 const MIGRATION_LOCK_FILE: &str = "legacy-migration.lock";
 const TRUST_FILE: &str = "trusted-folders.json";
 const TRUST_FOLDERS_KEY: &str = "folders";
@@ -30,10 +30,10 @@ const RECENT_MODELS_FILE: &str = "recent-models";
 const SITE_DIR: &str = "site";
 const PERMISSIONS_FILE: &str = "permissions.toml";
 const STAGED_SUFFIX: &str = ".migrating";
-const LOG_PREFIX: &str = "maki.";
+const LOG_PREFIX: &str = "nigiri.";
 const LOG_SUFFIX: &str = ".log";
 /// What the old layout shared with config. Everything else in it was written
-/// by maki or a plugin through the state dir, so that is where it goes.
+/// by nigiri or a plugin through the state dir, so that is where it goes.
 const CONFIG_ENTRIES: [&str; 12] = [
     "init.lua",
     "lua",
@@ -50,7 +50,7 @@ const CONFIG_ENTRIES: [&str; 12] = [
 ];
 /// Locks and caches the new layout rebuilds on its own.
 const REBUILT_ENTRIES: [&str; 5] = [
-    "maki.log.lock",
+    "nigiri.log.lock",
     "trusted-folders.lock",
     "models-dev-catalog.json",
     "xai",
@@ -107,7 +107,7 @@ fn move_file(src: &Path, dst: &Path, legacy: &Path) -> Result<()> {
     if let Some(parent) = dst.parent() {
         fs::create_dir_all(parent).with_context(|| format!("create {}", tilde(parent)))?;
     }
-    // A link to a file in `~/.maki` stays as it is, since that file moves out
+    // A link to a file in `~/.nigiri` stays as it is, since that file moves out
     // too and usually lands right next to it.
     #[cfg(unix)]
     if is_symlink(src) && !resolves_into(src, legacy) {
@@ -130,7 +130,7 @@ fn move_file(src: &Path, dst: &Path, legacy: &Path) -> Result<()> {
     }
 }
 
-/// Both sides are resolved, since `~/.maki` itself can sit behind a symlink.
+/// Both sides are resolved, since `~/.nigiri` itself can sit behind a symlink.
 fn resolves_into(link: &Path, dir: &Path) -> bool {
     let (Ok(target), Ok(dir)) = (fs::canonicalize(link), fs::canonicalize(dir)) else {
         return false;
@@ -138,10 +138,10 @@ fn resolves_into(link: &Path, dir: &Path) -> bool {
     target.starts_with(dir)
 }
 
-/// `rename` keeps a relative link as it is, so a link out of `~/.maki`, like
+/// `rename` keeps a relative link as it is, so a link out of `~/.nigiri`, like
 /// the ones GNU stow makes, points at nothing from its new home. The new link
 /// points at the fully resolved file instead, because even
-/// `~/.maki/../dotfiles` breaks once `~/.maki` is gone. A link that already
+/// `~/.nigiri/../dotfiles` breaks once `~/.nigiri` is gone. A link that already
 /// pointed at nothing is copied as is.
 #[cfg(unix)]
 fn relink(src: &Path, dst: &Path) -> Result<()> {
@@ -159,9 +159,9 @@ fn stash(path: &Path, relative: &Path, legacy: &Path) -> Result<PathBuf> {
     Ok(dst)
 }
 
-/// A link from the new layout into `~/.maki` reaches the very file about to
+/// A link from the new layout into `~/.nigiri` reaches the very file about to
 /// move there, so it looks like a clash and the only copy would go to the
-/// backup. It points at nothing once `~/.maki` is gone anyway.
+/// backup. It points at nothing once `~/.nigiri` is gone anyway.
 fn unlink_into_legacy(path: &Path, legacy: &Path) -> Result<()> {
     if is_symlink(path) && resolves_into(path, legacy) {
         fs::remove_file(path).with_context(|| format!("remove link {}", tilde(path)))?;
@@ -172,7 +172,7 @@ fn unlink_into_legacy(path: &Path, legacy: &Path) -> Result<()> {
 /// One rule for every file both layouts hold and nothing can merge: the copy
 /// written last is the user's latest choice and ends up at `new`, the other
 /// goes to the backup. Either side can be the newer one, since an old build
-/// keeps writing `~/.maki` for as long as that directory exists.
+/// keeps writing `~/.nigiri` for as long as that directory exists.
 fn keep_newest(old: &Path, new: &Path, legacy: &Path) -> Result<()> {
     if !present(new) {
         return move_file(old, new, legacy);
@@ -262,7 +262,7 @@ fn move_logs(legacy: &Path, logs_dir: &Path) -> Result<()> {
     }
     if !logs.is_empty() {
         log_move(
-            "maki.*.log",
+            "nigiri.*.log",
             logs_dir,
             Some(&format!("{} files", logs.len())),
         );
@@ -281,7 +281,7 @@ fn entry_names(dir: &Path) -> Vec<String> {
 }
 
 /// The prompt goes to stdout and everything addressed to the user to stderr,
-/// so `maki "$(maki migrate providers)"` and a pipe into a clipboard tool
+/// so `nigiri "$(nigiri migrate providers)"` and a pipe into a clipboard tool
 /// carry the prompt and nothing else.
 pub fn providers() -> Result<()> {
     let Some(dir) = provider_scripts::providers_dir() else {
@@ -297,7 +297,7 @@ pub fn providers() -> Result<()> {
     if io::stdout().is_terminal() {
         eprint!(
             "{}",
-            providers_banner(&unported, reference.old_maki.as_deref())
+            providers_banner(&unported, reference.old_nigiri.as_deref())
         );
     }
     print!("{}", provider_scripts::prompt(&dir, &unported, &reference));
@@ -312,25 +312,25 @@ fn nothing_to_port(dir: &Path) -> String {
         );
     }
     format!(
-        "Every provider script in {0} has a Lua plugin now. Maki ignores the scripts, so you can delete {0} once your plugins no longer read credentials from there.",
+        "Every provider script in {0} has a Lua plugin now. Nigiri ignores the scripts, so you can delete {0} once your plugins no longer read credentials from there.",
         tilde(dir)
     )
 }
 
-fn providers_banner(scripts: &[Script], old_maki: Option<&Path>) -> String {
+fn providers_banner(scripts: &[Script], old_nigiri: Option<&Path>) -> String {
     let width = scripts.iter().map(|s| s.slug.len()).max().unwrap_or(0);
     let mut out =
-        String::from("Maki no longer runs provider scripts. These need a Lua plugin:\n\n");
+        String::from("Nigiri no longer runs provider scripts. These need a Lua plugin:\n\n");
     for script in scripts {
         let _ = writeln!(out, "  {:<width$}  {}", script.slug, tilde(&script.path));
     }
     out.push_str("\nThe prompt below asks a coding agent to port them for you.\n");
     if !cfg!(windows) {
-        let run = match old_maki {
+        let run = match old_nigiri {
             Some(path) => {
                 let _ = write!(
                     out,
-                    "\nRun it with your previous maki, which `maki update` kept and which still runs the scripts:\n\n  {} \"$({MIGRATE_COMMAND})\"\n",
+                    "\nRun it with your previous nigiri, which `nigiri update` kept and which still runs the scripts:\n\n  {} \"$({MIGRATE_COMMAND})\"\n",
                     tilde(path)
                 );
                 "Or run"
@@ -339,7 +339,7 @@ fn providers_banner(scripts: &[Script], old_maki: Option<&Path>) -> String {
         };
         let _ = write!(
             out,
-            "\n{run} it in maki, with any model you have set up:\n\n  maki \"$({MIGRATE_COMMAND})\"\n"
+            "\n{run} it in nigiri, with any model you have set up:\n\n  nigiri \"$({MIGRATE_COMMAND})\"\n"
         );
     }
     let copy = if cfg!(windows) { "Copy" } else { "Or copy" };
@@ -396,7 +396,7 @@ fn merge_recent_models(old: &Path, new: &Path) -> Result<bool> {
     let (Some(current), Some(earlier)) = (parse(new), parse(old)) else {
         return Ok(false);
     };
-    let merged = maki_storage::model::merge_recents(&current, &earlier);
+    let merged = nigiri_storage::model::merge_recents(&current, &earlier);
     fs::write(new, serde_json::to_vec_pretty(&merged)?)
         .with_context(|| format!("write {}", tilde(new)))?;
     Ok(true)
@@ -498,17 +498,17 @@ pub fn xdg() -> Result<()> {
 }
 
 /// Runs before anything else in a start, so the XDG dirs hold nothing this
-/// start wrote when `~/.maki` moves into them. Every start does it rather than
+/// start wrote when `~/.nigiri` moves into them. Every start does it rather than
 /// asking, so no upgrader is left looking at an empty install and this code
-/// can go once the old layout is gone. A symlinked `~/.maki` is a dotfiles
-/// checkout, which is not maki's to empty.
+/// can go once the old layout is gone. A symlinked `~/.nigiri` is a dotfiles
+/// checkout, which is not nigiri's to empty.
 pub fn startup_notice() -> Option<String> {
     let legacy = paths::legacy_home_dir().filter(|dir| has_entries(dir))?;
     let shown = tilde(&legacy);
     if is_symlink(&legacy) {
         return Some(format!(
-            "maki no longer reads {shown}, and it is a symlink, so maki left it alone. \
-             Run `maki migrate xdg` to move its files to the XDG directories."
+            "nigiri no longer reads {shown}, and it is a symlink, so nigiri left it alone. \
+             Run `nigiri migrate xdg` to move its files to the XDG directories."
         ));
     }
     let moved = lock_migration().and_then(|_lock| {
@@ -522,8 +522,8 @@ pub fn startup_notice() -> Option<String> {
         Ok(false) => None,
         Ok(true) => Some(moved_notice(&legacy)),
         Err(e) => Some(format!(
-            "maki no longer reads {shown} and could not move it: {e:#}. \
-             Run `maki migrate xdg` to retry."
+            "nigiri no longer reads {shown} and could not move it: {e:#}. \
+             Run `nigiri migrate xdg` to retry."
         )),
     }
 }
@@ -531,7 +531,7 @@ pub fn startup_notice() -> Option<String> {
 fn moved_notice(legacy: &Path) -> String {
     let shown = |dir: io::Result<PathBuf>| dir.map(|d| tilde(&d)).unwrap_or_default();
     let mut notice = format!(
-        "Moved your maki files from {} to {} and {}, where maki keeps them now.",
+        "Moved your nigiri files from {} to {} and {}, where nigiri keeps them now.",
         tilde(legacy),
         shown(paths::config_dir()),
         shown(paths::state_dir()),
@@ -576,9 +576,9 @@ fn keep_rules_in_force(legacy: &Path, config: &Path) -> Result<()> {
     Ok(())
 }
 
-/// A target inside `~/.maki`, say `~/.config/maki` symlinked to it, holds the
+/// A target inside `~/.nigiri`, say `~/.config/nigiri` symlinked to it, holds the
 /// very same files, so each one would look like a clash and its only copy
-/// would go to the backup before `~/.maki` is removed.
+/// would go to the backup before `~/.nigiri` is removed.
 fn ensure_outside(legacy: &Path, targets: &[&Path]) -> Result<()> {
     let legacy_real =
         fs::canonicalize(legacy).with_context(|| format!("resolve {}", tilde(legacy)))?;
@@ -588,7 +588,7 @@ fn ensure_outside(legacy: &Path, targets: &[&Path]) -> Result<()> {
         if real.starts_with(&legacy_real) {
             let (target, legacy) = (tilde(target), tilde(legacy));
             bail!(
-                "{target} points into {legacy}, so maki cannot move {legacy} into it. Move {target} out of {legacy} first"
+                "{target} points into {legacy}, so nigiri cannot move {legacy} into it. Move {target} out of {legacy} first"
             );
         }
     }
@@ -649,7 +649,7 @@ fn move_legacy_layout(
          \x20 State    {}\n\
          \x20 Data     {}\n\
          \x20 Logs     {}\n\n\
-         Per-project settings (.maki/ in your repos) are not affected.\n\n\
+         Per-project settings (.nigiri/ in your repos) are not affected.\n\n\
          Removed {}.",
         tilde(config),
         tilde(state),
@@ -743,7 +743,7 @@ mod tests {
     #[test]
     fn migrating_a_full_legacy_tree_leaves_no_backup() {
         let root = tempfile::tempdir().unwrap();
-        let legacy = root.path().join(".maki");
+        let legacy = root.path().join(".nigiri");
         let xdg = xdg_layout(root.path());
         full_legacy_tree(&legacy);
 
@@ -779,7 +779,7 @@ mod tests {
         backed_up: &str,
     ) {
         let root = tempfile::tempdir().unwrap();
-        let legacy = root.path().join(".maki");
+        let legacy = root.path().join(".nigiri");
         let xdg = xdg_layout(root.path());
         for (dir, name) in [(&xdg[0], AGENTS), (&xdg[2], THEME)] {
             write(legacy.join(name), OLD_CONTENT);
@@ -804,7 +804,7 @@ mod tests {
     #[test]
     fn the_permissions_in_force_win_over_a_newer_shadowed_copy() {
         let root = tempfile::tempdir().unwrap();
-        let legacy = root.path().join(".maki");
+        let legacy = root.path().join(".nigiri");
         let xdg = xdg_layout(root.path());
         write(legacy.join(PERMISSIONS_FILE), OLD_CONTENT);
         write(xdg[0].join(PERMISSIONS_FILE), NEW_CONTENT);
@@ -825,7 +825,7 @@ mod tests {
     #[test]
     fn a_directory_in_both_layouts_merges_file_by_file() {
         let root = tempfile::tempdir().unwrap();
-        let legacy = root.path().join(".maki");
+        let legacy = root.path().join(".nigiri");
         let xdg = xdg_layout(root.path());
         let memories = Path::new("projects").join("p1").join("memories");
         write(legacy.join(&memories).join("old.md"), OLD_CONTENT);
@@ -841,7 +841,7 @@ mod tests {
     #[test]
     fn trust_in_both_layouts_keeps_the_old_folders() {
         let root = tempfile::tempdir().unwrap();
-        let legacy = root.path().join(".maki");
+        let legacy = root.path().join(".nigiri");
         let xdg = xdg_layout(root.path());
         write(
             legacy.join(TRUST_FILE),
@@ -874,7 +874,7 @@ mod tests {
     #[test]
     fn a_folder_in_both_trust_files_is_listed_once() {
         let root = tempfile::tempdir().unwrap();
-        let legacy = root.path().join(".maki");
+        let legacy = root.path().join(".nigiri");
         let xdg = xdg_layout(root.path());
         write(
             legacy.join(TRUST_FILE),
@@ -900,7 +900,7 @@ mod tests {
     #[test]
     fn an_older_copy_the_backup_already_holds_is_stored_under_a_free_name() {
         let root = tempfile::tempdir().unwrap();
-        let legacy = root.path().join(".maki");
+        let legacy = root.path().join(".nigiri");
         let xdg = xdg_layout(root.path());
         let backup = root.path().join(BACKUP_DIR);
         write(legacy.join(AGENTS), OLD_CONTENT);
@@ -924,7 +924,7 @@ mod tests {
     #[test]
     fn an_unlisted_entry_is_state_and_rebuilt_ones_are_dropped() {
         let root = tempfile::tempdir().unwrap();
-        let legacy = root.path().join(".maki");
+        let legacy = root.path().join(".nigiri");
         let xdg = xdg_layout(root.path());
         write(legacy.join(UNKNOWN), NEW_CONTENT);
         for name in REBUILT_ENTRIES {
@@ -943,7 +943,7 @@ mod tests {
     #[test]
     fn a_decision_made_after_upgrading_overrules_the_old_one() {
         let root = tempfile::tempdir().unwrap();
-        let legacy = root.path().join(".maki");
+        let legacy = root.path().join(".nigiri");
         let xdg = xdg_layout(root.path());
         write(
             legacy.join(TRUST_FILE),
@@ -986,7 +986,7 @@ mod tests {
     #[test]
     fn recent_models_in_both_layouts_keep_the_old_picks() {
         let root = tempfile::tempdir().unwrap();
-        let legacy = root.path().join(".maki");
+        let legacy = root.path().join(".nigiri");
         let xdg = xdg_layout(root.path());
         write(legacy.join(RECENT_MODELS), r#"["old/a","old/b"]"#);
         write(xdg[2].join(RECENT_MODELS), r#"["new/c"]"#);
@@ -1002,7 +1002,7 @@ mod tests {
     #[test]
     fn a_damaged_old_trust_file_does_not_abort_the_run() {
         let root = tempfile::tempdir().unwrap();
-        let legacy = root.path().join(".maki");
+        let legacy = root.path().join(".nigiri");
         let xdg = xdg_layout(root.path());
         write(legacy.join(TRUST_FILE), "not json");
         write(xdg[2].join(TRUST_FILE), r#"{"folders":[]}"#);
@@ -1016,10 +1016,10 @@ mod tests {
     }
 
     #[test_case("config", true ; "a_target_outside_is_fine")]
-    #[test_case(".maki/config", false ; "a_target_inside_is_refused")]
+    #[test_case(".nigiri/config", false ; "a_target_inside_is_refused")]
     fn targets_must_be_outside_the_legacy_dir(target: &str, allowed: bool) {
         let root = tempfile::tempdir().unwrap();
-        let legacy = root.path().join(".maki");
+        let legacy = root.path().join(".nigiri");
         let target = root.path().join(target);
         fs::create_dir_all(&legacy).unwrap();
         fs::create_dir_all(&target).unwrap();
@@ -1032,7 +1032,7 @@ mod tests {
     #[test_case("lua/main.lua" ; "a_link_within_the_old_dir")]
     fn a_relative_symlink_still_reaches_its_file_after_the_move(target: &str) {
         let root = tempfile::tempdir().unwrap();
-        let legacy = root.path().join(".maki");
+        let legacy = root.path().join(".nigiri");
         let xdg = xdg_layout(root.path());
         fs::create_dir_all(&legacy).unwrap();
         write(legacy.join(target), NEW_CONTENT);
@@ -1058,7 +1058,7 @@ mod tests {
         file: &str,
     ) {
         let root = tempfile::tempdir().unwrap();
-        let legacy = root.path().join(".maki");
+        let legacy = root.path().join(".nigiri");
         let xdg = xdg_layout(root.path());
         write(legacy.join(file), NEW_CONTENT);
         let link = xdg[target].join(linked);
@@ -1078,7 +1078,7 @@ mod tests {
     #[test]
     fn auth_files_are_restricted_and_the_plugin_dir_stays_enterable() {
         let root = tempfile::tempdir().unwrap();
-        let legacy = root.path().join(".maki");
+        let legacy = root.path().join(".nigiri");
         let xdg = xdg_layout(root.path());
         write(legacy.join(AUTH).join("anthropic"), "{}");
         write(legacy.join(AUTH).join(PLUGIN_AUTH).join("acme.json"), "{}");

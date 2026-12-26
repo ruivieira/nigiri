@@ -15,7 +15,7 @@ local Events = {}
 Events.PLUGIN = "completion"
 
 -- The chat input moved, and the event says how: `text`, `cursor`, `anchor`,
--- `version` and `session_id` are every field `maki.ui.input` would answer
+-- `version` and `session_id` are every field `nigiri.ui.input` would answer
 -- with, so the refresh below reads nothing back and the rows answer the
 -- keystroke a round trip sooner.
 function Events.input_changed(data)

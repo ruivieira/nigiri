@@ -1,16 +1,16 @@
 //! SIGINT and SIGTERM in the modes without a terminal UI. By default a signal
-//! kills maki on the spot: the processes its tools started keep running as
+//! kills nigiri on the spot: the processes its tools started keep running as
 //! orphans, and no result is printed. Here the first signal stops the
-//! session instead, which stops that work, and maki exits as the signal would
+//! session instead, which stops that work, and nigiri exits as the signal would
 //! have once it is torn down. A second signal exits at once, in case the stop
-//! wedges. A signal the parent started maki with ignored stays ignored, as
-//! with `maki -p ... &` in a script.
+//! wedges. A signal the parent started nigiri with ignored stays ignored, as
+//! with `nigiri -p ... &` in a script.
 
 use std::process;
 use std::sync::{Arc, OnceLock};
 
 use futures::future::select_all;
-use maki_agent::{CancelToken, CancelTrigger};
+use nigiri_agent::{CancelToken, CancelTrigger};
 #[cfg(unix)]
 use tokio::signal::unix::{Signal, SignalKind, signal};
 #[cfg(not(unix))]
@@ -24,7 +24,7 @@ const WATCHED: [SignalKind; 2] = [SignalKind::interrupt(), SignalKind::terminate
 const CTRL_C_NUMBER: i32 = 2;
 /// A shell reports a process a signal killed as 128 plus the signal number.
 const SIGNAL_EXIT_BASE: i32 = 128;
-const FORCED_EXIT: &str = "maki: signalled again, exiting without stopping background work";
+const FORCED_EXIT: &str = "nigiri: signalled again, exiting without stopping background work";
 
 #[cfg(unix)]
 type SignalStream = Signal;
@@ -71,7 +71,7 @@ fn watched() -> Vec<(i32, SignalStream)> {
         .filter_map(|kind| match signal(kind) {
             Ok(stream) => Some((kind.as_raw_value(), stream)),
             Err(error) => {
-                warn!(%error, signal = kind.as_raw_value(), "cannot catch the signal, it kills maki at once");
+                warn!(%error, signal = kind.as_raw_value(), "cannot catch the signal, it kills nigiri at once");
                 None
             }
         })
@@ -83,7 +83,7 @@ fn watched() -> Vec<(i32, SignalStream)> {
     match ctrl_c() {
         Ok(stream) => vec![(CTRL_C_NUMBER, stream)],
         Err(error) => {
-            warn!(%error, "cannot catch Ctrl-C, it kills maki at once");
+            warn!(%error, "cannot catch Ctrl-C, it kills nigiri at once");
             Vec::new()
         }
     }
@@ -148,7 +148,7 @@ mod tests {
     #[test]
     fn reads_whether_the_parent_ignored_the_signal() {
         for (action, ignored) in [(libc::SIG_IGN, true), (libc::SIG_DFL, false)] {
-            // SAFETY: SIGUSR1 is not watched or handled anywhere else in maki.
+            // SAFETY: SIGUSR1 is not watched or handled anywhere else in nigiri.
             unsafe { libc::signal(SignalKind::user_defined1().as_raw_value(), action) };
 
             assert_eq!(inherited_ignore(SignalKind::user_defined1()), ignored);

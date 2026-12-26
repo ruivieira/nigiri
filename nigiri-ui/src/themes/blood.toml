@@ -1,0 +1,154 @@
+# Blood theme for Nigiri
+# Palette sourced from blood-lang.org
+
+"comment"                         = { fg = "comment" }
+"comment.block"                   = { fg = "comment" }
+"comment.block.documentation"     = { fg = "comment_light" }
+"comment.line"                    = { fg = "comment" }
+"comment.line.documentation"      = { fg = "comment_light" }
+
+"constant"                        = { fg = "gold" }
+"constant.builtin"                = { fg = "gold" }
+"constant.builtin.boolean"        = { fg = "gold" }
+"constant.character"              = { fg = "gold" }
+"constant.character.escape"       = { fg = "bright_red" }
+"constant.macro"                  = { fg = "gold" }
+"constant.numeric"                = { fg = "gold" }
+"constructor"                     = { fg = "stone" }
+
+"error"                           = { fg = "bright_red" }
+"warning"                         = { fg = "gold" }
+"info"                            = { fg = "stone" }
+"hint"                            = { fg = "comment_light" }
+
+"diff.delta"                      = { fg = "gold" }
+"diff.minus"                      = { fg = "bright_red" }
+"diff.plus"                       = { fg = "green" }
+
+"function"                        = { fg = "white" }
+"function.builtin"                = { fg = "white" }
+"function.call"                   = { fg = "white" }
+"function.macro"                  = { fg = "white" }
+"function.method"                 = { fg = "white" }
+
+"keyword"                         = { fg = "red" }
+"keyword.control.conditional"     = { fg = "red" }
+"keyword.control.exception"       = { fg = "bright_red" }
+"keyword.control.import"          = { fg = "red" }
+"keyword.control.repeat"          = { fg = "red" }
+"keyword.directive"               = { fg = "gold" }
+"keyword.function"                = { fg = "red" }
+"keyword.operator"                = { fg = "red" }
+"keyword.return"                  = { fg = "red" }
+"keyword.storage"                 = { fg = "red" }
+"keyword.storage.modifier"        = { fg = "red" }
+"keyword.storage.type"            = { fg = "stone", modifiers = ["italic"] }
+
+"label"                           = { fg = "stone" }
+"attribute"                       = { fg = "white", modifiers = ["italic"] }
+"namespace"                       = { fg = "foreground" }
+"annotation"                      = { fg = "foreground" }
+
+"markup.bold"                     = { fg = "gold", modifiers = ["bold"] }
+"markup.heading"                  = { fg = "white", modifiers = ["bold"] }
+"markup.italic"                   = { fg = "gold", modifiers = ["italic"] }
+"markup.link.text"                = { fg = "bright_red" }
+"markup.link.url"                 = { fg = "gold" }
+"markup.list"                     = { fg = "red" }
+"markup.quote"                    = { fg = "comment_light", modifiers = ["italic"] }
+"markup.raw"                      = { fg = "foreground" }
+"markup.strikethrough"            = { modifiers = ["crossed_out"] }
+
+"punctuation"                     = { fg = "comment" }
+"punctuation.bracket"             = { fg = "comment" }
+"punctuation.delimiter"           = { fg = "comment" }
+"punctuation.special"             = { fg = "red" }
+
+"special"                         = { fg = "bright_red" }
+
+"string"                          = { fg = "gold" }
+"string.regexp"                   = { fg = "bright_red" }
+"string.special"                  = { fg = "stone" }
+"string.symbol"                   = { fg = "gold" }
+
+"tag"                             = { fg = "red" }
+"tag.attribute"                   = { fg = "gold" }
+"tag.delimiter"                   = { fg = "comment" }
+
+"type"                            = { fg = "stone", modifiers = ["italic"] }
+"type.builtin"                    = { fg = "stone" }
+"type.enum.variant"               = { fg = "foreground", modifiers = ["italic"] }
+
+"variable"                        = { fg = "foreground" }
+"variable.builtin"                = { fg = "red", modifiers = ["italic"] }
+"variable.other"                  = { fg = "foreground" }
+"variable.other.member"           = { fg = "foreground" }
+"variable.parameter"              = { fg = "gold", modifiers = ["italic"] }
+
+[palette]
+background       = "#0a0a0a"
+background_2     = "#141414"
+foreground       = "#e4e4e4"
+comment          = "#686868"
+comment_light    = "#8a8a8a"
+white            = "#ffffff"
+red              = "#dc1f3a"
+bright_red       = "#ff4258"
+gold             = "#d1bc8c"
+stone            = "#a8a195"
+green            = "#9ccb7e"
+current_line     = "#161616"
+selection        = "#262626"
+
+[ui]
+user               = { fg = "bright_red" }
+assistant          = { fg = "foreground" }
+assistant_prefix   = { fg = "gold" }
+thinking           = { fg = "comment", modifiers = ["italic"] }
+tool_bg            = { bg = "background_2" }
+tool               = { fg = "foreground" }
+tool_path          = { fg = "gold" }
+tool_annotation    = { fg = "comment" }
+tool_prefix        = { fg = "foreground", modifiers = ["bold"] }
+tool_success       = { fg = "green" }
+tool_error         = { fg = "bright_red" }
+tool_dim           = { fg = "comment" }
+error              = { fg = "bright_red" }
+status_dim         = { fg = "comment" }
+strikethrough      = { fg = "comment", modifiers = ["crossed_out"] }
+plan_rule          = { fg = "red", modifiers = ["bold"] }
+code_block         = { fg = "foreground" }
+horizontal_rule    = { fg = "comment" }
+table_border       = { fg = "comment" }
+diff_old           = { bg = "#2a1115" }
+diff_new           = { bg = "#16241a" }
+diff_old_emphasis  = { bg = "#3d171d" }
+diff_new_emphasis  = { bg = "#233a27" }
+diff_line_nr       = { fg = "comment" }
+todo_completed     = { fg = "green" }
+todo_in_progress   = { fg = "gold" }
+todo_pending       = { fg = "comment" }
+todo_cancelled     = { fg = "bright_red", modifiers = ["crossed_out"] }
+item_selected      = { fg = "white", bg = "red" }
+item               = { fg = "gold" }
+item_match         = { fg = "white", modifiers = ["bold"] }
+item_match_selected = { fg = "gold", bg = "red", modifiers = ["bold"] }
+item_desc          = { fg = "comment" }
+accent             = { fg = "red" }
+panel_border       = { fg = "red" }
+panel_title        = { fg = "red", modifiers = ["bold"] }
+cursor             = { fg = "background", bg = "foreground" }
+keybind_key        = { fg = "gold", modifiers = ["bold"] }
+keybind_section    = { fg = "red", modifiers = ["bold"] }
+input_border       = { fg = "comment" }
+keybind_desc       = { fg = "foreground" }
+queue              = { fg = "gold" }
+plan_path          = { fg = "gold", modifiers = ["bold"] }
+status_notice      = { fg = "gold" }
+status_retry_error = { fg = "bright_red" }
+status_retry_info  = { fg = "comment" }
+input_placeholder  = { fg = "comment" }
+queue_delete       = { fg = "bright_red", modifiers = ["bold"] }
+timestamp          = { fg = "comment" }
+spinner            = { fg = "gold" }
+active             = { fg = "bright_red" }

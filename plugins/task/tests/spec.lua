@@ -1,7 +1,7 @@
 local Jobs = require("jobs")
 local Rows = require("picker_rows")
 local Runner = require("runner")
-local th = require("maki.test_helpers")
+local th = require("nigiri.test_helpers")
 
 local case = th.case
 local eq = th.eq
@@ -15,16 +15,16 @@ local AUDIT = { id = "toolu_05", name = "audit", status = "working", focused = f
 local MONITOR = { id = "session-01", name = "ci-monitor", status = "idle", plugin = "ci", focused = false }
 local RESEARCH_DONE = { id = RESEARCH.id, name = RESEARCH.name, status = "done", focused = false }
 
-case("maki_agent_has_expected_functions", function()
-  assert(type(maki.agent) == "table", "maki.agent must be a table")
+case("nigiri_agent_has_expected_functions", function()
+  assert(type(nigiri.agent) == "table", "nigiri.agent must be a table")
   local expected = { "resolve_model", "system_prompt", "tools", "call_tool", "session" }
   for _, fn_name in ipairs(expected) do
-    eq(type(maki.agent[fn_name]), "function", "maki.agent." .. fn_name .. " must be a function")
+    eq(type(nigiri.agent[fn_name]), "function", "nigiri.agent." .. fn_name .. " must be a function")
   end
 end)
 
 case("schema_validator_compiles_and_validates", function()
-  local validator, err = maki.json.schema_validator({
+  local validator, err = nigiri.json.schema_validator({
     type = "object",
     properties = { answer = { type = "string" } },
     required = { "answer" },
@@ -36,7 +36,7 @@ case("schema_validator_compiles_and_validates", function()
 end)
 
 case("schema_validator_rejects_bad_schema", function()
-  local validator, err = maki.json.schema_validator({ type = 42 })
+  local validator, err = nigiri.json.schema_validator({ type = 42 })
   eq(validator, nil, "bad schema must not compile")
   assert(err ~= nil, "bad schema must return an error")
 end)
@@ -342,13 +342,13 @@ end)
 -- right number. Stub the list and capture the segment to prove it.
 case("the job count is taken from the job list on every event", function()
   local segments = {}
-  local real_segment = maki.ui.status_segment
-  local real_joblist = maki.fn.joblist
-  maki.ui.status_segment = function(opts)
+  local real_segment = nigiri.ui.status_segment
+  local real_joblist = nigiri.fn.joblist
+  nigiri.ui.status_segment = function(opts)
     segments[#segments + 1] = opts
   end
 
-  maki.fn.joblist = function(_)
+  nigiri.fn.joblist = function(_)
     return { { id = 1, status = "running" }, { id = 2, status = "exited" } }
   end
   Jobs.publish("8C2kCzsB2fJy9MiZos1mS")
@@ -356,7 +356,7 @@ case("the job count is taken from the job list on every event", function()
   eq(segments[1].id, "jobs")
   eq(segments[1].text, "1 job running", "only running jobs count")
 
-  maki.fn.joblist = function(_)
+  nigiri.fn.joblist = function(_)
     return {}
   end
   Jobs.publish("8C2kCzsB2fJy9MiZos1mS")
@@ -364,8 +364,8 @@ case("the job count is taken from the job list on every event", function()
   eq(segments[2].id, "jobs")
   eq(segments[2].remove, true, "no jobs left means the segment is removed")
 
-  maki.ui.status_segment = real_segment
-  maki.fn.joblist = real_joblist
+  nigiri.ui.status_segment = real_segment
+  nigiri.fn.joblist = real_joblist
 end)
 
 --- The card the host paints --------------------------------------------------

@@ -1,6 +1,6 @@
 -- Mistral, as a declaration plus the hooks the openai codec cannot spell.
 
-local parse = require("maki.provider_parse")
+local parse = require("nigiri.provider_parse")
 
 local MODELS_PATH = "/models"
 -- The billing endpoints sit in the versioned API, next to /models. The budget
@@ -247,7 +247,7 @@ local function parse_model(m)
   }
 end
 
-local opts = maki.api.register_options({
+local opts = nigiri.api.register_options({
   responses_api = {
     default = false,
     type = "boolean",
@@ -255,7 +255,7 @@ local opts = maki.api.register_options({
   },
 })
 
-maki.provider.register({
+nigiri.provider.register({
   slug = "mistral",
   display_name = "Mistral",
   codec = opts.responses_api and "openai-responses" or "openai",
@@ -405,7 +405,7 @@ maki.provider.register({
   fetch_usage = function(ctx)
     -- gather keeps only each child's first return value, so a child answers
     -- with a single table rather than a (body, err) pair.
-    local results = maki.async.gather({
+    local results = nigiri.async.gather({
       function()
         local body, err = ctx.get_json(SUBSCRIPTION_PATH)
         return { body = body, err = err }
