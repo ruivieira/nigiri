@@ -85,6 +85,7 @@ pub fn app(storage: StateDir) -> App {
         permissions,
         Arc::from([]),
         Arc::from([]),
+        Arc::from([]),
         EventHandle::disconnected_for_test(),
     )
 }

@@ -22,7 +22,7 @@ use nigiri_agent::template::Vars;
 use nigiri_agent::tools::test_support::{stub_ctx, stub_seed};
 use nigiri_agent::tools::{
     CallOrigin, DescriptionContext, ExecFuture, HeaderFuture, HeaderResult, ParseError, Tool,
-    ToolAudience, ToolContext, ToolExecResult, ToolFilter, ToolInvocation, ToolLive,
+    ToolAudience, ToolContext, ToolExecResult, ToolFilter, ToolInvocation, ToolLanguage, ToolLive,
     ToolOutputMode, ToolReach, ToolRegistry, ToolSource, timeout_annotation,
 };
 use nigiri_agent::{
@@ -876,10 +876,68 @@ fn register_echo_tool() {
     let entry = reg.get("echo_").expect("echo_ tool not registered");
     assert_eq!(entry.tool.name(), "echo_");
     assert_eq!(entry.source.plugin.as_ref(), "echo_plugin");
+    assert_eq!(entry.source.language, ToolLanguage::Lua);
+    assert_eq!(entry.source.path.as_deref(), Some("echo_plugin"));
     assert_eq!(entry.tool.tool_kind(), None);
 
     let out = exec_tool(&reg, "echo_", serde_json::json!({"msg": "hello"})).unwrap();
     assert_eq!(out, "hello");
+}
+
+#[test]
+fn bundled_tool_source_points_at_its_plugin_file() {
+    let (reg, _host) = builtins_host();
+    let entry = reg.get("glob").expect("glob builtin registered");
+    assert_eq!(entry.source.language, ToolLanguage::Lua);
+    assert_eq!(entry.source.path.as_deref(), Some("plugins/glob/init.lua"));
+}
+
+#[test]
+fn package_tool_source_points_at_its_first_chunk() {
+    let reg = fresh_registry();
+    let host = PluginHost::new(Arc::clone(&reg)).unwrap();
+    let pkg = package_dir(&[("tool.lua", ECHO_PLUGIN)]);
+    host.load_package(
+        "pack",
+        pkg.path(),
+        PluginPermissions::trusted(),
+        Default::default(),
+    )
+    .unwrap();
+    let entry = reg.get("echo_").expect("package tool registered");
+    assert_eq!(entry.source.language, ToolLanguage::Lua);
+    let path = entry.source.path.as_deref().expect("package chunk path");
+    assert!(path.ends_with("plugin/tool.lua"), "got {path}");
+}
+
+#[test]
+fn init_lua_tool_source_uses_plugin_dir_or_scope_label() {
+    const PLUGIN_SOURCE: &str = r#"
+nigiri.api.register_tool({
+    name = "init_tool",
+    description = "From init.lua",
+    schema = { type = "object", properties = {} },
+    handler = function() return "ok" end,
+})
+"#;
+    let dir = tempfile::tempdir().unwrap();
+    let reg = fresh_registry();
+    let host = PluginHost::new(Arc::clone(&reg)).unwrap();
+    host.send_global_init_lua(PLUGIN_SOURCE.to_owned(), Some(dir.path().to_path_buf()))
+        .unwrap();
+    let entry = reg.get("init_tool").expect("init tool registered");
+    assert_eq!(entry.source.language, ToolLanguage::Lua);
+    assert_eq!(
+        entry.source.path.as_deref(),
+        Some(dir.path().join("init.lua").display().to_string().as_str())
+    );
+
+    let reg = fresh_registry();
+    let host = PluginHost::new(Arc::clone(&reg)).unwrap();
+    host.send_global_init_lua(PLUGIN_SOURCE.to_owned(), None)
+        .unwrap();
+    let entry = reg.get("init_tool").expect("init tool registered");
+    assert_eq!(entry.source.path.as_deref(), Some("global/init.lua"));
 }
 
 const NULL_PROBE_PLUGIN: &str = r#"
@@ -10815,6 +10873,13 @@ fn script_tool_is_visible_to_get_tools_and_callable() {
     host.load_source("script_owner", &src).unwrap();
 
     assert!(reg.has(TOOL));
+    let entry = reg.get(TOOL).expect("script tool registered");
+    assert_eq!(entry.source.language, ToolLanguage::Script);
+    assert_eq!(entry.source.script.as_deref(), Some(SCRIPT));
+    assert_eq!(
+        entry.source.path.as_deref(),
+        Some(format!("/bin/sh {}", script.display()).as_str())
+    );
     assert_eq!(exec_tool(&reg, TOOL, json!({})).unwrap(), OUTPUT);
     assert_eq!(
         exec_tool(&reg, "script_probe", json!({})).unwrap(),

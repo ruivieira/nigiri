@@ -142,7 +142,7 @@ impl PythonHost {
         })?;
 
         let plugin: Arc<str> = Arc::from(plugin);
-        let source = ToolSource::plugin(Arc::clone(&plugin));
+        let source = ToolSource::python(Arc::clone(&plugin), path.display().to_string());
         let tool_count = tools.len();
         let entries: Vec<_> = tools
             .into_iter()
@@ -433,6 +433,7 @@ mod tests {
 
     use nigiri_agent::AgentMode;
     use nigiri_agent::ToolOutput;
+    use nigiri_agent::tools::ToolLanguage;
     use nigiri_agent::tools::test_support::stub_ctx;
     use pyo3::exceptions::PyTypeError;
     use serde_json::json;
@@ -533,6 +534,10 @@ nigiri.api.register_tool({
 
         let host = PythonHost::new(Arc::new(ToolRegistry::new())).unwrap();
         host.load_file("module_plugin", &plugin).unwrap();
+        let expected_path = plugin.display().to_string();
+        let entry = host.registry.get("greet_module").expect("tool registered");
+        assert_eq!(entry.source.language, ToolLanguage::Python);
+        assert_eq!(entry.source.path.as_deref(), Some(expected_path.as_str()));
         let output = run_tool(&host, "greet_module", json!({"name": "Ana"})).await;
         let ToolOutput::Plain(text) = output else {
             panic!("expected plain output");

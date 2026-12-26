@@ -55,6 +55,7 @@ pub enum ScrollOwner {
     LoginPicker,
     McpPicker,
     PluginList,
+    Tools,
     Permissions,
 }
 

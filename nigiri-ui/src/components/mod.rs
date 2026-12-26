@@ -30,6 +30,7 @@ pub(crate) mod streaming_content;
 pub(crate) mod theme_picker;
 pub(crate) mod thinking;
 pub(crate) mod tool_display;
+pub(crate) mod tools_modal;
 pub(crate) mod usage_modal;
 
 use std::sync::Arc;

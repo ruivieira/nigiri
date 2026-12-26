@@ -56,6 +56,7 @@ use crate::components::scrollbar::{self, ScrollOwner, ScrollTarget};
 use crate::components::search_modal::{SearchAction, SearchModal};
 use crate::components::status_bar::{Motion, StatusBar};
 use crate::components::theme_picker::{ThemePicker, ThemePickerAction};
+use crate::components::tools_modal::{ToolInfo, ToolsModal};
 use crate::components::usage_modal::{ProviderQuota, UsageModal};
 use crate::components::{
     Action, DisplayMessage, DisplayRole, ExitRequest, Overlay, RetryInfo, Status, is_ctrl,
@@ -252,6 +253,7 @@ enum KeyboardOwner {
     LoginPicker,
     McpPicker,
     PluginList,
+    Tools,
     Permissions,
     /// Nothing above holds the keyboard: the chat input, or the transcript of
     /// a tab with no input. It comes last because the command palette it
@@ -565,6 +567,7 @@ pub struct App {
     pub(super) login_picker: LoginPicker,
     pub(super) mcp_picker: McpPicker,
     pub(super) plugin_list: PluginList,
+    pub(super) tools_modal: ToolsModal,
     pub(super) rewind_picker: RewindPicker,
     pub(super) alert_modal: AlertModal,
     pub(super) help_modal: HelpModal,
@@ -701,6 +704,7 @@ impl App {
         permissions: Arc<PermissionManager>,
         custom_commands: Arc<[nigiri_agent::command::CustomCommand]>,
         plugin_list: Arc<[PluginInfo]>,
+        tool_list: Arc<[ToolInfo]>,
         lua_event_handle: EventHandle,
     ) -> Self {
         scrollbar::set_enabled(ui_config.scrollbar);
@@ -741,6 +745,7 @@ impl App {
             login_picker: LoginPicker::new(),
             mcp_picker: McpPicker::new(mcp_reader, mcp_config_errors),
             plugin_list: PluginList::new(plugin_list),
+            tools_modal: ToolsModal::new(tool_list),
             rewind_picker: RewindPicker::new(),
             alert_modal: AlertModal::new(),
             help_modal: HelpModal::new(),
@@ -1481,6 +1486,7 @@ impl App {
         try_picker!(self.model_picker);
         try_picker!(self.login_picker);
         try_picker!(self.mcp_picker);
+        try_picker!(self.tools_modal);
         try_picker!(self.permissions_picker);
         false
     }
@@ -1727,6 +1733,10 @@ impl App {
                 }
                 PluginListAction::Close => vec![],
             }),
+            KeyboardOwner::Tools => {
+                self.tools_modal.handle_key(key);
+                Some(vec![])
+            }
             KeyboardOwner::Permissions => {
                 let action = self.permissions_picker.handle_key(key);
                 Some(self.handle_permissions_action(action))
@@ -2708,6 +2718,7 @@ impl App {
             KeyboardOwner::LoginPicker => &self.login_picker,
             KeyboardOwner::McpPicker => &self.mcp_picker,
             KeyboardOwner::PluginList => &self.plugin_list,
+            KeyboardOwner::Tools => &self.tools_modal,
             KeyboardOwner::Permissions => &self.permissions_picker,
             KeyboardOwner::PlanForm
             | KeyboardOwner::FocusedSplit
@@ -2733,6 +2744,7 @@ impl App {
             KeyboardOwner::LoginPicker => &mut self.login_picker,
             KeyboardOwner::McpPicker => &mut self.mcp_picker,
             KeyboardOwner::PluginList => &mut self.plugin_list,
+            KeyboardOwner::Tools => &mut self.tools_modal,
             KeyboardOwner::Permissions => &mut self.permissions_picker,
             KeyboardOwner::PlanForm
             | KeyboardOwner::FocusedSplit
@@ -2972,6 +2984,7 @@ impl App {
             KeyboardOwner::LoginPicker => self.login_picker.handle_paste(text),
             KeyboardOwner::McpPicker => self.mcp_picker.handle_paste(text),
             KeyboardOwner::PluginList => self.plugin_list.handle_paste(text),
+            KeyboardOwner::Tools => self.tools_modal.handle_paste(text),
             KeyboardOwner::Permissions => self.permissions_picker.handle_paste(text),
             KeyboardOwner::Chat => {
                 let pressed = Pressed::Paste(text.to_owned());

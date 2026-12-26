@@ -37,6 +37,7 @@ struct Stack {
     config: Config,
     commands: Vec<CustomCommand>,
     plugin_list: Vec<nigiri_ui::PluginInfo>,
+    tool_list: Vec<nigiri_ui::ToolInfo>,
     model: Model,
     needs_login: bool,
 }
@@ -186,7 +187,7 @@ async fn build_stack(
     .context("initialize lua plugin host")?;
 
     let (fallback_config, fallback_model) = fallback.unzip();
-    let (mut config, mut warnings, plugin_list) = super::load_plugins(
+    let (mut config, mut warnings, plugin_list, tool_list) = super::load_plugins(
         &mut plugin_host,
         cli.no_plugins,
         if fallback_model.is_some() {
@@ -237,6 +238,7 @@ async fn build_stack(
             config,
             commands,
             plugin_list,
+            tool_list,
             model,
             needs_login,
         },
@@ -543,6 +545,7 @@ pub async fn run(mut cli: Cli, mut legacy_notice: Option<String>) -> Result<()> 
                 needs_login: stack.needs_login,
                 commands: std::mem::take(&mut stack.commands),
                 plugin_list: std::mem::take(&mut stack.plugin_list).into(),
+                tool_list: std::mem::take(&mut stack.tool_list).into(),
                 plugin_runner: Arc::new(ScriptPluginRunner {
                     scripts: stack.plugin_host.event_handle(),
                 }),

@@ -99,6 +99,10 @@ impl App {
                 self.plugin_list.open();
                 vec![]
             }
+            "/tools" => {
+                self.tools_modal.open();
+                vec![]
+            }
             "/login" => {
                 self.login_picker.open(self.storage.clone());
                 vec![]

@@ -19,6 +19,8 @@ mod decor_worker;
 pub use components::command::{BUILTIN_COMMANDS, BuiltinCommand, PluginAccess, SUBMITS_PROMPT};
 pub use components::keybindings;
 pub use components::plugin_list::{PluginInfo, PluginLanguage, PluginRunOutput, PluginRunner};
+pub use components::tools_modal::{ToolInfo, ToolParam};
+pub use nigiri_agent::tools::ToolLanguage;
 mod highlight;
 pub use highlight::highlight_ansi;
 pub mod image;

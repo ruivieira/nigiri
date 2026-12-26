@@ -18,9 +18,9 @@ pub use deadline::Deadline;
 pub use file_access::{FileAccess, FileKey};
 pub use hook::{Authority, HookCall, HookStage, ToolHook, Verdict};
 pub use registry::{
-    BoxFuture, ExecFuture, HeaderFuture, HeaderResult, MovedCall, MovedLand, ParseError,
-    PermissionScopes, RegisteredTool, RegistryError, Tool, ToolAudience, ToolExecResult,
-    ToolInvocation, ToolReach, ToolRegistry, ToolSource,
+    AUDIENCE_NAMES, BoxFuture, ExecFuture, HeaderFuture, HeaderResult, MovedCall, MovedLand,
+    ParseError, PermissionScopes, RegisteredTool, RegistryError, Tool, ToolAudience,
+    ToolExecResult, ToolInvocation, ToolLanguage, ToolReach, ToolRegistry, ToolSource,
 };
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::sync::mpsc::UnboundedSender;
