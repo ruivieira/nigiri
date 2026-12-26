@@ -202,7 +202,8 @@ fn match_field_name(field: MatchField) -> &'static str {
 /// The preset changes the prefix bytes: `catalog` reproduces the current
 /// `<available_skills>` text exactly, `on_demand` lists names with a search
 /// guidance line, and `lexical` lists clipped descriptions under a character
-/// budget.
+/// budget. `budget_chars` is a hard character ceiling: rendering throws an
+/// error when the required block cannot fit inside it.
 ///
 /// @param records table Array of skill record tables.
 /// @param opts table? `{ preset = "catalog"|"on_demand"|"lexical", budget_chars = integer }`.
@@ -218,9 +219,16 @@ fn render(_lua: &Lua, records: Table, opts: Option<Table>) -> LuaResult<String> 
     let preset = parse_preset(opts.as_ref())?;
     let budget_chars = opts.as_ref().opt::<usize>("budget_chars")?;
     let parsed = parse_records(records)?;
-    render_with(parsed, preset, budget_chars)
-        .map(|rendered| rendered.text)
-        .map_err(runtime_error)
+    let rendered = render_with(parsed, preset, budget_chars).map_err(runtime_error)?;
+    if let Some(budget) = budget_chars
+        && rendered.chars > budget
+    {
+        return Err(runtime_error(format!(
+            "{CONTEXT}: budget_chars {budget} requires at least {} characters",
+            rendered.chars
+        )));
+    }
+    Ok(rendered.text)
 }
 
 /// Search skill records for a query. Pure: no filesystem or network access.
@@ -391,6 +399,37 @@ mod tests {
             .eval()
             .unwrap();
         assert!(trusted_only >= 1);
+    }
+
+    const BUDGET_REQUIRED_ERR: &str = "requires at least";
+
+    #[test]
+    fn lexical_budget_zero_rejects_empty_and_nonempty_catalogs() {
+        let lua = lua();
+        for source in [
+            r#"return skills.render({}, { preset = "lexical", budget_chars = 0 })"#,
+            r#"return skills.render({ { name = "a", description = "A skill" } }, { preset = "lexical", budget_chars = 0 })"#,
+        ] {
+            let error = lua.load(source).eval::<String>().unwrap_err().to_string();
+            assert!(error.contains("budget_chars 0"), "{error}");
+            assert!(error.contains(BUDGET_REQUIRED_ERR), "{error}");
+        }
+    }
+
+    #[test]
+    fn lexical_budget_400_stays_within_ceiling() {
+        let lua = lua();
+        let text: String = lua
+            .load(
+                r#"return skills.render({ { name = "alpha", description = "A skill" } }, { preset = "lexical", budget_chars = 400 })"#,
+            )
+            .eval()
+            .unwrap();
+        assert!(
+            text.chars().count() <= 400,
+            "{} chars",
+            text.chars().count()
+        );
     }
 
     #[test]

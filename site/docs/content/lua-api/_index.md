@@ -6678,7 +6678,8 @@ scopes and trust values throw an error.
 The preset changes the prefix bytes: `catalog` reproduces the current
 `<available_skills>` text exactly, `on_demand` lists names with a search
 guidance line, and `lexical` lists clipped descriptions under a character
-budget.
+budget. `budget_chars` is a hard character ceiling: rendering throws an
+error when the required block cannot fit inside it.
 
 **Parameters:**
 
