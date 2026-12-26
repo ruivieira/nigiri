@@ -314,11 +314,24 @@ lua_table! {
 mod tests {
     use super::*;
 
+    const SUPPLIED_CONTENT_HASH: &str =
+        "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+    const BODY_FIRST: &str = "first body";
+    const BODY_CHANGED: &str = "changed body";
+
     fn lua() -> Lua {
         let lua = Lua::new();
         let table = create_skills_table(&lua).unwrap();
         lua.globals().set("skills", table).unwrap();
         lua
+    }
+
+    fn record_table(lua: &Lua, body: &str) -> Table {
+        let table = lua.create_table().unwrap();
+        table.set("name", "a").unwrap();
+        table.set("description", "d").unwrap();
+        table.set("body", body).unwrap();
+        table
     }
 
     #[test]
@@ -508,24 +521,17 @@ mod tests {
     #[test]
     fn content_hash_is_derived_deterministically_and_round_trips() {
         let lua = lua();
-        let hex: String = lua
-            .load(
-                r#"
-                local records = { { name = "a", description = "d", body = "b", tags = { "t" } } }
-                return skills.render(records, { preset = "on_demand" }) .. "x"
-                "#,
-            )
-            .eval()
-            .unwrap();
-        assert!(hex.ends_with('x'));
-        let first: String = lua
-            .load(r#"return skills.render({ { name = "a", description = "d" } })"#)
-            .eval()
-            .unwrap();
-        let second: String = lua
-            .load(r#"return skills.render({ { name = "a", description = "d" } })"#)
-            .eval()
-            .unwrap();
-        assert_eq!(first, second);
+        let first = parse_record(record_table(&lua, BODY_FIRST)).unwrap();
+        let same = parse_record(record_table(&lua, BODY_FIRST)).unwrap();
+        assert_eq!(first.content_hash, same.content_hash);
+        assert_ne!(first.content_hash, ContentHash::default());
+
+        let changed = parse_record(record_table(&lua, BODY_CHANGED)).unwrap();
+        assert_ne!(first.content_hash, changed.content_hash);
+
+        let supplied = record_table(&lua, BODY_FIRST);
+        supplied.set("content_hash", SUPPLIED_CONTENT_HASH).unwrap();
+        let parsed = parse_record(supplied).unwrap();
+        assert_eq!(parsed.content_hash.to_string(), SUPPLIED_CONTENT_HASH);
     }
 }
