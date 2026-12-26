@@ -110,6 +110,16 @@ end
 
 local function discover_skills()
   local skills = {}
+  local scanned = {}
+
+  local function scan(dir, scope)
+    local normalized = nigiri.fs.normalize(dir)
+    if scanned[normalized] then
+      return
+    end
+    scanned[normalized] = true
+    scan_skill_dir(dir, skills, scope)
+  end
 
   if builtin and opts.plugin_dev then
     skills[builtin.name] = {
@@ -128,19 +138,19 @@ local function discover_skills()
 
   local config = nigiri.env.config_dir()
   if config then
-    scan_skill_dir(nigiri.fs.joinpath(config, "skills"), skills, "user")
+    scan(nigiri.fs.joinpath(config, "skills"), "user")
   end
 
   local home = nigiri.uv.os_homedir()
   if home then
     for _, rel in ipairs(GLOBAL_SKILL_DIRS) do
-      scan_skill_dir(nigiri.fs.joinpath(home, rel), skills, "user")
+      scan(nigiri.fs.joinpath(home, rel), "user")
     end
   end
 
   for _, ancestor in ipairs(find_project_ancestors()) do
     for _, rel in ipairs(PROJECT_SKILL_DIRS) do
-      scan_skill_dir(nigiri.fs.joinpath(ancestor, rel), skills, "project")
+      scan(nigiri.fs.joinpath(ancestor, rel), "project")
     end
   end
 

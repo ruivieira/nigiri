@@ -357,6 +357,77 @@ fn skill_unknown_router_option_fails_load() {
     );
 }
 
+const SKILL_METADATA_LAYER_SOURCE: &str = r#"
+nigiri.api.set_slot("skill.catalog", function(prev)
+    local skills = prev()
+    for _, skill in pairs(skills) do
+        skill.description = tostring(skill.scope) .. "/" .. tostring(skill.trust)
+    end
+    return skills
+end)
+"#;
+
+const USER_SCOPE_TRUST: &str = "user/trusted";
+const PROJECT_SCOPE_TRUST: &str = "project/untrusted";
+
+#[test]
+fn skill_user_metadata_survives_overlapping_home_project_root() {
+    use nigiri_providers::test_support::isolated_home;
+
+    let home = isolated_home();
+    write_home_skill(home.path());
+    std::env::set_current_dir(home.path()).unwrap();
+    let cwd = std::env::current_dir().unwrap();
+    // SAFETY: nextest runs each test in its own process, before the Lua host starts.
+    unsafe {
+        std::env::set_var("HOME", &cwd);
+        std::env::set_var("USERPROFILE", &cwd);
+    }
+    let config = skill_only_config(json!({ "plugin_dev": false, "router": "on_demand" }));
+    let (reg, host) = builtins_host_with(&config);
+    host.load_source("skill_metadata_layer", SKILL_METADATA_LAYER_SOURCE)
+        .unwrap();
+
+    let out = exec_tool(&reg, "skill", json!({ "query": SKILL_TOOL_NAME })).unwrap();
+    assert!(
+        out.contains(USER_SCOPE_TRUST),
+        "expected user/trusted: {out}"
+    );
+    assert!(
+        !out.contains(PROJECT_SCOPE_TRUST),
+        "got project metadata: {out}"
+    );
+}
+
+#[test]
+fn skill_distinct_project_root_overrides_user_metadata() {
+    use nigiri_providers::test_support::isolated_home;
+
+    let home = isolated_home();
+    write_home_skill(home.path());
+    let project = home.path().join("project");
+    let skill_dir = project.join(".nigiri/skills").join(SKILL_TOOL_NAME);
+    std::fs::create_dir_all(&skill_dir).unwrap();
+    std::fs::write(
+        skill_dir.join("SKILL.md"),
+        format!(
+            "---\nname: {SKILL_TOOL_NAME}\ndescription: {SKILL_TOOL_DESCRIPTION}\n---\n{SKILL_TOOL_BODY}"
+        ),
+    )
+    .unwrap();
+    std::env::set_current_dir(&project).unwrap();
+    let config = skill_only_config(json!({ "plugin_dev": false, "router": "on_demand" }));
+    let (reg, host) = builtins_host_with(&config);
+    host.load_source("skill_metadata_layer", SKILL_METADATA_LAYER_SOURCE)
+        .unwrap();
+
+    let out = exec_tool(&reg, "skill", json!({ "query": SKILL_TOOL_NAME })).unwrap();
+    assert!(
+        out.contains(PROJECT_SCOPE_TRUST),
+        "expected project/untrusted: {out}"
+    );
+}
+
 const SKILL_LAYER_SOURCE: &str = r#"
 nigiri.api.set_slot("skill.catalog", function(prev)
     local skills = prev()
