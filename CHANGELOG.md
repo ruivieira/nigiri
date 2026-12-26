@@ -9,6 +9,7 @@ Entries start at the maki fork (`maki-fork`). Upstream changes are synced from m
 #### Added
 
 - The `nigiri.text.trim` Lua API strips leading and trailing whitespace, Unicode included, from a string, with invalid UTF-8 replaced by U+FFFD (#27).
+- The `nigiri.db` Lua API and `nigiri.api.db` Python API create or open SQLite and in-memory databases, run single-statement SQL with positional parameters, close handles, and support read-only handles. Lua gates calls by `fs_read` and `fs_write`, Python raises `DatabaseError` and supports context managers, both runtimes share the `nigiri-db` backend registry, and the database guide and regenerated Lua API docs cover the API (#28).
 
 ## [0.0.2] - 2026-12-25
 
