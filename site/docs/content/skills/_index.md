@@ -84,7 +84,7 @@ nigiri.setup({
 
 An unknown value fails plugin load. The preset changes the tool description and schema, both part of the static prompt prefix. The boot-time tool description, schema and advertised prefix stay fixed for the session, so changing `plugins.skill.router` needs a new session or `/reload`, the same as `/workflow`. Discovery runs on each tool call, so new or changed skill files are visible on the next tool call.
 
-`on_demand` and `lexical` cost fewer prefix characters than `catalog` as the library grows, because descriptions leave the prefix and queries rank skills lexically. The schema gains an optional `query` field. A load by `name` still works, and a missing name reprints the active preset's catalog in the error.
+`on_demand` omits descriptions and lists names, optional tags and search guidance. `lexical` retains descriptions clipped to the character budget. Both cost fewer prefix characters than `catalog` as the library grows, rank skills lexically for a query, gain an optional `query` schema field and still load by name. A missing name reprints the active preset's catalog in the error.
 
 ### Slots
 
