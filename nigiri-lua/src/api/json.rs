@@ -68,6 +68,21 @@ fn encode(lua: &Lua, value: Value) -> LuaResult<Pair<String>> {
     Ok(pair(serde_json::to_string(&json)))
 }
 
+/// Convert a JSON string to TOON, a compact format for passing structured
+/// data to language models with fewer tokens. Objects and arrays become
+/// indented blocks, and arrays of objects with the same fields become a
+/// single table.
+///
+/// @param str string JSON string to convert.
+/// @return (string?, string?) TOON string, or nil plus an error.
+/// @example
+/// local s, err = nigiri.json.to_toon('{"users":[{"id":1},{"id":2}]}')
+/// print(s)
+#[lua_fn]
+fn to_toon(_lua: &Lua, str: LuaString) -> LuaResult<Pair<String>> {
+    Ok(pair(nigiri_agent::toon::json_to_toon(&str.as_bytes())))
+}
+
 /// Parse a JSON string into a Lua value. Objects become tables and
 /// arrays become 1-indexed sequences. Every JSON null becomes `nigiri.NIL`, so
 /// a key holding null is still there and encoding the result gives the same
@@ -133,7 +148,7 @@ lua_table! {
     /// local t = nigiri.json.decode(s)
     /// ```
     "nigiri.json" => pub(crate) fn create_json_table(), DOCS [
-        encode, decode, schema_validator,
+        encode, decode, to_toon, schema_validator,
     ]
 }
 
@@ -232,6 +247,27 @@ mod tests {
             .unwrap();
         assert!(is_nil);
         assert!(has_err);
+    }
+
+    #[test]
+    fn to_toon_converts_json() {
+        let lua = lua_with_json();
+        let result: String = lua
+            .load(r#"local s, err = json.to_toon('{"name":"Alice","age":30}'); return s"#)
+            .eval()
+            .unwrap();
+        assert_eq!(result, "name: Alice\nage: 30");
+    }
+
+    #[test]
+    fn to_toon_invalid_json_returns_nil_and_message() {
+        let lua = lua_with_json();
+        let (is_nil, err): (bool, String) = lua
+            .load(r#"local s, err = json.to_toon('{invalid}'); return s == nil, err"#)
+            .eval()
+            .unwrap();
+        assert!(is_nil);
+        assert!(!err.is_empty());
     }
 
     #[test]

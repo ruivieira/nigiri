@@ -4650,6 +4650,32 @@ print(u.y) -- nil
 
 ---
 
+### `nigiri.json.to_toon()` {#nigiri-json-to_toon}
+
+```lua
+nigiri.json.to_toon({str})
+```
+
+Convert a JSON string to TOON, a compact format for passing structured
+data to language models with fewer tokens. Objects and arrays become
+indented blocks, and arrays of objects with the same fields become a
+single table.
+
+**Parameters:**
+
+- `{str}` (`string`) JSON string to convert.
+
+**Returns:** (`string?`, `string?`) TOON string, or nil plus an error.
+
+**Example:**
+
+```lua
+local s, err = nigiri.json.to_toon('{"users":[{"id":1},{"id":2}]}')
+print(s)
+```
+
+---
+
 ### `nigiri.json.schema_validator()` {#nigiri-json-schema_validator}
 
 ```lua

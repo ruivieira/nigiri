@@ -121,6 +121,8 @@ fn extract_params(schema: &Value) -> Vec<Param> {
         .map(|arr| arr.iter().filter_map(|v| v.as_str()).collect())
         .unwrap_or_default();
 
+    let mut properties: Vec<_> = properties.iter().collect();
+    properties.sort_by_key(|(left, _)| *left);
     let mut params = Vec::new();
     for (name, prop) in properties {
         let raw_type = prop.get("type").and_then(|t| t.as_str()).unwrap_or("any");
