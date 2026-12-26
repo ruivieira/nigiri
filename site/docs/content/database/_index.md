@@ -66,7 +66,7 @@ context managers, which close on exit.
 | Update | `db:update(sql, params?)` | `conn.update(sql, params=None)` | affected row count |
 | Delete | `db:delete(sql, params?)` | `conn.delete(sql, params=None)` | affected row count |
 | Execute | `db:execute(sql, params?)` | `conn.execute(sql, params=None)` | write result |
-| Close | `db:close()` | `conn.close()` | nothing on success |
+| Close | `db:close()` | `conn.close()` | Lua: `(true, nil)`; Python: `None` |
 
 `update` and `delete` return the number of affected rows. `execute` runs
 statements that return no rows, such as DDL, `INSERT`, and transaction
