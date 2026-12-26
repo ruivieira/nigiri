@@ -28,6 +28,23 @@ function M.skill_fields(fm, fallback_name)
   return name, description
 end
 
+-- Tags and prerequisites are user frontmatter; only string entries survive.
+function M.string_list(value)
+  if type(value) == "string" then
+    return { value }
+  end
+  local out = {}
+  if type(value) ~= "table" then
+    return out
+  end
+  for _, item in ipairs(value) do
+    if type(item) == "string" then
+      out[#out + 1] = item
+    end
+  end
+  return out
+end
+
 function M.build_skill_list(skills)
   local sorted = {}
   for _, s in pairs(skills) do

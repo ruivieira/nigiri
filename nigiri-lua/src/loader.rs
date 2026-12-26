@@ -3278,9 +3278,22 @@ mod bundled_manifests {
     const CREATE_AUTOCMD: &str = "nigiri.api.create_autocmd";
     const CTX_BACKGROUND: &str = "ctx:background";
     const SET_SLOT_CALL: &str = "nigiri.api.set_slot(";
+    const DECLARE_SLOT_CALL: &str = "nigiri.api.declare_slot(";
     /// Slots a bundled plugin declares with a capability, mirroring their
     /// `nigiri.api.declare_slot` call.
     const PRICED_PLUGIN_SLOTS: &[(&str, Permission)] = &[("index.languages", Permission::FsRead)];
+    /// Permissions a bundled plugin must hold to price its own declared slots,
+    /// mirroring the capability list in its `declare_slot` calls.
+    const DECLARED_SLOT_PRICES: &[(&str, &[Permission])] = &[
+        ("skill.catalog", SKILL_SLOT_PRICE),
+        ("skill.render", SKILL_SLOT_PRICE),
+        ("skill.select", SKILL_SLOT_PRICE),
+    ];
+    const SKILL_SLOT_PRICE: &[Permission] = &[
+        Permission::FsRead,
+        Permission::SessionRead,
+        Permission::SessionWrite,
+    ];
     const AGENT_SLOT_PREFIX: &str = "agent.";
     const AGENT_SLOT_LAYER: &str = "a layer on an agent slot";
     const LUA_QUOTES: [char; 2] = ['"', '\''];
@@ -3583,6 +3596,18 @@ mod bundled_manifests {
                         needed
                             .entry(*permission)
                             .or_insert_with(|| format!("a layer on {slot}"));
+                    }
+                }
+                // An owner has to hold what it prices layers at.
+                if source.contains(DECLARE_SLOT_CALL) {
+                    for (slot, permissions) in DECLARED_SLOT_PRICES {
+                        if source.contains(slot) {
+                            for &permission in *permissions {
+                                needed
+                                    .entry(permission)
+                                    .or_insert_with(|| format!("pricing its declared slot {slot}"));
+                            }
+                        }
                     }
                 }
                 // An agent slot is priced when its chain fires, so the API

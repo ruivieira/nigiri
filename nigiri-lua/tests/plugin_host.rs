@@ -190,6 +190,385 @@ fn skills_are_discovered_recursively() {
     );
 }
 
+const SKILL_TOOL_NAME: &str = "release";
+const SKILL_TOOL_DESCRIPTION: &str = "Cut a tagged release";
+const SKILL_TOOL_LEADING: &str =
+    "Load a skill that provides instructions and workflows for specific tasks.";
+const SKILL_TOOL_BODY: &str = "# Release\nTag it.";
+
+fn write_home_skill(home: &Path) -> std::path::PathBuf {
+    let dir = home.join(".agents/skills").join(SKILL_TOOL_NAME);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("SKILL.md");
+    std::fs::write(
+        &path,
+        format!(
+            "---\nname: {SKILL_TOOL_NAME}\ndescription: {SKILL_TOOL_DESCRIPTION}\ntags:\n  - git\n  - release\n---\n{SKILL_TOOL_BODY}"
+        ),
+    )
+    .unwrap();
+    path
+}
+
+fn skill_only_config(opts: serde_json::Value) -> PluginsConfig {
+    PluginsConfig {
+        enabled: true,
+        names: vec!["skill".to_owned()],
+        packages: Vec::new(),
+        opts: HashMap::from([("skill".to_owned(), json_obj(opts))]),
+    }
+}
+
+#[test]
+fn skill_catalog_default_description_and_schema_match_current() {
+    use nigiri_providers::test_support::isolated_home;
+
+    let home = isolated_home();
+    write_home_skill(home.path());
+    let config = skill_only_config(json!({ "plugin_dev": false }));
+    let (reg, _host) = builtins_host_with(&config);
+    let def = tool_definition(&reg, "skill");
+    assert_eq!(
+        def["description"],
+        json!(format!(
+            "{SKILL_TOOL_LEADING}\n\n<available_skills>\n- {SKILL_TOOL_NAME}: {SKILL_TOOL_DESCRIPTION}\n</available_skills>"
+        ))
+    );
+    assert_eq!(def["input_schema"]["required"], json!(["name"]));
+    let props = &def["input_schema"]["properties"];
+    assert!(props.get("name").is_some(), "name property missing: {def}");
+    assert!(
+        props.get("query").is_none(),
+        "catalog schema has no query: {def}"
+    );
+}
+
+#[test]
+fn skill_tool_loads_and_not_found_reprints_catalog() {
+    use nigiri_providers::test_support::isolated_home;
+
+    let home = isolated_home();
+    let path = write_home_skill(home.path());
+    let config = skill_only_config(json!({ "plugin_dev": false }));
+    let (reg, _host) = builtins_host_with(&config);
+
+    let out = exec_tool(&reg, "skill", json!({ "name": SKILL_TOOL_NAME })).unwrap();
+    assert!(
+        out.contains(&path.display().to_string()),
+        "location missing: {out}"
+    );
+    assert!(out.contains("   1 | # Release"), "body missing: {out}");
+
+    let err = exec_tool(&reg, "skill", json!({ "name": "absent" })).unwrap_err();
+    assert!(err.contains("skill not found: absent"), "got: {err}");
+    assert!(
+        err.contains(&format!("- {SKILL_TOOL_NAME}: {SKILL_TOOL_DESCRIPTION}")),
+        "catalog missing from error: {err}"
+    );
+}
+
+#[test]
+fn skill_on_demand_router_uses_compact_description_and_query_search() {
+    use nigiri_providers::test_support::isolated_home;
+
+    let home = isolated_home();
+    write_home_skill(home.path());
+    let config = skill_only_config(json!({ "plugin_dev": false, "router": "on_demand" }));
+    let (reg, _host) = builtins_host_with(&config);
+    let def = tool_definition(&reg, "skill");
+    let description = def["description"].as_str().expect("description string");
+    assert!(description.starts_with(SKILL_TOOL_LEADING), "{description}");
+    assert!(
+        description.contains("Use the skill tool with a query to search"),
+        "{description}"
+    );
+    assert!(
+        description.contains("- release [git, release]"),
+        "{description}"
+    );
+    assert!(
+        !description.contains(SKILL_TOOL_DESCRIPTION),
+        "{description}"
+    );
+    let props = &def["input_schema"]["properties"];
+    assert!(props.get("name").is_some(), "{def}");
+    assert!(props.get("query").is_some(), "{def}");
+    assert!(props["name"].get("required").is_none(), "{def}");
+
+    let out = exec_tool(&reg, "skill", json!({ "query": "tagged release" })).unwrap();
+    assert!(
+        out.contains(&format!("- {SKILL_TOOL_NAME}: {SKILL_TOOL_DESCRIPTION}")),
+        "search output: {out}"
+    );
+    let empty = exec_tool(&reg, "skill", json!({ "query": "   " })).unwrap_err();
+    assert!(empty.contains("query is required"), "got: {empty}");
+    let neither = exec_tool(&reg, "skill", json!({})).unwrap_err();
+    assert!(
+        neither.contains("name or query is required"),
+        "got: {neither}"
+    );
+    let missing = exec_tool(&reg, "skill", json!({ "query": "zzzz" })).unwrap();
+    assert!(
+        missing.contains("no skills matched: zzzz"),
+        "got: {missing}"
+    );
+    assert!(
+        missing.contains("- release [git, release]"),
+        "got: {missing}"
+    );
+}
+
+#[test]
+fn skill_lexical_router_renders_compact_description_and_search() {
+    use nigiri_providers::test_support::isolated_home;
+
+    let home = isolated_home();
+    write_home_skill(home.path());
+    let config = skill_only_config(json!({ "plugin_dev": false, "router": "lexical" }));
+    let (reg, _host) = builtins_host_with(&config);
+    let def = tool_definition(&reg, "skill");
+    let description = def["description"].as_str().expect("description string");
+    assert!(description.starts_with(SKILL_TOOL_LEADING), "{description}");
+    assert!(
+        description.contains(&format!("- {SKILL_TOOL_NAME}: {SKILL_TOOL_DESCRIPTION}")),
+        "{description}"
+    );
+    let props = &def["input_schema"]["properties"];
+    assert!(props.get("query").is_some(), "{def}");
+
+    let out = exec_tool(&reg, "skill", json!({ "query": "tagged release" })).unwrap();
+    assert!(
+        out.contains(&format!("- {SKILL_TOOL_NAME}: {SKILL_TOOL_DESCRIPTION}")),
+        "search output: {out}"
+    );
+}
+
+#[test]
+fn skill_unknown_router_option_fails_load() {
+    let config = skill_only_config(json!({ "plugin_dev": false, "router": "graph" }));
+    let mut host = PluginHost::new(fresh_registry()).unwrap();
+    let err = host
+        .load_builtins(&config)
+        .expect_err("unknown router must fail");
+    let message = err.to_string();
+    assert!(
+        message.contains("plugins.skill.router must be one of: catalog, on_demand, lexical"),
+        "got: {message}"
+    );
+}
+
+const SKILL_METADATA_LAYER_SOURCE: &str = r#"
+nigiri.api.set_slot("skill.catalog", function(prev)
+    local skills = prev()
+    for _, skill in pairs(skills) do
+        skill.description = tostring(skill.scope) .. "/" .. tostring(skill.trust)
+    end
+    return skills
+end)
+"#;
+
+const USER_SCOPE_TRUST: &str = "user/trusted";
+const PROJECT_SCOPE_TRUST: &str = "project/untrusted";
+
+#[test]
+fn skill_user_metadata_survives_overlapping_home_project_root() {
+    use nigiri_providers::test_support::isolated_home;
+
+    let home = isolated_home();
+    write_home_skill(home.path());
+    std::env::set_current_dir(home.path()).unwrap();
+    let cwd = std::env::current_dir().unwrap();
+    // SAFETY: nextest runs each test in its own process, before the Lua host starts.
+    unsafe {
+        std::env::set_var("HOME", &cwd);
+        std::env::set_var("USERPROFILE", &cwd);
+    }
+    let config = skill_only_config(json!({ "plugin_dev": false, "router": "on_demand" }));
+    let (reg, host) = builtins_host_with(&config);
+    host.load_source("skill_metadata_layer", SKILL_METADATA_LAYER_SOURCE)
+        .unwrap();
+
+    let out = exec_tool(&reg, "skill", json!({ "query": SKILL_TOOL_NAME })).unwrap();
+    assert!(
+        out.contains(USER_SCOPE_TRUST),
+        "expected user/trusted: {out}"
+    );
+    assert!(
+        !out.contains(PROJECT_SCOPE_TRUST),
+        "got project metadata: {out}"
+    );
+}
+
+#[test]
+fn skill_distinct_project_root_overrides_user_metadata() {
+    use nigiri_providers::test_support::isolated_home;
+
+    let home = isolated_home();
+    write_home_skill(home.path());
+    let project = home.path().join("project");
+    let skill_dir = project.join(".nigiri/skills").join(SKILL_TOOL_NAME);
+    std::fs::create_dir_all(&skill_dir).unwrap();
+    std::fs::write(
+        skill_dir.join("SKILL.md"),
+        format!(
+            "---\nname: {SKILL_TOOL_NAME}\ndescription: {SKILL_TOOL_DESCRIPTION}\n---\n{SKILL_TOOL_BODY}"
+        ),
+    )
+    .unwrap();
+    std::env::set_current_dir(&project).unwrap();
+    let config = skill_only_config(json!({ "plugin_dev": false, "router": "on_demand" }));
+    let (reg, host) = builtins_host_with(&config);
+    host.load_source("skill_metadata_layer", SKILL_METADATA_LAYER_SOURCE)
+        .unwrap();
+
+    let out = exec_tool(&reg, "skill", json!({ "query": SKILL_TOOL_NAME })).unwrap();
+    assert!(
+        out.contains(PROJECT_SCOPE_TRUST),
+        "expected project/untrusted: {out}"
+    );
+}
+
+const BLANK_SKILL_NAMES: [(&str, &str); 2] = [("blank", ""), ("whitespace", "   ")];
+const SKIPPED_SKILL_DESCRIPTION: &str = "skipped";
+
+#[test_case::test_case("on_demand" ; "on_demand_router")]
+#[test_case::test_case("lexical" ; "lexical_router")]
+fn skill_blank_names_are_skipped_in_router_records(router: &str) {
+    use nigiri_providers::test_support::isolated_home;
+
+    let home = isolated_home();
+    write_home_skill(home.path());
+    for (dir, name) in BLANK_SKILL_NAMES {
+        let blank_dir = home.path().join(".agents/skills").join(dir);
+        std::fs::create_dir_all(&blank_dir).unwrap();
+        std::fs::write(
+            blank_dir.join("SKILL.md"),
+            format!(
+                "---\nname: \"{name}\"\ndescription: {SKIPPED_SKILL_DESCRIPTION}\n---\nSkipped body"
+            ),
+        )
+        .unwrap();
+    }
+    let config = skill_only_config(json!({ "plugin_dev": false, "router": router }));
+    let (reg, _host) = builtins_host_with(&config);
+    let def = tool_definition(&reg, "skill");
+    let description = def["description"].as_str().expect("description string");
+    assert!(description.contains(SKILL_TOOL_NAME), "{description}");
+    assert!(
+        !description.contains(SKIPPED_SKILL_DESCRIPTION),
+        "{description}"
+    );
+    let out = exec_tool(&reg, "skill", json!({ "name": SKILL_TOOL_NAME })).unwrap();
+    assert!(out.contains("   1 | # Release"), "load output: {out}");
+}
+
+const SKILL_LAYER_SOURCE: &str = r#"
+nigiri.api.set_slot("skill.catalog", function(prev)
+    local skills = prev()
+    skills["extra"] = {
+        name = "extra",
+        description = "Layered skill",
+        content = "Layered body",
+        source = "Layered body",
+        scope = "user",
+        trust = "trusted",
+        location = "user:extra",
+    }
+    return skills
+end)
+
+nigiri.api.set_slot("skill.render", function(prev, skills, opts)
+    local rendered = prev(skills, opts)
+    if type(rendered) == "string" then
+        return rendered .. "\n(layered)"
+    end
+    return rendered
+end)
+
+nigiri.api.set_slot("skill.select", function(prev, skills, query, opts)
+    if query == "override" then
+        return { { name = "extra", score = 99.0, matched_fields = { "name" } } }
+    end
+    return prev(skills, query, opts)
+end)
+"#;
+
+#[test]
+fn skill_slots_layer_without_breaking_defaults() {
+    use nigiri_providers::test_support::isolated_home;
+
+    let home = isolated_home();
+    write_home_skill(home.path());
+    let config = skill_only_config(json!({ "plugin_dev": false, "router": "on_demand" }));
+    let (reg, host) = builtins_host_with(&config);
+
+    let loaded = exec_tool(&reg, "skill", json!({ "name": SKILL_TOOL_NAME })).unwrap();
+    assert!(loaded.contains("   1 | # Release"), "load output: {loaded}");
+
+    host.load_source("skill_layer", SKILL_LAYER_SOURCE).unwrap();
+
+    let found = exec_tool(&reg, "skill", json!({ "query": "tagged release" })).unwrap();
+    assert!(
+        found.contains("- release: Cut a tagged release"),
+        "found: {found}"
+    );
+
+    let overridden = exec_tool(&reg, "skill", json!({ "query": "override" })).unwrap();
+    assert!(
+        overridden.contains("- extra: Layered skill"),
+        "override: {overridden}"
+    );
+
+    let err = exec_tool(&reg, "skill", json!({ "name": "absent" })).unwrap_err();
+    assert!(err.contains("skill not found: absent"), "{err}");
+    assert!(err.contains("- extra"), "layered catalog missing: {err}");
+    assert!(err.contains("(layered)"), "layered render missing: {err}");
+}
+
+const SKILL_FS_READ_ONLY: &[Permission] = &[Permission::FsRead];
+const SKILL_FS_READ_SESSION_READ: &[Permission] = &[Permission::FsRead, Permission::SessionRead];
+
+#[test_case::test_case(SKILL_FS_READ_ONLY ; "fs_read_only")]
+#[test_case::test_case(SKILL_FS_READ_SESSION_READ ; "missing_session_write")]
+fn skill_limited_layer_is_skipped(held: &[Permission]) {
+    use nigiri_providers::test_support::isolated_home;
+
+    let home = isolated_home();
+    write_home_skill(home.path());
+    let config = skill_only_config(json!({ "plugin_dev": false, "router": "on_demand" }));
+    let (reg, host) = builtins_host_with(&config);
+    let mut permissions = PluginPermissions::denied();
+    for &permission in held {
+        permissions.set(permission, true);
+    }
+    host.load_source_with_permissions("skill_limited_layer", SKILL_LAYER_SOURCE, permissions)
+        .unwrap();
+
+    let found = exec_tool(&reg, "skill", json!({ "query": "tagged release" })).unwrap();
+    assert!(
+        found.contains("- release: Cut a tagged release"),
+        "found: {found}"
+    );
+    assert!(
+        !found.contains("Layered skill"),
+        "limited layer steered catalog: {found}"
+    );
+    let overridden = exec_tool(&reg, "skill", json!({ "query": "override" })).unwrap();
+    assert!(
+        !overridden.contains("Layered skill"),
+        "limited layer steered select: {overridden}"
+    );
+    let err = exec_tool(&reg, "skill", json!({ "name": "absent" })).unwrap_err();
+    assert!(
+        !err.contains("- extra"),
+        "limited layer steered catalog: {err}"
+    );
+    assert!(
+        !err.contains("(layered)"),
+        "limited layer steered render: {err}"
+    );
+}
+
 const SKILL_COUNT: usize = 23;
 
 #[test]
@@ -243,6 +622,24 @@ fn builtin_plugins_prompt(id: PromptId, name: &str) {
 
 /// A tool can be registered and still stay invisible to the model, so this
 /// reads the array under a request's filter. No describe fn is asked here.
+fn tool_definition(reg: &ToolRegistry, name: &str) -> serde_json::Value {
+    let model = Model::from_spec("anthropic/claude-opus-4-8").unwrap();
+    let filter = ToolFilter::from_config(&nigiri_config::AgentConfig::default(), &model, &[]);
+    let ctx = DescriptionContext {
+        filter: &filter,
+        audience: ToolAudience::MAIN,
+        workflow: false,
+        mcp: false,
+    };
+    reg.definitions(&Vars::new(), &ctx, false)
+        .as_array()
+        .expect("definitions returns an array")
+        .iter()
+        .find(|def| def["name"] == name)
+        .unwrap_or_else(|| panic!("{name} must reach the model"))
+        .clone()
+}
+
 fn tool_description(reg: &ToolRegistry, agent: &nigiri_config::AgentConfig, name: &str) -> String {
     let model = Model::from_spec("anthropic/claude-opus-4-8").unwrap();
     let filter = ToolFilter::from_config(agent, &model, &[]);

@@ -4399,6 +4399,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "shell-words",
+ "skill-engine",
  "socket2",
  "strum",
  "tempfile",
@@ -7307,6 +7308,18 @@ name = "siphasher"
 version = "1.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "33f4fe9184a62d842c9ef383018f3306d8ba224fd9d836f56d7288308847c256"
+
+[[package]]
+name = "skill-engine"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a60a8845cf5e3c1189c7394555cb6ca27092ed9d3245774c15b0801e748ad05f"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "slab"

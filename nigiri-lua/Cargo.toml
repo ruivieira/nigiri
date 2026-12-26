@@ -30,6 +30,7 @@ serde-saphyr = { workspace = true, features = ["deserialize", "serialize"] }
 serde-value = { workspace = true }
 semver = { workspace = true }
 sha2 = { workspace = true }
+skill-engine = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 tokio = { workspace = true }
