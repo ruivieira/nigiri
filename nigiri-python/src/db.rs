@@ -145,7 +145,7 @@ fn open_handle(
             } else {
                 registry.open(Some(&backend), &options)?
             };
-            Ok(DbHandle::new(connection))
+            DbHandle::new(connection)
         })
         .map_err(db_error)?;
     Ok(Database { handle, read_only })

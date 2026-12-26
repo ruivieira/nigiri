@@ -211,7 +211,7 @@ mod tests {
             read_only: false,
         };
         let connection = registry.create(None, &options).unwrap();
-        DbHandle::new(connection)
+        DbHandle::new(connection).unwrap()
     }
 
     fn temp_db(dir: &TempDir, name: &str) -> PathBuf {
@@ -382,8 +382,8 @@ mod tests {
         };
         let first = registry.create(None, &memory_options).unwrap();
         let second = registry.create(None, &memory_options).unwrap();
-        let first = DbHandle::new(first);
-        let second = DbHandle::new(second);
+        let first = DbHandle::new(first).unwrap();
+        let second = DbHandle::new(second).unwrap();
         first
             .execute("CREATE TABLE only_first (id INTEGER)", &[])
             .unwrap();
@@ -414,7 +414,7 @@ mod tests {
             create: true,
             read_only: false,
         };
-        let rw = DbHandle::new(registry.create(None, &create_options).unwrap());
+        let rw = DbHandle::new(registry.create(None, &create_options).unwrap()).unwrap();
         rw.execute("CREATE TABLE t (id INTEGER)", &[]).unwrap();
         rw.close().unwrap();
 
@@ -423,7 +423,7 @@ mod tests {
             create: false,
             read_only: true,
         };
-        let ro = DbHandle::new(registry.open(None, &read_only_options).unwrap());
+        let ro = DbHandle::new(registry.open(None, &read_only_options).unwrap()).unwrap();
         assert!(ro.execute("INSERT INTO t VALUES (1)", &[]).is_err());
         assert!(ro.select("SELECT * FROM t", &[]).is_ok());
     }
@@ -467,7 +467,7 @@ mod tests {
             create: true,
             read_only: false,
         };
-        let handle = DbHandle::new(registry.create(None, &options).unwrap());
+        let handle = DbHandle::new(registry.create(None, &options).unwrap()).unwrap();
         handle.execute("CREATE TABLE t (value TEXT)", &[]).unwrap();
         handle
             .execute("INSERT INTO t VALUES (?)", &[Value::Text("kept".into())])
@@ -479,7 +479,7 @@ mod tests {
             create: false,
             read_only: false,
         };
-        let reopened = DbHandle::new(registry.open(None, &open_options).unwrap());
+        let reopened = DbHandle::new(registry.open(None, &open_options).unwrap()).unwrap();
         let result = reopened.select("SELECT value FROM t", &[]).unwrap();
         assert_eq!(result.rows, [vec![Value::Text("kept".into())]]);
     }
@@ -529,7 +529,7 @@ mod tests {
             read_only: false,
         };
         let connection = registry.open(Some("fake"), &options).unwrap();
-        let handle = DbHandle::new(connection);
+        let handle = DbHandle::new(connection).unwrap();
         let result = handle.select("anything", &[]).unwrap();
         assert_eq!(result.rows, [vec![Value::Text("anything".into())]]);
         let written = handle.execute("write", &[]).unwrap();

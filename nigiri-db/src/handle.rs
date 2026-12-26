@@ -99,7 +99,7 @@ pub struct DbHandle {
 }
 
 impl DbHandle {
-    pub fn new(connection: Box<dyn Connection>) -> Self {
+    pub fn new(connection: Box<dyn Connection>) -> Result<Self, DbError> {
         let interrupt = connection.interruptor();
         let (tx, rx) = sync_channel::<Command>(0);
         let inner = Arc::new(HandleInner {
@@ -110,11 +110,11 @@ impl DbHandle {
             interrupt,
         });
         let worker_inner = Arc::clone(&inner);
-        let _worker = thread::Builder::new()
+        thread::Builder::new()
             .name("nigiri-db".to_owned())
             .spawn(move || run_worker(connection, rx, worker_inner))
-            .expect("spawn database worker");
-        Self { inner }
+            .map_err(|error| DbError::Worker(format!("spawn database worker: {error}")))?;
+        Ok(Self { inner })
     }
 
     fn sender(&self) -> Result<SyncSender<Command>, DbError> {
@@ -317,7 +317,7 @@ mod tests {
             create: true,
             read_only: false,
         };
-        DbHandle::new(registry.create(None, &options).unwrap())
+        DbHandle::new(registry.create(None, &options).unwrap()).unwrap()
     }
 
     #[test]

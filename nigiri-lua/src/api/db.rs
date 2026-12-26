@@ -149,7 +149,7 @@ async fn create(
                 read_only: false,
             };
             let connection = db.create(backend.as_deref(), &options)?;
-            Ok(DbHandle::new(connection))
+            DbHandle::new(connection)
         })
         .await
     );
@@ -197,7 +197,7 @@ async fn open(
                 read_only,
             };
             let connection = db.open(backend.as_deref(), &options)?;
-            Ok(DbHandle::new(connection))
+            DbHandle::new(connection)
         })
         .await
     );
@@ -559,7 +559,8 @@ assert(ok == nil and err:find("closed"), tostring(err))
                     },
                 )
                 .unwrap(),
-        );
+        )
+        .unwrap();
         handle.execute("CREATE TABLE t (v INTEGER)", &[]).unwrap();
         handle
             .execute("INSERT INTO t VALUES (?)", &[DbValue::Integer(1)])
@@ -640,7 +641,8 @@ assert(rows == nil and err:find("read%-only"), tostring(err))
                     },
                 )
                 .unwrap(),
-        );
+        )
+        .unwrap();
         handle.execute("CREATE TABLE t (v INTEGER)", &[]).unwrap();
         handle
             .execute("INSERT INTO t VALUES (?)", &[DbValue::Integer(1)])
