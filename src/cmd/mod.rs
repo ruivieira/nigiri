@@ -19,6 +19,7 @@ use nigiri_config::project::{self, TrustMode};
 use nigiri_config::{
     Config, install_memory_config, install_model_settings, load_env_files, load_permissions,
 };
+use nigiri_db::Registry as DbRegistry;
 use nigiri_lua::{DiscoveredPackage, InitFiles, Interaction, PluginHost};
 use nigiri_python::PythonHost;
 use nigiri_storage::StateDir;
@@ -190,6 +191,7 @@ fn load_plugin_list(host: &PluginHost, warnings: &mut Vec<String>) -> Vec<Plugin
     load_plugin_list_from_dir(
         &config_dir.join(PYTHON_PLUGIN_DIR),
         Arc::clone(ToolRegistry::global_arc()),
+        host.db(),
         warnings,
         |tools, plugin| host.reject_script_tools(tools, plugin),
     )
@@ -198,6 +200,7 @@ fn load_plugin_list(host: &PluginHost, warnings: &mut Vec<String>) -> Vec<Plugin
 fn load_plugin_list_from_dir(
     dir: &Path,
     registry: Arc<ToolRegistry>,
+    db: Arc<DbRegistry>,
     warnings: &mut Vec<String>,
     mut resolve_conflict: impl FnMut(&[String], &str) -> bool,
 ) -> Vec<PluginInfo> {
@@ -221,7 +224,7 @@ fn load_plugin_list_from_dir(
         return Vec::new();
     }
     plugins.sort();
-    let host = match PythonHost::new(registry) {
+    let host = match PythonHost::with_db(registry, db) {
         Ok(host) => host,
         Err(error) => {
             warnings.push(format!("cannot load python plugins: {error}"));
@@ -500,10 +503,13 @@ nigiri.api.register_tool({
         fs::write(dir.path().join("loader_test.py"), TEST_PLUGIN).unwrap();
         let registry = Arc::new(ToolRegistry::new());
         let mut warnings = Vec::new();
-        let infos =
-            load_plugin_list_from_dir(dir.path(), Arc::clone(&registry), &mut warnings, |_, _| {
-                false
-            });
+        let infos = load_plugin_list_from_dir(
+            dir.path(),
+            Arc::clone(&registry),
+            Arc::new(DbRegistry::default()),
+            &mut warnings,
+            |_, _| false,
+        );
         assert!(warnings.is_empty(), "{warnings:?}");
         assert!(registry.has("python_loader_test"));
         assert_eq!(
@@ -561,10 +567,13 @@ nigiri.api.register_tool({
         fs::write(dir.path().join("broken.py"), "raise RuntimeError('boom')").unwrap();
         let registry = Arc::new(ToolRegistry::new());
         let mut warnings = Vec::new();
-        let infos =
-            load_plugin_list_from_dir(dir.path(), Arc::clone(&registry), &mut warnings, |_, _| {
-                false
-            });
+        let infos = load_plugin_list_from_dir(
+            dir.path(),
+            Arc::clone(&registry),
+            Arc::new(DbRegistry::default()),
+            &mut warnings,
+            |_, _| false,
+        );
         assert_eq!(infos.len(), 1);
         assert_eq!(infos[0].name, "broken");
         assert_eq!(infos[0].tool_count, 0);

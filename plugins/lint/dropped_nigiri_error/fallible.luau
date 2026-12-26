@@ -11,6 +11,8 @@ return {
   ["nigiri.agent.tools"] = true,
   ["nigiri.api.run_command"] = true,
   ["nigiri.base64.decode"] = true,
+  ["nigiri.db.create"] = true,
+  ["nigiri.db.open"] = true,
   ["nigiri.fn.chanclose"] = true,
   ["nigiri.fn.chansend"] = true,
   ["nigiri.fn.jobattach"] = true,

@@ -1,3 +1,4 @@
+mod db;
 mod tool;
 
 use std::cell::RefCell;
@@ -11,6 +12,7 @@ use std::sync::{Arc, LazyLock, PoisonError, RwLock};
 use nigiri_agent::tools::registry::{RegistryError, ToolSource};
 use nigiri_agent::tools::schema::try_from_json;
 use nigiri_agent::tools::{Tool, ToolAudience, ToolRegistry};
+use nigiri_db::Registry as DbRegistry;
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::types::{PyAnyMethods, PyDict, PyDictMethods, PyModule, PyModuleMethods};
 use pyo3::{Bound, Py, PyAny, PyResult, Python, pyfunction, wrap_pyfunction};
@@ -61,15 +63,22 @@ static RUN_HOOKS: LazyLock<RwLock<HashMap<String, Arc<Py<PyAny>>>>> =
 
 pub struct PythonHost {
     registry: Arc<ToolRegistry>,
+    db: Arc<DbRegistry>,
 }
 
 impl PythonHost {
     pub fn new(registry: Arc<ToolRegistry>) -> Result<Self, PythonError> {
-        Python::attach(ensure_module).map_err(|error| PythonError::Python {
-            plugin: "<init>".to_owned(),
-            message: error.to_string(),
+        Self::with_db(registry, Arc::new(DbRegistry::default()))
+    }
+
+    pub fn with_db(registry: Arc<ToolRegistry>, db: Arc<DbRegistry>) -> Result<Self, PythonError> {
+        Python::attach(|py| ensure_module(py, Arc::clone(&db))).map_err(|error| {
+            PythonError::Python {
+                plugin: "<init>".to_owned(),
+                message: error.to_string(),
+            }
         })?;
-        Ok(Self { registry })
+        Ok(Self { registry, db })
     }
 
     pub fn load_source(&self, plugin: &str, source: &str) -> Result<usize, PythonError> {
@@ -114,8 +123,9 @@ impl PythonHost {
         mut resolve: impl FnMut(&[String]) -> bool,
     ) -> Result<usize, PythonError> {
         PENDING.with(|pending| *pending.borrow_mut() = Some(Pending::default()));
+        let db = Arc::clone(&self.db);
         let executed = Python::attach(|py| -> PyResult<()> {
-            ensure_module(py)?;
+            ensure_module(py, db)?;
             if let Some(dir) = dir {
                 add_sys_path(py, dir)?;
             }
@@ -206,7 +216,8 @@ pub fn run_plugin(plugin: &str) -> Result<PluginRunOutput, PythonError> {
         .map(HandlerReply::into_run_output)
 }
 
-fn ensure_module(py: Python<'_>) -> PyResult<()> {
+fn ensure_module(py: Python<'_>, db: Arc<DbRegistry>) -> PyResult<()> {
+    crate::db::set_registry(db);
     let sys = py.import("sys")?;
     let modules = sys.getattr("modules")?.cast_into::<PyDict>()?;
     if modules.contains(BRIDGE_MODULE)? {
@@ -217,6 +228,7 @@ fn ensure_module(py: Python<'_>) -> PyResult<()> {
     api.add_function(wrap_pyfunction!(register_tool, &api)?)?;
     api.add_function(wrap_pyfunction!(register_run, &api)?)?;
     api.add_class::<PyContext>()?;
+    crate::db::add_module(py, &api)?;
     bridge.add_submodule(&api)?;
     modules.set_item(BRIDGE_MODULE, &bridge)?;
     modules.set_item(API_MODULE, &api)?;

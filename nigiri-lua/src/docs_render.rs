@@ -166,6 +166,12 @@ its tools to the model. Register it with `nigiri.api.register_script_tool` in
 See [Script plugins](/docs/script-plugins/) for the protocol, permissions and
 examples.
 
+## Databases
+
+Lua and Python plugins can open SQLite databases and run SQL through
+`nigiri.db` and `nigiri.api.db`. See [Database](/docs/database/) for handles,
+parameters, read-only access, backends and permissions.
+
 ## Development loop
 
 `/reload` rebuilds plugins and config in place, no restart needed. Until it

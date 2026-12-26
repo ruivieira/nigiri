@@ -106,6 +106,7 @@ use crate::plugin_permissions::{
     load_plugin_permissions,
 };
 use crate::stats::{PluginSkills, StartupStats};
+use nigiri_db::Registry as DbRegistry;
 
 const INTERRUPT_SHUTDOWN_MSG: &str = "plugin interrupted: host shutting down";
 const INTERRUPT_CANCELLED_MSG: &str = "plugin interrupted: task cancelled";
@@ -3980,6 +3981,7 @@ struct LuaRuntime {
     live_tasks: LiveTasks,
     warm_tools: WarmTools,
     registry: Arc<ToolRegistry>,
+    db: Arc<DbRegistry>,
     tx: UnboundedSender<Request>,
     shutdown: Arc<AtomicBool>,
     bundled: BundledModules,
@@ -3992,6 +3994,7 @@ impl LuaRuntime {
     #[allow(clippy::too_many_arguments)]
     fn new(
         registry: Arc<ToolRegistry>,
+        db: Arc<DbRegistry>,
         tx: UnboundedSender<Request>,
         shutdown: Arc<AtomicBool>,
         ui_action_tx: Option<UnboundedSender<UiAction>>,
@@ -4109,6 +4112,7 @@ impl LuaRuntime {
             live_tasks,
             warm_tools: Rc::new(RefCell::new(VecDeque::new())),
             registry,
+            db,
             tx,
             shutdown,
             bundled: BundledModules {
@@ -4693,6 +4697,7 @@ impl LuaRuntime {
             self.ui_action_tx.clone(),
             &PluginReach::new(permissions.clone()),
             Arc::clone(&opts),
+            Arc::clone(&self.db),
         )
         .map_err(map_err)?;
 
@@ -6274,6 +6279,7 @@ pub(crate) struct LuaThread {
 /// in-flight tools.
 pub fn spawn(
     registry: Arc<ToolRegistry>,
+    db: Arc<DbRegistry>,
     interaction: Interaction,
     jit: bool,
     plugin_rules: Arc<PluginRuleStore>,
@@ -6318,6 +6324,7 @@ pub fn spawn(
             let _runtime = runtime.enter();
             let mut rt = match LuaRuntime::new(
                 registry,
+                db,
                 tx_clone,
                 shutdown_thread,
                 (interaction == Interaction::Tty).then_some(ui_action_tx),
