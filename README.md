@@ -2,7 +2,7 @@
   <img src="./nigiri.png" alt="nigiri logo" width="320">
 </p>
 
-> **Note:** This project is a fork of the [maki](https://github.com/tontinton/maki) project.
+> **Note:** This project is a fork of the [maki](https://github.com/tontinton/maki) project. Most features come from maki; [Nigiri additions](#nigiri-additions) are listed below.
 
 An AI coding agent optimized for minimal use of context tokens, while providing a great user experience.
 
@@ -14,34 +14,36 @@ curl -fsSL https://raw.githubusercontent.com/ruivieira/nigiri/refs/heads/main/in
 
 Other platforms and ways to install are [below](#installation).
 
-## Features
+## Features from maki
+
+These are upstream features from [maki](https://github.com/tontinton/maki), synced from there.
 
 ### Context efficiency
 
-The whole conversation is re-sent to the model on every turn, so anything that lands in context is paid for again and again until the session ends. Most of nigiri is about keeping stuff out of there.
+The whole conversation is re-sent to the model on every turn, so anything that lands in context is paid for again and again until the session ends. Most of nigiri is about keeping stuff out.
 
-* `index` tool - uses [tree-sitter](https://tree-sitter.github.io/tree-sitter) to parse supported programming languages to produce a high level skeleton of a file, with exact start-end lines of each item (e.g. a function's implementation is in lines 150-165). Encouraged to be used before reads. For my usage it adds 59 tok/turn but saves 224 tok/turn on read calls, saving 165 tok/turn.
-* `code_execution` tool - uses [monty](https://github.com/pydantic/monty) to run an interpreter that has all other tools available as async functions. Nigiri uses it to filter / summarize / transform / pipe data to other tools as input, without it ever reaching and polluting the context window. MCP tools are callable from it too, and `open()` reads files through nigiri. Sandbox limited by time & memory.
-* `task` tool - when delegating work to subagents, the AI chooses whether to run weak / medium / strong model of used provider. Think haiku / sonnet / opus. The subagent burns its own context on greps and dead ends, only the summary comes back to yours.
-* MCP tools are deferred behind a single `tool_search` tool. Datadog's MCP server alone has over 100 tools, and you don't want all of those definitions in every request when the model uses maybe two.
+* `index` tool - uses [tree-sitter](https://tree-sitter.github.io/tree-sitter) to parse supported programming languages into a high level skeleton of a file, with exact start-end lines of each item (e.g. a function's implementation is lines 150-165). Encouraged before reads. For my usage it adds 59 tok/turn but saves 224 tok/turn on read calls, saving 165 tok/turn.
+* `code_execution` tool - uses [monty](https://github.com/pydantic/monty) to run an interpreter with all other tools available as async functions. Nigiri uses it to filter / summarize / transform / pipe data between tools without the intermediate output reaching the context window. MCP tools are callable from it too, and `open()` reads files through nigiri. Sandbox limited by time & memory.
+* `task` tool - when delegating work to subagents, the AI chooses whether to run weak / medium / strong model of the used provider. Think haiku / sonnet / opus. The subagent burns its own context on greps and dead ends, only the summary comes back to yours.
+* MCP tools are deferred behind a single `tool_search` tool. Datadog's MCP server alone has over 100 tools, and you don't want those definitions in every request when the model uses maybe two.
 * Background tasks - press Ctrl-B on a slow build, test run or subagent, and the model gets a short receipt and keeps working. The result arrives as a message when it's done, so no turns are wasted on polling. The model can also start things in the background on its own.
 * Interrupting isn't a waste. Press Escape on a long running tool and whatever it printed so far still goes to the model, marked as partial, so the next turn doesn't run it all again.
-* Long bash output keeps both the start and the end, since the errors and the test summary are usually at the end.
-* System prompt, tool descriptions, and tool examples are all concise, I've made sure not to bloat your context.
-* Uses [rtk](https://github.com/rtk-ai/rtk) if you have it installed, disable with `nigiri.setup({ agent = { rtk = false } })` in your `init.lua`. Saves ~50% of bash output tokens. Remember bash is just 12% of total token usage, so 6% is nice, but saving on reads (65% of total) by using `index` gave me more benefit. I think I'll do bash output filtering like this myself in a future release.
+* Long bash output keeps both the start and the end, since errors and test summaries are usually at the end.
+* System prompt, tool descriptions and tool examples are all concise, I've made sure not to bloat your context.
+* Uses [rtk](https://github.com/rtk-ai/rtk) if installed, disable with `nigiri.setup({ agent = { rtk = false } })` in your `init.lua`. Saves ~50% of bash output tokens. Bash is 12% of total token usage, so 6% is nice, but using `index` on reads (65% of total) gave me more benefit. I think I'll do bash output filtering like this myself in a future release.
 
 ### User experience
 
-* SUPER fast startup, 60 FPS, and light on memory. Not running any JavaScript, using [ratatui](https://ratatui.rs) for TUI. Even the splash screen animation uses SIMD.
-* Philosophy of not hiding anything - while other coding agents hide information as models improve (e.g. not showing number of lines read), nigiri leaves you in control. Tokens, cost and model are always in the status bar, and `/usage` breaks it down per model.
+* SUPER fast startup, 60 FPS and light on memory. No JavaScript, using [ratatui](https://ratatui.rs) for the TUI. Even the splash screen animation uses SIMD.
+* Philosophy of not hiding anything: while other coding agents hide information as models improve (e.g. not showing number of lines read), nigiri leaves you in control. Tokens, cost and model are always in the status bar, and `/usage` breaks it down per model.
 * UI fits everything well on my small screen laptop.
-* Full visibility of subagents - each subagent gets their own "chat window" you can easily navigate between using `/tasks` (Ctrl-X). You can type into a running subagent's window to queue a message for it, or stop it with Ctrl-S.
-* Rewind on Escape-Escape (no code rewind yet, only chat history). Ctrl-F in the rewind picker forks the session at that prompt instead, and `/fork` copies the whole session.
+* Full visibility of subagents: each subagent gets its own "chat window", navigable with `/tasks` (Ctrl-X). Type into a running subagent's window to queue a message, or stop it with Ctrl-S.
+* Rewind on Escape-Escape (no code rewind yet, chat history only). Ctrl-F in the rewind picker forks the session at that prompt instead, and `/fork` copies the whole session.
 * Resume sessions with `-c` / `-r <id>`, or browse them with Ctrl-P. `nigiri session export` / `import` moves one to another machine.
-* A `memory` tool to keep long term context, just tell nigiri to remember something (sometimes it uses it automatically). Managed via `/memory` (view / edit / delete memories).
+* A `memory` tool to keep long term context: just tell nigiri to remember something (sometimes it uses it automatically). Managed via `/memory` (view / edit / delete memories).
 * Plan mode. Ctrl-T shows the plan, Ctrl-O opens it in your editor.
 * `/btw` to run a command with the chat history without interfering with the current session.
-* Run bash commands using `!`, or `!!` if you want nigiri to not know about it.
+* Run bash commands using `!`, or `!!` if you want nigiri not to know about it.
 * Fuzzy search with Ctrl-F.
 * Attach images in prompts, rendered inline in terminals that support it.
 * 33 themes, plus a `system` one that uses your terminal's own colors. Give it a light and a dark theme and it picks by your terminal's background.
@@ -52,24 +54,24 @@ The whole conversation is re-sent to the model on every turn, so anything that l
 
 ### Safety
 
-* Sensible permission system - when the agent runs `git diff && rm -rf /`, what do you think will happen in your current coding agent? It will treat it as `git *`. Nigiri uses tree-sitter to parse the bash command and figure out the permissions requested are `git *` and `rm *`. Disable using `--yolo`.
-* Folder trust - a repo you just cloned can ship a `.nigiri/` dir with an `init.lua`, MCP servers and a `.env`. None of it loads until you trust the folder. Its permission `deny` rules apply anyway, so a repo can only make the agent more restricted.
+* Sensible permission system - when the agent runs `git diff && rm -rf /`, what do you think happens in your current coding agent? It treats it as `git *`. Nigiri uses tree-sitter to parse the bash command and figure out the permissions requested are `git *` and `rm *`. Disable with `--yolo`.
+* Folder trust - a freshly cloned repo can ship a `.nigiri/` dir with an `init.lua`, MCP servers and a `.env`. None of it loads until you trust the folder. Its permission `deny` rules apply anyway, so a repo can only make the agent more restricted.
 * SSRF protection on `webfetch` calls.
 
 ### Lua plugins
 
 * Extend with neovim like Lua plugins - [Builtin plugins](https://github.com/ruivieira/nigiri/tree/main/plugins).
-* Every builtin tool (`read`, `bash`, `edit`, even `batch`) is itself a Lua plugin, so anything nigiri does out of the box your plugin can do too. Tools, slash commands, keymaps, UI, providers.
+* Every builtin tool (`read`, `bash`, `edit`, even `batch`) is a Lua plugin, so anything nigiri does out of the box your plugin can do too: tools, slash commands, keymaps, UI, providers.
 * Install packages from git with `nigiri.pack.add`. They get locked to a commit in `pack-lock.json`, so you can commit it with your dotfiles.
 * Hooks to rewrite a tool call before it runs, or filter its output before the model sees it (e.g. redacting secrets).
 
 ### Outside the TUI
 
-* Use `--print --output-format stream-json` to run UI-less. Output is compatible with Claude Code, so you can easily replace your existing solutions. Same goes for `--input-format stream-json`, which speaks the Claude Code SDK protocol.
+* Use `--print --output-format stream-json` to run UI-less. Output is compatible with Claude Code, so you can replace your existing solutions. `--input-format stream-json` speaks the Claude Code SDK protocol.
 * ACP, for editors like Zed. See [below](#acp).
 * Opt-in OpenTelemetry export, same format as Claude Code's.
 
-## Supported providers
+### Supported providers
 
 | Provider | How to auth |
 |---|---|
@@ -95,6 +97,36 @@ The whole conversation is re-sent to the model on every turn, so anything that l
 Anything else that speaks the OpenAI or Anthropic API can be added as a custom provider in config.
 
 **Plugin providers** - a Lua plugin can register a provider with `nigiri.provider.register`, and its models behave like any built-in provider's. Handy for a company gateway behind SSO.
+
+## Nigiri additions
+
+### Memory
+
+Durable facts live in SQLite as [`event-memory`](https://github.com/ruivieira/event-memory) `fact` views ([crates.io](https://crates.io/crates/event-memory)), replacing the upstream markdown-note store and importing existing notes once on first use.
+
+* Project and user scopes with slug ids, per-scope character budgets, and a session-start prompt block rendered with `BudgetedRenderer` and frozen for the session.
+* FTS5 bm25 search with a substring fallback.
+* A `memory` tool with `list`, `search`, `add`, `update` and `delete`; `/memory` to view and delete facts; `nigiri.memory` Lua API; `nigiri memory` CLI (`list`, `show`, `search`, `delete`, `reset`).
+* Opt-in `memory.review` background pass on the weak model tier, and `memory.*` config settings.
+
+See the [memory documentation](https://ruivieira.dev/nigiri/docs/memory.html), the [memory design post](https://ruivieira.dev/blog/2026-12-24.html) and the [Agent memory research](https://ruivieira.dev/ai/memory.html).
+
+### Plugins and tools
+
+* Python plugin runtime (`nigiri-python`), with an example in [`examples/python_plugins/hello.py`](examples/python_plugins/hello.py).
+* Script plugins in any language via `nigiri.api.register_script_tool`: a long-lived process speaking NDJSON over stdin and stdout, declaring schema'd tools and an optional `run` method. Registration and each call prompt for the `run` permission, provider API keys are stripped from the child environment, and the process stops when its Lua plugin unloads or the TUI exits (restart with `/reload`). See the [script plugins documentation](https://ruivieira.dev/nigiri/docs/script-plugins.html).
+* `/plugin` lists installed Python and script plugins with language, tool count or load error; selecting one calls its `run` handler.
+
+### Smaller additions
+
+* Recursive skill discovery: a `SKILL.md` at any depth under a skills root counts.
+* The `blood` theme from the blood-lang.org palette, default on first run.
+* Sushi splash logo and startup summary with `skills`, `plugins`, `tools` and `mcp` counts (`nigiri.api.set_stats`).
+* Emoji prompt role labels: chopsticks for user messages and sushi for assistant messages.
+
+### Fork and docs
+
+Repository links, docs, the site, install scripts, releases and `nigiri update` point at `ruivieira/nigiri`. The fork has its own logo, a CHANGELOG split into upstream (maki) and downstream (nigiri) sections, Linux-only CI and a `Makefile` (`build`, `run`, `install`, `clean`).
 
 ## Installation
 
