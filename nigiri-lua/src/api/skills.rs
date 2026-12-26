@@ -129,9 +129,12 @@ fn parse_record(table: Table) -> LuaResult<SkillRecord> {
 fn parse_records(records: Table) -> LuaResult<Vec<SkillRecord>> {
     let mut parsed = Vec::new();
     for (index, entry) in records.sequence_values::<Table>().enumerate() {
-        let entry = entry?;
+        let position = index + 1;
+        let entry = entry.map_err(|error| {
+            mlua::Error::runtime(format!("{CONTEXT}: records[{position}]: {error}"))
+        })?;
         let record = parse_record(entry).map_err(|error| {
-            mlua::Error::runtime(format!("{CONTEXT}: records[{index}]: {error}"))
+            mlua::Error::runtime(format!("{CONTEXT}: records[{position}]: {error}"))
         })?;
         parsed.push(record);
     }
@@ -433,6 +436,34 @@ mod tests {
             let error = lua.load(source).exec().unwrap_err().to_string();
             assert!(error.contains(expected), "{source}: {error}");
         }
+    }
+
+    #[test]
+    fn invalid_record_at_position_two_reports_one_based_index() {
+        let lua = lua();
+        let error = lua
+            .load(r#"return skills.render({ { name = "a" }, { name = "b", extra = true } })"#)
+            .eval::<String>()
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("nigiri.skills: records[2]:"),
+            "expected one-based records[2] prefix: {error}"
+        );
+    }
+
+    #[test]
+    fn non_table_entry_at_position_two_reports_one_based_index() {
+        let lua = lua();
+        let error = lua
+            .load(r#"return skills.render({ { name = "a" }, 42 })"#)
+            .eval::<String>()
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("nigiri.skills: records[2]:"),
+            "expected one-based records[2] prefix: {error}"
+        );
     }
 
     #[test]
