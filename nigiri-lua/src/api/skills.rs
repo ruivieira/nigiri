@@ -312,6 +312,8 @@ lua_table! {
 
 #[cfg(test)]
 mod tests {
+    use test_case::test_case;
+
     use super::*;
 
     const SUPPLIED_CONTENT_HASH: &str =
@@ -362,7 +364,7 @@ mod tests {
     }
 
     #[test]
-    fn render_on_demand_and_lexical() {
+    fn render_on_demand_hides_descriptions() {
         let lua = lua();
         let on_demand: String = lua
             .load(r#"return skills.render({ { name = "alpha", description = "hidden", tags = { "git" } } }, { preset = "on_demand" })"#)
@@ -370,6 +372,11 @@ mod tests {
             .unwrap();
         assert!(on_demand.contains("- alpha [git]"));
         assert!(!on_demand.contains("hidden"));
+    }
+
+    #[test]
+    fn render_lexical_includes_clipped_descriptions() {
+        let lua = lua();
         let lexical: String = lua
             .load(r#"return skills.render({ { name = "alpha", description = "A skill" } }, { preset = "lexical", budget_chars = 400 })"#)
             .eval()
@@ -378,7 +385,7 @@ mod tests {
     }
 
     #[test]
-    fn search_returns_hits_and_respects_limit_and_trust() {
+    fn search_respects_limit() {
         let lua = lua();
         let names: Vec<String> = lua
             .load(
@@ -395,7 +402,11 @@ mod tests {
             .eval()
             .unwrap();
         assert_eq!(names, vec!["release"]);
+    }
 
+    #[test]
+    fn search_trusted_only_filters_untrusted() {
+        let lua = lua();
         let trusted_only: usize = lua
             .load(
                 r#"
@@ -416,17 +427,13 @@ mod tests {
 
     const BUDGET_REQUIRED_ERR: &str = "requires at least";
 
-    #[test]
-    fn lexical_budget_zero_rejects_empty_and_nonempty_catalogs() {
+    #[test_case(r#"return skills.render({}, { preset = "lexical", budget_chars = 0 })"# ; "empty_catalog")]
+    #[test_case(r#"return skills.render({ { name = "a", description = "A skill" } }, { preset = "lexical", budget_chars = 0 })"# ; "nonempty_catalog")]
+    fn lexical_budget_zero_is_rejected(source: &str) {
         let lua = lua();
-        for source in [
-            r#"return skills.render({}, { preset = "lexical", budget_chars = 0 })"#,
-            r#"return skills.render({ { name = "a", description = "A skill" } }, { preset = "lexical", budget_chars = 0 })"#,
-        ] {
-            let error = lua.load(source).eval::<String>().unwrap_err().to_string();
-            assert!(error.contains("budget_chars 0"), "{error}");
-            assert!(error.contains(BUDGET_REQUIRED_ERR), "{error}");
-        }
+        let error = lua.load(source).eval::<String>().unwrap_err().to_string();
+        assert!(error.contains("budget_chars 0"), "{error}");
+        assert!(error.contains(BUDGET_REQUIRED_ERR), "{error}");
     }
 
     #[test]
@@ -455,39 +462,16 @@ mod tests {
         assert_eq!(count, 0);
     }
 
-    #[test]
-    fn invalid_preset_scope_trust_hash_and_fields_throw() {
+    #[test_case(r#"skills.render({}, { preset = "graph" })"#, "unknown skill preset" ; "unknown_preset")]
+    #[test_case(r#"skills.render({ { name = "a", scope = "other" } })"#, "unknown skill scope" ; "unknown_scope")]
+    #[test_case(r#"skills.render({ { name = "a", trust = "other" } })"#, "unknown skill trust" ; "unknown_trust")]
+    #[test_case(r#"skills.render({ { name = "a", content_hash = "abc" } })"#, "content hash" ; "invalid_content_hash")]
+    #[test_case(r#"skills.render({ { name = "a", extra = true } })"#, "unknown field" ; "render_unknown_field")]
+    #[test_case(r#"skills.search({}, "", { extra = true })"#, "unknown field" ; "search_unknown_field")]
+    fn invalid_record_inputs_throw(source: &str, expected: &str) {
         let lua = lua();
-        let cases = [
-            (
-                r#"skills.render({}, { preset = "graph" })"#,
-                "unknown skill preset",
-            ),
-            (
-                r#"skills.render({ { name = "a", scope = "other" } })"#,
-                "unknown skill scope",
-            ),
-            (
-                r#"skills.render({ { name = "a", trust = "other" } })"#,
-                "unknown skill trust",
-            ),
-            (
-                r#"skills.render({ { name = "a", content_hash = "abc" } })"#,
-                "content hash",
-            ),
-            (
-                r#"skills.render({ { name = "a", extra = true } })"#,
-                "unknown field",
-            ),
-            (
-                r#"skills.search({}, "", { extra = true })"#,
-                "unknown field",
-            ),
-        ];
-        for (source, expected) in cases {
-            let error = lua.load(source).exec().unwrap_err().to_string();
-            assert!(error.contains(expected), "{source}: {error}");
-        }
+        let error = lua.load(source).exec().unwrap_err().to_string();
+        assert!(error.contains(expected), "{source}: {error}");
     }
 
     #[test]
