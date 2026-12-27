@@ -1,3 +1,4 @@
+use std::collections::{HashMap, VecDeque};
 use std::env;
 use std::path::Path;
 use std::pin::pin;
@@ -13,10 +14,10 @@ use tokio::time::sleep;
 use crate::api::fs::expand_tilde;
 use crate::api::keymap::{InputMode, KeymapWriter};
 use crate::api::util::command::{UiAction, ui_roundtrip, ui_send};
-use crate::api::util::convert::TableExt;
+use crate::api::util::convert::{TableExt, reject_unknown_fields};
 use crate::api::util::pair::{Pair, err_pair, pair, try_pair};
 use crate::jobs::{
-    CallbackUpdate, CallbackUpdates, JOB_NOT_FOUND_ERR, JobCommand, JobEvent, JobOwner,
+    CallbackUpdate, CallbackUpdates, JOB_NOT_FOUND_ERR, JobCommand, JobEvent, JobKill, JobOwner,
     JobSnapshot, JobSpec, MAX_TAIL_LINES, Redirect, STDIN_STREAM, deliver_job_event,
 };
 use crate::plugin_permissions::{Ceiling, Permission, PluginPermissions, require};
@@ -24,10 +25,13 @@ use crate::runtime::{active_task_id, job_task_id, strip_traceback, with_jobs};
 
 const DEFAULT_WAIT_MS: u64 = 30_000;
 
-const NO_TASK_SCOPE_ERR: &str =
-    "jobstart: no active task; use scope = \"plugin\" or { session = ... }";
-const TABLE_SCOPE_ERR: &str = "jobstart: table scope must be { session = <id> }";
-const SCOPE_TYPE_ERR: &str = "jobstart: scope must be \"task\", \"plugin\", or { session = <id> }";
+const RUN_OPTIONS: &[&str] = &["cwd", "env", "tail", "timeout_ms", "stdout", "scope"];
+const RUN_EMPTY_ARGV_ERR: &str = "run: argv must not be empty";
+const RUN_ARGV_TYPE_ERR: &str =
+    "run: argv must be a list of strings; shell strings are not accepted";
+const NO_TASK_SCOPE_ERR: &str = "no active task; use scope = \"plugin\" or { session = ... }";
+const TABLE_SCOPE_ERR: &str = "table scope must be { session = <id> }";
+const SCOPE_TYPE_ERR: &str = "scope must be \"task\", \"plugin\", or { session = <id> }";
 const JOB_UNWAITABLE_ERR: &str = "jobwait: unknown job id or already waited";
 const JOB_WAIT_TIMEOUT_ERR: &str = "jobwait: timed out";
 const BLANK_NAME_ERR: &str = "jobstart: name must be non-blank";
@@ -118,7 +122,10 @@ fn jobstart(
         .map(|opts| opts.get::<Value>("scope"))
         .transpose()?
         .unwrap_or(Value::Nil);
-    let mut spec = JobSpec::new(parse_scope(lua, &plugin, scope)?, parse_command(cmd)?);
+    let mut spec = JobSpec::new(
+        parse_scope(lua, &plugin, scope, "jobstart")?,
+        parse_command(cmd)?,
+    );
     let mut tail = None;
 
     if let Some(ref opts) = opts {
@@ -140,8 +147,22 @@ fn jobstart(
             Some(_) => return Err(mlua::Error::runtime(STDIN_MODE_ERR)),
         };
         spec.ceiling = Ceiling::current_for(lua, &plugin);
-        spec.stdout = parse_redirect(lua, opts, "stdout", spec.on_stdout.is_some(), &grants)?;
-        spec.stderr = parse_redirect(lua, opts, "stderr", spec.on_stderr.is_some(), &grants)?;
+        spec.stdout = parse_redirect(
+            lua,
+            opts,
+            "stdout",
+            spec.on_stdout.is_some(),
+            &grants,
+            "jobstart",
+        )?;
+        spec.stderr = parse_redirect(
+            lua,
+            opts,
+            "stderr",
+            spec.on_stderr.is_some(),
+            &grants,
+            "jobstart",
+        )?;
         if let Some(max) = opts.opt_nonzero("max_line_bytes")? {
             spec.max_line_bytes = max;
         }
@@ -190,14 +211,14 @@ fn parse_redirect(
     key: &str,
     has_callback: bool,
     grants: &PluginPermissions,
+    context: &str,
 ) -> LuaResult<Redirect> {
-    let value = opts.get::<Value>(key)?;
-    if value.is_nil() {
+    let Some(value) = opts.opt::<Value>(key)? else {
         return Ok(Redirect::Capture);
-    }
+    };
     if has_callback {
         return Err(mlua::Error::runtime(format!(
-            "jobstart: {key} and on_{key} are mutually exclusive; tail the file from a second job to get both"
+            "{context}: {key} and on_{key} are mutually exclusive; tail the file from a second job to get both"
         )));
     }
     match value {
@@ -207,7 +228,7 @@ fn parse_redirect(
             Ok(Redirect::File(expand_tilde(&path.to_str()?)))
         }
         _ => Err(mlua::Error::runtime(format!(
-            "jobstart: {key} must be a path string or false"
+            "{context}: {key} must be a path string or false"
         ))),
     }
 }
@@ -247,11 +268,11 @@ fn jobfind(lua: &Lua, #[ctx] plugin: Arc<str>, name: String) -> LuaResult<Pair<u
     Ok(pair(found.ok_or(JOB_NOT_FOUND_ERR)))
 }
 
-fn parse_scope(lua: &Lua, plugin: &Arc<str>, scope: Value) -> LuaResult<JobOwner> {
+fn parse_scope(lua: &Lua, plugin: &Arc<str>, scope: Value, context: &str) -> LuaResult<JobOwner> {
     let task_scope = || {
         job_task_id(lua)
             .map(JobOwner::Task)
-            .ok_or_else(|| mlua::Error::runtime(NO_TASK_SCOPE_ERR))
+            .ok_or_else(|| mlua::Error::runtime(format!("{context}: {NO_TASK_SCOPE_ERR}")))
     };
     match scope {
         Value::Nil => task_scope(),
@@ -259,12 +280,14 @@ fn parse_scope(lua: &Lua, plugin: &Arc<str>, scope: Value) -> LuaResult<JobOwner
             "task" => task_scope(),
             "plugin" => Ok(JobOwner::Plugin(Arc::clone(plugin))),
             other => Err(mlua::Error::runtime(format!(
-                "jobstart: unknown scope {other:?}; expected \"task\", \"plugin\", or {{ session = ... }}"
+                "{context}: unknown scope {other:?}; expected \"task\", \"plugin\", or {{ session = ... }}"
             ))),
         },
         Value::Table(scope) => {
             let Value::String(raw) = scope.get::<Value>("session")? else {
-                return Err(mlua::Error::runtime(TABLE_SCOPE_ERR));
+                return Err(mlua::Error::runtime(format!(
+                    "{context}: {TABLE_SCOPE_ERR}"
+                )));
             };
             let session: NigiriId =
                 raw.to_str()?
@@ -277,7 +300,7 @@ fn parse_scope(lua: &Lua, plugin: &Arc<str>, scope: Value) -> LuaResult<JobOwner
                 plugin: Arc::clone(plugin),
             })
         }
-        _ => Err(mlua::Error::runtime(SCOPE_TYPE_ERR)),
+        _ => Err(mlua::Error::runtime(format!("{context}: {SCOPE_TYPE_ERR}"))),
     }
 }
 
@@ -584,21 +607,344 @@ async fn jobwait(
     timeout_ms: Option<u64>,
 ) -> LuaResult<Pair<Table>> {
     let task_id = active_task_id(&lua);
-    let Some(snap) = with_jobs(&lua, |store| store.snapshot(job_id, task_id, &plugin)) else {
-        return Ok(err_pair(JOB_UNWAITABLE_ERR));
-    };
-    if let Some(code) = snap.exit_code {
-        return wait_result(
-            &lua,
-            &snap.stdout_lines,
-            &snap.stderr_lines,
-            code,
-            snap.dropped_output,
-        );
+    match wait_for_job(&lua, &plugin, job_id, task_id, timeout_ms, None).await? {
+        WaitOutcome::Exited(data) => wait_result(&lua, data),
+        WaitOutcome::TimedOut => Ok(err_pair(JOB_WAIT_TIMEOUT_ERR)),
+        WaitOutcome::Unknown => Ok(err_pair(JOB_UNWAITABLE_ERR)),
     }
-    let Some(mut lease) = with_jobs(&lua, |store| store.lease_events(job_id, task_id, &plugin))
+}
+
+/// Run an argv once and wait for it to finish, answering its captured output
+/// and exit status. Unlike `jobstart` / `jobwait` this never returns a job id:
+/// it spawns the command without a shell, waits up to `timeout_ms`, and kills
+/// the process if it overruns. If the calling task is cancelled while parked,
+/// the process is still stopped when `timeout_ms` elapses.
+///
+/// `argv` is required: a non-empty list of strings spawned without a shell, so
+/// nothing in it is read as a redirect, a pipe, or `$(...)`. A shell string is
+/// rejected.
+///
+/// The returned table has `ok` (true when `exit_code == 0`), `exit_code`,
+/// `stdout`, `stderr`, `truncated` (whether a tail dropped a line or a stream
+/// was redirected), and on failure `detail`, the trimmed non-empty stdout and
+/// stderr joined by a newline, falling back to `exited <exit_code>` and then
+/// `command failed`. Spawn failure and timeout return nil plus an error, and a
+/// timed-out process is stopped first.
+///
+/// @param argv table Non-empty list of strings: the program and its arguments.
+/// @param opts table? Optional settings:
+///   `cwd` (string?) working directory (tilde is expanded).
+///   `env` (table?) extra environment variables, `{ VAR = "value" }`.
+///   `tail` (integer?) trailing lines kept per stream (default 1024,
+///     0 disables, max 1024).
+///   `timeout_ms` (integer?) maximum wait in milliseconds (default 30000).
+///   `stdout` (string|false?) append stdout to this path, or `false` to
+///     discard it. A path needs the `fs_write` permission. stderr is always
+///     captured.
+///   `scope` (string|table?) job lifetime: `"task"`, `"plugin"`, or
+///     `{ session = "<id>" }`. Defaults to the active task when there is one
+///     that owns jobs, otherwise `"plugin"`.
+/// @return (table?, string?) `{ ok, exit_code, stdout, stderr, truncated }`
+///   plus `detail` on failure, or nil and an error when the process could not
+///   start or timed out.
+/// @example
+/// local result, err = nigiri.fn.run({ "git", "status", "--porcelain" }, {
+///   cwd = repo,
+///   env = { GIT_TERMINAL_PROMPT = "0" },
+///   tail = 1024,
+///   timeout_ms = 120000,
+/// })
+/// if not result then
+///   nigiri.log.warn(err)
+/// elseif not result.ok then
+///   nigiri.log.warn(result.detail)
+/// end
+#[lua_fn(guard = Run)]
+async fn run(
+    lua: Lua,
+    #[ctx] plugin: Arc<str>,
+    #[ctx] grants: PluginPermissions,
+    argv: Value,
+    opts: Option<Table>,
+) -> LuaResult<Pair<Table>> {
+    let argv = parse_argv(argv)?;
+    let binary = argv[0].clone();
+
+    let mut cwd = None;
+    let mut env = None;
+    let mut tail = MAX_TAIL_LINES;
+    let mut timeout_ms = DEFAULT_WAIT_MS;
+    let mut stdout = Redirect::Capture;
+    let mut scope = Value::Nil;
+
+    if let Some(ref opts) = opts {
+        reject_unknown_fields(opts, RUN_OPTIONS, "run")?;
+        cwd = opts.opt::<String>("cwd")?;
+        env = parse_run_env(opts)?;
+        if let Some(value) = opts.opt::<i64>("tail")? {
+            if !(0..=MAX_TAIL_LINES as i64).contains(&value) {
+                return Err(mlua::Error::runtime(format!(
+                    "run: tail must be in 0..={MAX_TAIL_LINES}"
+                )));
+            }
+            tail = value as usize;
+        }
+        if let Some(value) = opts.opt::<i64>("timeout_ms")? {
+            if value < 0 {
+                return Err(mlua::Error::runtime(
+                    "run: timeout_ms must be a non-negative integer",
+                ));
+            }
+            timeout_ms = value as u64;
+        }
+        stdout = parse_redirect(&lua, opts, "stdout", false, &grants, "run")?;
+        scope = opts.opt::<Value>("scope")?.unwrap_or(Value::Nil);
+    }
+
+    let owner = if scope.is_nil() {
+        match job_task_id(&lua) {
+            Some(id) => JobOwner::Task(id),
+            None => JobOwner::Plugin(Arc::clone(&plugin)),
+        }
+    } else {
+        parse_scope(&lua, &plugin, scope, "run")?
+    };
+
+    let mut spec = JobSpec::new(owner, JobCommand::Argv(argv));
+    spec.cwd = cwd;
+    spec.env = env;
+    spec.stdout = stdout;
+    spec.ceiling = Ceiling::current_for(&lua, &plugin);
+
+    let started = with_jobs(&lua, |store| {
+        let id = store.start(spec)?;
+        store.set_tail(id, Some(tail));
+        let kill = store.kill_handle(id).expect("the job was just started");
+        Ok::<(u32, JobKill), String>((id, kill))
+    });
+    let (job_id, kill) = match started {
+        Ok(started) => started,
+        Err(reason) => return Ok(err_pair(format!("could not start {binary}: {reason}"))),
+    };
+
+    let task_id = active_task_id(&lua);
+    let mut timeout = RunTimeout::new(kill, timeout_ms);
+    let outcome =
+        wait_for_job(&lua, &plugin, job_id, task_id, Some(timeout_ms), Some(tail)).await?;
+    timeout.disarm();
+    match outcome {
+        WaitOutcome::Exited(data) => {
+            let ok = data.exit_code == 0;
+            let result = lua.create_table()?;
+            result.set("ok", ok)?;
+            result.set("exit_code", data.exit_code)?;
+            result.set("stdout", data.stdout.join("\n"))?;
+            result.set("stderr", data.stderr.join("\n"))?;
+            result.set("truncated", data.truncated)?;
+            if !ok {
+                result.set(
+                    "detail",
+                    failure_detail(&data.stdout, &data.stderr, Some(data.exit_code)),
+                )?;
+            }
+            Ok((Some(result), None))
+        }
+        WaitOutcome::TimedOut => {
+            with_jobs(&lua, |store| store.kill(job_id, task_id, &plugin, None));
+            Ok(err_pair(format!(
+                "{binary} did not finish: {JOB_WAIT_TIMEOUT_ERR}"
+            )))
+        }
+        WaitOutcome::Unknown => Ok(err_pair(format!(
+            "{binary} did not finish: {JOB_UNWAITABLE_ERR}"
+        ))),
+    }
+}
+
+fn parse_argv(cmd: Value) -> LuaResult<Vec<String>> {
+    match cmd {
+        Value::Table(argv) => {
+            let argv: Vec<String> = argv
+                .sequence_values::<Value>()
+                .map(|item| match item? {
+                    Value::String(text) => Ok(text.to_str()?.to_string()),
+                    other => Err(mlua::Error::runtime(format!(
+                        "run: argv items must be strings, got {}",
+                        other.type_name()
+                    ))),
+                })
+                .collect::<LuaResult<_>>()?;
+            if argv.is_empty() {
+                return Err(mlua::Error::runtime(RUN_EMPTY_ARGV_ERR));
+            }
+            Ok(argv)
+        }
+        _ => Err(mlua::Error::runtime(RUN_ARGV_TYPE_ERR)),
+    }
+}
+
+fn parse_run_env(opts: &Table) -> LuaResult<Option<HashMap<String, String>>> {
+    match opts.opt::<Value>("env")? {
+        None => Ok(None),
+        Some(Value::Table(table)) => {
+            let mut env = HashMap::new();
+            for pair in table.pairs::<Value, Value>() {
+                let (key, value) = pair?;
+                let Value::String(key) = key else {
+                    return Err(mlua::Error::runtime("run: env keys must be strings"));
+                };
+                let Value::String(value) = value else {
+                    return Err(mlua::Error::runtime(format!(
+                        "run: env value for {:?} must be a string",
+                        key.to_str()?
+                    )));
+                };
+                env.insert(key.to_str()?.to_string(), value.to_str()?.to_string());
+            }
+            Ok(Some(env))
+        }
+        Some(_) => Err(mlua::Error::runtime(
+            "run: env must be a table of string values",
+        )),
+    }
+}
+
+/// Stops a `run` job at its deadline even when cancellation drops the wait.
+/// Its `Drop` holds no `Lua` and makes no VM call, since a GC sweep can drop
+/// the enclosing coroutine.
+pub(crate) struct RunTimeout {
+    kill: Option<JobKill>,
+    deadline: tokio::time::Instant,
+}
+
+impl RunTimeout {
+    pub(crate) fn new(kill: JobKill, timeout_ms: u64) -> Self {
+        Self {
+            kill: Some(kill),
+            deadline: tokio::time::Instant::now() + Duration::from_millis(timeout_ms),
+        }
+    }
+
+    /// The wait finished on its own: the deadline no longer needs to fire.
+    pub(crate) fn disarm(&mut self) {
+        self.kill = None;
+    }
+}
+
+impl Drop for RunTimeout {
+    fn drop(&mut self) {
+        let Some(kill) = self.kill.take() else {
+            return;
+        };
+        let deadline = self.deadline;
+        match tokio::runtime::Handle::try_current() {
+            Ok(handle) => {
+                handle.spawn(async move {
+                    tokio::time::sleep_until(deadline).await;
+                    kill.kill();
+                });
+            }
+            Err(_) => kill.kill(),
+        }
+    }
+}
+
+/// What one wait collected from a job that finished.
+struct WaitData {
+    stdout: Vec<String>,
+    stderr: Vec<String>,
+    exit_code: i32,
+    truncated: bool,
+}
+
+enum WaitOutcome {
+    Exited(WaitData),
+    TimedOut,
+    Unknown,
+}
+
+/// Lines a wait collects. `jobwait` keeps every live line; `run` bounds each
+/// stream to its `tail` and accounts for lines dropped here.
+struct OutputCollector {
+    stdout: VecDeque<String>,
+    stderr: VecDeque<String>,
+    tail: Option<usize>,
+    truncated: bool,
+}
+
+impl OutputCollector {
+    fn new(snap: &JobSnapshot, tail: Option<usize>) -> Self {
+        let mut collector = Self {
+            stdout: VecDeque::new(),
+            stderr: VecDeque::new(),
+            tail,
+            truncated: snap.dropped_output,
+        };
+        for line in &snap.stdout_lines {
+            collector.push(true, line.clone());
+        }
+        for line in &snap.stderr_lines {
+            collector.push(false, line.clone());
+        }
+        collector
+    }
+
+    fn push(&mut self, stdout: bool, line: String) {
+        if let Some(cap) = self.tail {
+            if cap == 0 {
+                self.truncated = true;
+                return;
+            }
+            let lines = if stdout {
+                &mut self.stdout
+            } else {
+                &mut self.stderr
+            };
+            if lines.len() >= cap {
+                lines.pop_front();
+                self.truncated = true;
+            }
+            lines.push_back(line);
+        } else {
+            let lines = if stdout {
+                &mut self.stdout
+            } else {
+                &mut self.stderr
+            };
+            lines.push_back(line);
+        }
+    }
+
+    fn into_wait_data(self, exit_code: i32) -> WaitData {
+        WaitData {
+            stdout: self.stdout.into_iter().collect(),
+            stderr: self.stderr.into_iter().collect(),
+            exit_code,
+            truncated: self.truncated,
+        }
+    }
+}
+
+/// The wait loop `jobwait` and `run` share: deliver events (so callbacks and
+/// job completion run), collect stdout/stderr, and report the exit code.
+async fn wait_for_job(
+    lua: &Lua,
+    plugin: &Arc<str>,
+    job_id: u32,
+    task_id: Option<u64>,
+    timeout_ms: Option<u64>,
+    tail: Option<usize>,
+) -> LuaResult<WaitOutcome> {
+    let Some(snap) = with_jobs(lua, |store| store.snapshot(job_id, task_id, plugin)) else {
+        return Ok(WaitOutcome::Unknown);
+    };
+    let mut collector = OutputCollector::new(&snap, tail);
+    if let Some(code) = snap.exit_code {
+        return Ok(WaitOutcome::Exited(collector.into_wait_data(code)));
+    }
+    let Some(mut lease) = with_jobs(lua, |store| store.lease_events(job_id, task_id, plugin))
     else {
-        return Ok(err_pair(JOB_UNWAITABLE_ERR));
+        return Ok(WaitOutcome::Unknown);
     };
 
     let timeout = Duration::from_millis(timeout_ms.unwrap_or(DEFAULT_WAIT_MS));
@@ -606,9 +952,6 @@ async fn jobwait(
 
     // A pump delivers until the wait takes its lease, and only the tail
     // remembers those lines.
-    let mut stdout_lines = snap.stdout_lines;
-    let mut stderr_lines = snap.stderr_lines;
-
     let exit_code = loop {
         let event = tokio::select! {
             biased;
@@ -617,45 +960,54 @@ async fn jobwait(
         };
 
         let Some(event) = event else {
-            return Ok(err_pair(JOB_WAIT_TIMEOUT_ERR));
+            return Ok(WaitOutcome::TimedOut);
         };
         // A failing callback must not abort the wait: the event is already
         // recorded and the exit still needs collecting. Same policy as the
         // detached dispatch pump.
-        if let Err(e) = deliver_job_event(&lua, job_id, &event).await {
+        if let Err(e) = deliver_job_event(lua, job_id, &event).await {
             tracing::warn!(job_id, error = %strip_traceback(&e), "jobwait callback failed");
         }
         match event {
-            JobEvent::Stdout(line) => stdout_lines.push(line.text),
-            JobEvent::Stderr(line) => stderr_lines.push(line.text),
+            JobEvent::Stdout(line) => collector.push(true, line.text),
+            JobEvent::Stderr(line) => collector.push(false, line.text),
             JobEvent::Exit(code) => break code,
         }
     };
 
-    wait_result(
-        &lua,
-        &stdout_lines,
-        &stderr_lines,
-        exit_code,
-        snap.dropped_output,
-    )
+    Ok(WaitOutcome::Exited(collector.into_wait_data(exit_code)))
 }
 
 /// The single shape `jobwait` answers with, so its two paths cannot drift
 /// apart from the documented keys.
-fn wait_result(
-    lua: &Lua,
-    stdout: &[String],
-    stderr: &[String],
-    exit_code: i32,
-    truncated: bool,
-) -> LuaResult<Pair<Table>> {
+fn wait_result(lua: &Lua, data: WaitData) -> LuaResult<Pair<Table>> {
     let result = lua.create_table()?;
-    result.set("stdout", stdout.join("\n"))?;
-    result.set("stderr", stderr.join("\n"))?;
-    result.set("exit_code", exit_code)?;
-    result.set("truncated", truncated)?;
+    result.set("stdout", data.stdout.join("\n"))?;
+    result.set("stderr", data.stderr.join("\n"))?;
+    result.set("exit_code", data.exit_code)?;
+    result.set("truncated", data.truncated)?;
     Ok((Some(result), None))
+}
+
+/// The failure detail `run` puts on a non-zero exit: trimmed non-empty stdout
+/// and stderr joined by a newline, falling back to the exit status.
+fn failure_detail(stdout: &[String], stderr: &[String], exit_code: Option<i32>) -> String {
+    let out = stdout.join("\n");
+    let err = stderr.join("\n");
+    let mut parts = Vec::new();
+    if !out.trim().is_empty() {
+        parts.push(out.trim());
+    }
+    if !err.trim().is_empty() {
+        parts.push(err.trim());
+    }
+    if !parts.is_empty() {
+        return parts.join("\n");
+    }
+    match exit_code {
+        Some(code) => format!("exited {code}"),
+        None => "command failed".to_string(),
+    }
 }
 
 /// Check whether {name} can be found on `$PATH` or is an absolute path
@@ -765,7 +1117,8 @@ lua_table! {
         tx: Option<UnboundedSender<UiAction>>,
     ), DOCS [
         jobstart(perms, plugin, grants), jobstop(perms, plugin), jobforget(perms, plugin),
-        jobwait(perms, plugin), jobinfo(perms, plugin), joblist(perms, plugin),
+        jobwait(perms, plugin), run(perms, plugin, grants),
+        jobinfo(perms, plugin), joblist(perms, plugin),
         jobattach(perms, plugin), jobfind(perms, plugin),
         chansend(perms, plugin), chanclose(perms, plugin),
         executable(perms),
@@ -932,5 +1285,374 @@ mod tests {
             with_jobs(&lua, |store| store.lease_events(id, None, TEST_PLUGIN)).is_some(),
             "the abandoned wait must free the job"
         );
+    }
+
+    fn lua_with_run(perms: PluginPermissions, grants: PluginPermissions) -> Lua {
+        let lua = Lua::new();
+        let t = lua.create_table().unwrap();
+        run__register(&t, &lua, &perms, Arc::from(TEST_PLUGIN), grants).unwrap();
+        lua.globals().set("f", t).unwrap();
+        lua
+    }
+
+    fn run_allowed() -> PluginPermissions {
+        PluginPermissions::from_approved(["run"])
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn run_collects_output_and_status() {
+        let lua = lua_with_run(PluginPermissions::trusted(), PluginPermissions::trusted());
+        let (result, err): (Table, Option<String>) = lua
+            .load(r#"return f.run({ "sh", "-c", "printf 'hello\n'; printf 'oops\n' >&2" })"#)
+            .eval_async()
+            .await
+            .unwrap();
+        assert_eq!(err, None);
+        assert!(result.get::<bool>("ok").unwrap());
+        assert_eq!(result.get::<i32>("exit_code").unwrap(), 0);
+        assert_eq!(result.get::<String>("stdout").unwrap(), "hello");
+        assert_eq!(result.get::<String>("stderr").unwrap(), "oops");
+        assert!(!result.get::<bool>("truncated").unwrap());
+        assert!(result.get::<Value>("detail").unwrap().is_nil());
+
+        let (failed, err): (Table, Option<String>) = lua
+            .load(
+                r#"return f.run({ "sh", "-c", "printf 'bad\n'; printf 'errored\n' >&2; exit 3" })"#,
+            )
+            .eval_async()
+            .await
+            .unwrap();
+        assert_eq!(err, None);
+        assert!(!failed.get::<bool>("ok").unwrap());
+        assert_eq!(failed.get::<i32>("exit_code").unwrap(), 3);
+        assert_eq!(failed.get::<String>("detail").unwrap(), "bad\nerrored");
+
+        let (silent, err): (Table, Option<String>) = lua
+            .load(r#"return f.run({ "sh", "-c", "exit 7" })"#)
+            .eval_async()
+            .await
+            .unwrap();
+        assert_eq!(err, None);
+        assert!(!silent.get::<bool>("ok").unwrap());
+        assert_eq!(silent.get::<String>("detail").unwrap(), "exited 7");
+    }
+
+    #[test_case::test_case(r#"return f.run("echo hi")"# ; "shell_string")]
+    #[test_case::test_case(r#"return f.run({})"# ; "empty_argv")]
+    #[tokio::test]
+    async fn run_rejects_invalid_argv(source: &str) {
+        let lua = lua_with_run(PluginPermissions::trusted(), PluginPermissions::trusted());
+        let err = lua
+            .load(source)
+            .eval_async::<()>()
+            .await
+            .expect_err("argv must be rejected");
+        assert!(err.to_string().contains("run:"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn run_rejects_non_string_argv_items() {
+        let lua = lua_with_run(PluginPermissions::trusted(), PluginPermissions::trusted());
+        let result = lua
+            .load(r#"return f.run({ "echo", 42 })"#)
+            .eval_async::<()>()
+            .await;
+        assert!(result.is_err(), "non-string argv item must raise");
+    }
+
+    #[test_case::test_case(
+        r#"return f.run({ "true" }, { bogus = 1 })"#, "unknown field" ; "unknown_option"
+    )]
+    #[test_case::test_case(
+        r#"return f.run({ "true" }, { tail = 1025 })"#, "tail must be in 0..=1024" ; "tail_too_large"
+    )]
+    #[test_case::test_case(
+        r#"return f.run({ "true" }, { tail = -1 })"#, "tail must be in 0..=1024" ; "tail_negative"
+    )]
+    #[test_case::test_case(
+        r#"return f.run({ "true" }, { env = { A = 1 } })"#, "env value" ; "env_value_type"
+    )]
+    #[test_case::test_case(
+        r#"return f.run({ "true" }, { env = "A=1" })"#, "env must be" ; "env_not_a_table"
+    )]
+    #[test_case::test_case(
+        r#"return f.run({ "true" }, { timeout_ms = -1 })"#, "timeout_ms" ; "negative_timeout"
+    )]
+    #[tokio::test]
+    async fn run_validates_options(source: &str, expected: &str) {
+        let lua = lua_with_run(PluginPermissions::trusted(), PluginPermissions::trusted());
+        let err = lua
+            .load(source)
+            .eval_async::<()>()
+            .await
+            .expect_err("invalid option must raise");
+        assert!(err.to_string().contains(expected), "{err}");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn run_discards_stdout_when_false() {
+        let lua = lua_with_run(PluginPermissions::trusted(), PluginPermissions::trusted());
+        let (result, err): (Table, Option<String>) = lua
+            .load(
+                r#"return f.run({ "sh", "-c", "printf 'hidden'; printf 'shown' >&2" }, { stdout = false })"#,
+            )
+            .eval_async()
+            .await
+            .unwrap();
+        assert_eq!(err, None);
+        assert!(result.get::<bool>("ok").unwrap());
+        assert_eq!(result.get::<String>("stdout").unwrap(), "");
+        assert_eq!(result.get::<String>("stderr").unwrap(), "shown");
+        assert!(result.get::<bool>("truncated").unwrap());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn run_ignores_a_nil_stdout_option() {
+        let lua = lua_with_run(PluginPermissions::trusted(), PluginPermissions::trusted());
+        lua.globals().set("NIL", Value::NULL).unwrap();
+        let (result, err): (Table, Option<String>) = lua
+            .load(r#"return f.run({ "sh", "-c", "printf kept" }, { stdout = NIL })"#)
+            .eval_async()
+            .await
+            .unwrap();
+        assert_eq!(err, None);
+        assert_eq!(result.get::<String>("stdout").unwrap(), "kept");
+        assert!(!result.get::<bool>("truncated").unwrap());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn run_keeps_only_the_requested_tail() {
+        let lua = lua_with_run(PluginPermissions::trusted(), PluginPermissions::trusted());
+        let (bounded, err): (Table, Option<String>) = lua
+            .load(r#"return f.run({ "sh", "-c", "printf 'a\nb\n'" }, { tail = 1 })"#)
+            .eval_async()
+            .await
+            .unwrap();
+        assert_eq!(err, None);
+        assert_eq!(bounded.get::<String>("stdout").unwrap(), "b");
+        assert!(bounded.get::<bool>("truncated").unwrap());
+
+        let (whole, err): (Table, Option<String>) = lua
+            .load(r#"return f.run({ "sh", "-c", "printf 'a\nb\n'" }, { tail = 2 })"#)
+            .eval_async()
+            .await
+            .unwrap();
+        assert_eq!(err, None);
+        assert_eq!(whole.get::<String>("stdout").unwrap(), "a\nb");
+        assert!(!whole.get::<bool>("truncated").unwrap());
+
+        let (disabled, err): (Table, Option<String>) = lua
+            .load(r#"return f.run({ "sh", "-c", "printf 'a\nb\n'" }, { tail = 0 })"#)
+            .eval_async()
+            .await
+            .unwrap();
+        assert_eq!(err, None);
+        assert_eq!(disabled.get::<String>("stdout").unwrap(), "");
+        assert!(disabled.get::<bool>("truncated").unwrap());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn run_redirects_stdout_to_a_file() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("out.txt");
+        let grants = PluginPermissions::from_approved(["run", "fs_write"]);
+        let lua = lua_with_run(grants.clone(), grants);
+        let source = format!(
+            r#"return f.run({{ "sh", "-c", "printf 'saved\n'" }}, {{ stdout = {:?} }})"#,
+            path.to_str().unwrap()
+        );
+        let (result, err): (Table, Option<String>) = lua.load(source).eval_async().await.unwrap();
+        assert_eq!(err, None);
+        assert!(result.get::<bool>("ok").unwrap());
+        assert_eq!(result.get::<String>("stdout").unwrap(), "");
+        assert!(result.get::<bool>("truncated").unwrap());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "saved\n");
+    }
+
+    #[tokio::test]
+    async fn run_stdout_path_requires_fs_write() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("out.txt");
+        let grants = run_allowed();
+        let lua = lua_with_run(grants.clone(), grants);
+        let source = format!(
+            r#"return f.run({{ "true" }}, {{ stdout = {:?} }})"#,
+            path.to_str().unwrap()
+        );
+        let err = lua
+            .load(source)
+            .eval_async::<()>()
+            .await
+            .expect_err("stdout path must require fs_write");
+        assert!(err.to_string().contains("permission denied"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn run_requires_the_run_permission() {
+        let lua = lua_with_run(PluginPermissions::denied(), PluginPermissions::trusted());
+        let err = lua
+            .load(r#"return f.run({ "true" })"#)
+            .eval_async::<()>()
+            .await
+            .expect_err("run must require the run permission");
+        assert!(err.to_string().contains("permission denied"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn run_reports_a_spawn_failure() {
+        let perms = run_allowed();
+        let lua = lua_with_run(perms.clone(), perms);
+        let (result, err): (Value, Option<String>) = lua
+            .load(r#"return f.run({ "nigiri-no-such-binary-xyz" })"#)
+            .eval_async()
+            .await
+            .unwrap();
+        assert!(result.is_nil());
+        let err = err.unwrap();
+        assert!(
+            err.starts_with("could not start nigiri-no-such-binary-xyz:"),
+            "{err}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn run_times_out_and_kills_the_process() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let pid_path = dir.path().join("pid");
+        let grants = run_allowed();
+        let lua = lua_with_run(grants.clone(), grants);
+        let source = format!(
+            r#"return f.run({{ "sh", "-c", "echo $$ > \"$1\"; exec sleep 60", "sh", {:?} }}, {{ timeout_ms = 1000 }})"#,
+            pid_path.to_str().unwrap()
+        );
+        let (result, err): (Value, Option<String>) = lua.load(source).eval_async().await.unwrap();
+        assert!(result.is_nil());
+        let err = err.unwrap();
+        assert!(
+            err.contains("sh did not finish: jobwait: timed out"),
+            "{err}"
+        );
+
+        let pid: u32 = std::fs::read_to_string(&pid_path)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        let mut gone = false;
+        for _ in 0..100 {
+            let status = std::process::Command::new("sh")
+                .arg("-c")
+                .arg(format!("kill -0 {pid}"))
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .unwrap();
+            if !status.success() {
+                gone = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(gone, "timed-out process {pid} is still alive");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn run_timeout_still_kills_after_the_wait_is_dropped() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let pid_path = dir.path().join("pid");
+        let grants = run_allowed();
+        let lua = lua_with_run(grants.clone(), grants);
+        let source = format!(
+            r#"return function() return f.run({{ "sh", "-c", "echo $$ > \"$1\"; exec sleep 60", "sh", {:?} }}, {{ timeout_ms = 500 }}) end"#,
+            pid_path.to_str().unwrap()
+        );
+        let start: Function = lua.load(source).eval().unwrap();
+        assert!(
+            start.call_async::<Value>(()).now_or_never().is_none(),
+            "run must park while the command sleeps"
+        );
+
+        let pid = {
+            let deadline = std::time::Instant::now() + Duration::from_secs(5);
+            loop {
+                if let Ok(text) = std::fs::read_to_string(&pid_path)
+                    && let Ok(pid) = text.trim().parse::<u32>()
+                {
+                    break pid;
+                }
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "the command never wrote its pid"
+                );
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+
+        let mut gone = false;
+        for _ in 0..200 {
+            let alive = std::process::Command::new("sh")
+                .arg("-c")
+                .arg(format!("kill -0 {pid}"))
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .unwrap()
+                .success();
+            if !alive {
+                gone = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(
+            gone,
+            "the process must still be killed at timeout_ms after cancellation"
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn run_defaults_to_plugin_scope_without_an_active_task() {
+        let grants = run_allowed();
+        let lua = lua_with_run(grants.clone(), grants);
+        assert!(active_task_id(&lua).is_none());
+        assert!(job_task_id(&lua).is_none());
+        let (result, err): (Table, Option<String>) = lua
+            .load(r#"return f.run({ "sh", "-c", "printf ok" })"#)
+            .eval_async()
+            .await
+            .unwrap();
+        assert_eq!(err, None);
+        assert_eq!(result.get::<String>("stdout").unwrap(), "ok");
+    }
+
+    #[test_case::test_case(
+        r#"return f.run({ "true" }, { scope = "bogus" })"#, "run: unknown scope" ; "unknown_scope"
+    )]
+    #[test_case::test_case(
+        r#"return f.run({ "true" }, { scope = 42 })"#, "run: scope must be" ; "wrong_scope_type"
+    )]
+    #[test_case::test_case(
+        r#"return f.run({ "true" }, { scope = { foo = "x" } })"#, "run: table scope must be" ; "bad_scope_table"
+    )]
+    #[test_case::test_case(
+        r#"return f.run({ "true" }, { scope = "task" })"#, "run: no active task" ; "task_without_active_task"
+    )]
+    #[tokio::test]
+    async fn run_validates_explicit_scope(source: &str, expected: &str) {
+        let lua = lua_with_run(PluginPermissions::trusted(), PluginPermissions::trusted());
+        let err = lua
+            .load(source)
+            .eval_async::<()>()
+            .await
+            .expect_err("invalid scope must raise");
+        assert!(err.to_string().contains(expected), "{err}");
     }
 }

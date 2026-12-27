@@ -20,6 +20,7 @@ return {
   ["nigiri.fn.jobinfo"] = true,
   ["nigiri.fn.jobstart"] = true,
   ["nigiri.fn.jobwait"] = true,
+  ["nigiri.fn.run"] = true,
   ["nigiri.fn.winrestview"] = true,
   ["nigiri.fn.winsaveview"] = true,
   ["nigiri.fs.append"] = true,

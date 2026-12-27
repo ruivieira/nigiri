@@ -3295,6 +3295,69 @@ end
 
 ---
 
+### `nigiri.fn.run()` {#nigiri-fn-run}
+
+```lua
+nigiri.fn.run({argv}, {opts?})
+```
+
+Run an argv once and wait for it to finish, answering its captured output
+and exit status. Unlike `jobstart` / `jobwait` this never returns a job id:
+it spawns the command without a shell, waits up to `timeout_ms`, and kills
+the process if it overruns. If the calling task is cancelled while parked,
+the process is still stopped when `timeout_ms` elapses.
+
+`argv` is required: a non-empty list of strings spawned without a shell, so
+nothing in it is read as a redirect, a pipe, or `$(...)`. A shell string is
+rejected.
+
+The returned table has `ok` (true when `exit_code == 0`), `exit_code`,
+`stdout`, `stderr`, `truncated` (whether a tail dropped a line or a stream
+was redirected), and on failure `detail`, the trimmed non-empty stdout and
+stderr joined by a newline, falling back to `exited <exit_code>` and then
+`command failed`. Spawn failure and timeout return nil plus an error, and a
+timed-out process is stopped first.
+
+Requires the `run` [plugin permission](#plugin-permissions).
+
+**Parameters:**
+
+- `{argv}` (`table`) Non-empty list of strings: the program and its arguments.
+- `{opts?}` (`table?`) Optional settings:
+  - `cwd` (`string?`) working directory (tilde is expanded).
+  - `env` (`table?`) extra environment variables, `{ VAR = "value" }`.
+  - `tail` (`integer?`) trailing lines kept per stream (default 1024,
+    0 disables, max 1024).
+  - `timeout_ms` (`integer?`) maximum wait in milliseconds (default 30000).
+  - `stdout` (`string|false?`) append stdout to this path, or `false` to
+    discard it. A path needs the `fs_write` permission. stderr is always
+    captured.
+  - `scope` (`string|table?`) job lifetime: `"task"`, `"plugin"`, or
+    `{ session = "<id>" }`. Defaults to the active task when there is one
+    that owns jobs, otherwise `"plugin"`.
+
+**Returns:** (`table?`, `string?`) `{ ok, exit_code, stdout, stderr, truncated }`
+  plus `detail` on failure, or nil and an error when the process could not
+  start or timed out.
+
+**Example:**
+
+```lua
+local result, err = nigiri.fn.run({ "git", "status", "--porcelain" }, {
+  cwd = repo,
+  env = { GIT_TERMINAL_PROMPT = "0" },
+  tail = 1024,
+  timeout_ms = 120000,
+})
+if not result then
+  nigiri.log.warn(err)
+elseif not result.ok then
+  nigiri.log.warn(result.detail)
+end
+```
+
+---
+
 ### `nigiri.fn.jobinfo()` {#nigiri-fn-jobinfo}
 
 ```lua

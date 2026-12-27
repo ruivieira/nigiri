@@ -39,6 +39,12 @@ Lua and Python plugins open SQLite databases through `nigiri.db` and `nigiri.api
 
 Lua and Python plugins convert JSON to [TOON](https://github.com/toon-format/spec/blob/main/SPEC.md), a compact format for structured data with fewer tokens. Lua uses `nigiri.json.to_toon(json_string)` and gets a `(toon, err)` pair. Python uses `nigiri.api.to_toon(json_string)` and gets the string or a `ValueError`. Invalid JSON reports an error instead of throwing in Lua. See the [TOON documentation](https://ruivieira.dev/nigiri/docs/toon.html).
 
+### Process runner
+
+`nigiri.fn.run(argv, opts)` runs a command from an argv list without a shell and waits for it to finish. It returns `{ ok, exit_code, stdout, stderr, truncated }`, plus `detail` on failure, or `nil` and an error when the process cannot start or times out. A shell string is rejected.
+
+Options are `cwd` (tilde-expanded), `env`, `tail` (default 1024), `timeout_ms` (default 30000), `stdout` (a path requiring `fs_write`, or `false` to discard) and `scope`. A timed-out process is killed before the error is returned. When `scope` is omitted it uses the active task if one owns jobs, otherwise `"plugin"`, so helpers also work outside a task. See the [`nigiri.fn.run` API reference](https://ruivieira.dev/nigiri/docs/lua-api.html#nigiri-fn-run).
+
 ### Plugins and tools
 
 * Python plugin runtime (`nigiri-python`), with an example in [`examples/python_plugins/hello.py`](examples/python_plugins/hello.py).

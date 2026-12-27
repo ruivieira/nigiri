@@ -6988,6 +6988,7 @@ mod tests {
     use super::*;
     use crate::api::card::OwedPaints;
     use crate::api::card::test_support::busy_painter;
+    use crate::api::r#fn::RunTimeout;
     use crate::api::tool::ToolCallReply;
     use crate::api::ui::buf::{click_fn, default_click};
     use crate::api::util::dispatch::{DepthGuard, MAX_HOOK_DEPTH, Reentry};
@@ -7119,6 +7120,7 @@ mod tests {
         HighlightWait,
         Painter,
         CompactState,
+        RunTimeout,
     }
 
     const TEST_MODULE: &str = "slow";
@@ -7146,6 +7148,7 @@ mod tests {
     #[test_case(LuaOwned::HighlightWait ; "highlight_wait")]
     #[test_case(LuaOwned::Painter ; "painter")]
     #[test_case(LuaOwned::CompactState ; "compact_state")]
+    #[test_case(LuaOwned::RunTimeout ; "run_timeout")]
     fn dropped_by_collector_releases_its_hold(owned: LuaOwned) {
         let _runtime = HOST_RUNTIME.enter();
         let lua = Lua::new();
@@ -7267,6 +7270,25 @@ mod tests {
                     lock_cell(&handle).live_deadline().is_some(),
                     "the deadline must run again"
                 );
+            }
+            LuaOwned::RunTimeout => {
+                let owner = JobOwner::Plugin(Arc::from(TEST_PLUGIN));
+                let (id, kill) = with_jobs(&lua, |store| {
+                    let id = store.start(JobSpec::new(owner, SLEEPING_JOB)).unwrap();
+                    let kill = store.kill_handle(id).unwrap();
+                    (id, kill)
+                });
+
+                drop_in_collector(&lua, RunTimeout::new(kill, 0));
+
+                let deadline = Instant::now() + Duration::from_secs(10);
+                while !with_jobs(&lua, |store| store.is_reaped(id)) {
+                    assert!(
+                        Instant::now() < deadline,
+                        "the dropped run must still reach its deadline"
+                    );
+                    std::thread::sleep(Duration::from_millis(10));
+                }
             }
             LuaOwned::CompactState => {
                 let (link, mut calls) = CompactLink::new();

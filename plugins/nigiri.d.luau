@@ -69,6 +69,7 @@ declare nigiri: {
     jobstop: @checked (job_id: number, session: string?) -> (),
     jobforget: @checked (job_id: number) -> (),
     jobwait: @checked (job_id: number, timeout_ms: number?) -> (any, string?),
+    run: @checked (argv: any, opts: any) -> (any, string?),
     jobinfo: @checked (job_id: number) -> (any, string?),
     joblist: @checked (session: string?) -> (any),
     jobattach: @checked (job_id: number, opts: any) -> (boolean?, string?),
