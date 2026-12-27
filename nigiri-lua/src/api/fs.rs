@@ -19,7 +19,7 @@ use tokio::task::spawn_blocking;
 use tracing::warn;
 
 use crate::agent_autocmd::HostEvent;
-use crate::api::util::convert::{TableExt, bytes_arg, parse_string_or_seq};
+use crate::api::util::convert::{TableExt, bytes_arg, parse_string_or_seq, reject_unknown_fields};
 use crate::api::util::pair::{Pair, err_pair, pair, try_pair};
 use crate::loader::EventHandle;
 use crate::plugin_permissions::PluginPermissions;
@@ -990,6 +990,104 @@ async fn mkdir(_lua: Lua, path: String, opts: Option<Table>) -> LuaResult<Pair<b
     Ok(pair(touched(abs, result).await.map(|()| true)))
 }
 
+const MKDTEMP_OPTIONS: &[&str] = &["prefix", "suffix", "parents"];
+const MKDTEMP_ATTEMPTS: usize = 64;
+
+fn mkdtemp_string_opt(opts: Option<&Table>, key: &str) -> LuaResult<Option<String>> {
+    match opts.opt::<Value>(key)? {
+        None => Ok(None),
+        Some(Value::String(value)) => Ok(Some(value.to_str()?.to_owned())),
+        Some(other) => Err(mlua::Error::runtime(format!(
+            "mkdtemp: '{key}' must be a string, got {}",
+            other.type_name()
+        ))),
+    }
+}
+
+/// A prefix or suffix is filename text, not a path: separators, roots and
+/// platform prefixes would let `parent.join(name)` name a directory outside
+/// `parent`.
+fn check_mkdtemp_fragment(key: &str, value: &str) -> LuaResult<()> {
+    let mut components = Path::new(value).components();
+    let ordinary = matches!(components.next(), None | Some(Component::Normal(_)));
+    if ordinary && components.next().is_none() {
+        Ok(())
+    } else {
+        Err(mlua::Error::runtime(format!(
+            "mkdtemp: '{key}' must be a single filename fragment, got {value:?}"
+        )))
+    }
+}
+
+fn mkdtemp_bool_opt(opts: Option<&Table>, key: &str) -> LuaResult<Option<bool>> {
+    match opts.opt::<Value>(key)? {
+        None => Ok(None),
+        Some(Value::Boolean(value)) => Ok(Some(value)),
+        Some(other) => Err(mlua::Error::runtime(format!(
+            "mkdtemp: '{key}' must be a boolean, got {}",
+            other.type_name()
+        ))),
+    }
+}
+
+/// Create a uniquely named directory under {parent}. The directory is created
+/// directly, so two callers racing for the same name cannot both succeed; a
+/// name clash retries with a new name rather than checking first.
+///
+/// @param parent string Directory under which to create the new directory.
+/// @param opts table? `prefix` (string, default "tmp-"): start of the directory name. `suffix` (string, default ""): end of the directory name. Both must be single filename fragments with no path separators. `parents` (boolean, default false): create missing parent directories first.
+/// @return (string?, string?) Absolute path of the new directory, or nil plus an error message.
+/// @example
+/// local dir, err = nigiri.fs.mkdtemp("work", { prefix = "checkout-" })
+/// if err then print("mkdtemp failed: " .. err) end
+#[lua_fn(guard = FsWrite)]
+async fn mkdtemp(_lua: Lua, parent: String, opts: Option<Table>) -> LuaResult<Pair<String>> {
+    let parent = try_pair!(make_absolute(&parent));
+    let opts = opts.as_ref();
+    let mut prefix = "tmp-".to_owned();
+    let mut suffix = String::new();
+    let mut parents = false;
+    if let Some(opts) = opts {
+        reject_unknown_fields(opts, MKDTEMP_OPTIONS, "mkdtemp")?;
+        if let Some(value) = mkdtemp_string_opt(Some(opts), "prefix")? {
+            prefix = value;
+        }
+        if let Some(value) = mkdtemp_string_opt(Some(opts), "suffix")? {
+            suffix = value;
+        }
+        parents = mkdtemp_bool_opt(Some(opts), "parents")?.unwrap_or(false);
+    }
+    check_mkdtemp_fragment("prefix", &prefix)?;
+    check_mkdtemp_fragment("suffix", &suffix)?;
+    if parent.to_str().is_none() {
+        return Ok(err_pair(
+            "mkdtemp: parent path is not valid UTF-8".to_owned(),
+        ));
+    }
+    if parents && let Err(error) = tokio::fs::create_dir_all(&parent).await {
+        return Ok(err_pair(error));
+    }
+    for _ in 0..MKDTEMP_ATTEMPTS {
+        let name = format!("{prefix}{:016x}{suffix}", fastrand::u64(..));
+        let candidate = parent.join(name);
+        let Some(path) = candidate.to_str().map(str::to_owned) else {
+            return Ok(err_pair("mkdtemp: path is not valid UTF-8".to_owned()));
+        };
+        match tokio::fs::create_dir(&candidate).await {
+            Ok(()) => {
+                let _ = touched::<IoError>(candidate, Ok(())).await;
+                return Ok((Some(path), None));
+            }
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
+            Err(error) => return Ok(err_pair(error)),
+        }
+    }
+    Ok(err_pair(format!(
+        "mkdtemp: could not create a unique directory in {} after {MKDTEMP_ATTEMPTS} attempts",
+        parent.display()
+    )))
+}
+
 /// The path {path} really names, for the prefix match the file index picks
 /// its roots by.
 ///
@@ -1573,7 +1671,7 @@ lua_table! {
         read(perms), read_bytes(perms), read_lines(perms), metadata(perms), dirname, basename,
         joinpath, normalize, abspath, parents, root(perms), relpath, ext,
         dir(perms), write(perms), append(perms), atomic_write(perms), rename(perms),
-        rm(perms), mkdir(perms), glob(perms), grep(perms), grep_counts(perms), fuzzy_files(perms, plugin),
+        rm(perms), mkdir(perms), mkdtemp(perms), glob(perms), grep(perms), grep_counts(perms), fuzzy_files(perms, plugin),
     ]
 }
 
@@ -2744,6 +2842,171 @@ mod tests {
             .unwrap();
         assert!(matches!(ok, mlua::Value::Boolean(true)));
         assert!(dir.is_dir());
+    }
+
+    fn string_value(value: &Value) -> String {
+        match value {
+            Value::String(text) => text.to_str().unwrap().to_owned(),
+            other => panic!("expected string, got {}", other.type_name()),
+        }
+    }
+
+    #[tokio::test]
+    async fn mkdtemp_creates_distinct_directories() {
+        let tmp = TempDir::new().unwrap();
+        let parent = tmp.path().to_str().unwrap();
+        let lua = Lua::new();
+        let mkdtemp = fs_fn(&lua, "mkdtemp");
+
+        let (first, first_err): (Value, Value) = mkdtemp.call_async(parent).await.unwrap();
+        let (second, second_err): (Value, Value) = mkdtemp.call_async(parent).await.unwrap();
+
+        assert_eq!(first_err, Value::Nil);
+        assert_eq!(second_err, Value::Nil);
+        let first = string_value(&first);
+        let second = string_value(&second);
+        let first_path = Path::new(&first);
+        let second_path = Path::new(&second);
+        assert!(first_path.is_absolute());
+        assert!(first_path.is_dir());
+        assert!(second_path.is_dir());
+        assert_ne!(first, second);
+        assert_eq!(first_path.parent(), Some(Path::new(parent)));
+        assert_eq!(second_path.parent(), Some(Path::new(parent)));
+    }
+
+    #[tokio::test]
+    async fn mkdtemp_applies_prefix_and_suffix() {
+        let tmp = TempDir::new().unwrap();
+        let lua = Lua::new();
+        let mkdtemp = fs_fn(&lua, "mkdtemp");
+        let opts = lua.create_table().unwrap();
+        opts.set("prefix", "owner-repo-pr1-").unwrap();
+        opts.set("suffix", "-end").unwrap();
+
+        let (value, err): (Value, Value) = mkdtemp
+            .call_async((tmp.path().to_str().unwrap(), opts))
+            .await
+            .unwrap();
+
+        assert_eq!(err, Value::Nil);
+        let created = string_value(&value);
+        let name = Path::new(&created).file_name().unwrap().to_str().unwrap();
+        assert!(name.starts_with("owner-repo-pr1-"), "{name}");
+        assert!(name.ends_with("-end"), "{name}");
+        assert!(name.len() > "owner-repo-pr1--end".len(), "{name}");
+        assert!(Path::new(&created).is_dir());
+    }
+
+    #[tokio::test]
+    async fn mkdtemp_missing_parent_without_parents_fails() {
+        let tmp = TempDir::new().unwrap();
+        let missing = tmp.path().join("missing");
+        let lua = Lua::new();
+        let mkdtemp = fs_fn(&lua, "mkdtemp");
+
+        let (value, err): (Value, Value) =
+            mkdtemp.call_async(missing.to_str().unwrap()).await.unwrap();
+
+        assert_eq!(value, Value::Nil);
+        assert!(matches!(err, Value::String(_)));
+        assert!(!missing.exists());
+    }
+
+    #[tokio::test]
+    async fn mkdtemp_with_parents_creates_nested_parent() {
+        let tmp = TempDir::new().unwrap();
+        let parent = tmp.path().join("a/b");
+        let lua = Lua::new();
+        let mkdtemp = fs_fn(&lua, "mkdtemp");
+        let opts = lua.create_table().unwrap();
+        opts.set("parents", true).unwrap();
+
+        let (value, err): (Value, Value) = mkdtemp
+            .call_async((parent.to_str().unwrap(), opts))
+            .await
+            .unwrap();
+
+        assert_eq!(err, Value::Nil);
+        let created = string_value(&value);
+        assert!(Path::new(&created).is_dir());
+        assert_eq!(
+            Path::new(&created).parent(),
+            Some(parent.as_path()),
+            "{created}"
+        );
+    }
+
+    #[tokio::test]
+    async fn mkdtemp_rejects_wrong_option_types() {
+        let tmp = TempDir::new().unwrap();
+        let lua = Lua::new();
+        let mkdtemp = fs_fn(&lua, "mkdtemp");
+
+        for key in ["prefix", "suffix", "parents"] {
+            let opts = lua.create_table().unwrap();
+            opts.set(key, 1).unwrap();
+
+            let error = mkdtemp
+                .call_async::<(Value, Value)>((tmp.path().to_str().unwrap(), opts))
+                .await
+                .unwrap_err();
+
+            assert!(error.to_string().contains(key), "{error}");
+        }
+        assert_eq!(
+            std::fs::read_dir(tmp.path()).unwrap().count(),
+            0,
+            "nothing should be created"
+        );
+    }
+
+    #[tokio::test]
+    async fn mkdtemp_rejects_path_components_in_name_options() {
+        let tmp = TempDir::new().unwrap();
+        let lua = Lua::new();
+        let mkdtemp = fs_fn(&lua, "mkdtemp");
+
+        for (key, value) in [
+            ("prefix", "/tmp/escape-"),
+            ("prefix", "../escape-"),
+            ("suffix", "/escape"),
+        ] {
+            let opts = lua.create_table().unwrap();
+            opts.set(key, value).unwrap();
+            opts.set("parents", true).unwrap();
+            let parent = tmp.path().join("missing");
+
+            let error = mkdtemp
+                .call_async::<(Value, Value)>((parent.to_str().unwrap(), opts))
+                .await
+                .unwrap_err();
+
+            assert!(error.to_string().contains(key), "{key}={value}: {error}");
+            assert!(!parent.exists(), "parents should not be created");
+        }
+        assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 0);
+    }
+
+    #[tokio::test]
+    async fn mkdtemp_requires_fs_write_permission() {
+        let tmp = TempDir::new().unwrap();
+        let lua = Lua::new();
+        let table =
+            create_fs_table(&lua, &PluginPermissions::denied(), Arc::from(TEST_PLUGIN)).unwrap();
+        let mkdtemp: mlua::Function = table.get("mkdtemp").unwrap();
+
+        let error = mkdtemp
+            .call_async::<(Value, Value)>(tmp.path().to_str().unwrap())
+            .await
+            .unwrap_err();
+
+        assert!(error.to_string().contains(FS_WRITE_PERMISSION));
+        assert_eq!(
+            std::fs::read_dir(tmp.path()).unwrap().count(),
+            0,
+            "nothing should be created"
+        );
     }
 
     #[tokio::test]

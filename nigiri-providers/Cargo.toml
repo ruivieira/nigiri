@@ -31,7 +31,7 @@ nigiri-config = { workspace = true }
 inventory = { workspace = true }
 jiff = { workspace = true }
 getrandom = { workspace = true }
-keyring = { workspace = true }
+keyring-core = { workspace = true }
 url = { workspace = true }
 percent-encoding = { workspace = true }
 toml = { workspace = true }
@@ -40,6 +40,15 @@ rustls = { workspace = true }
 rustls-native-certs = { workspace = true }
 rustls-platform-verifier = { workspace = true }
 webpki = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store = { workspace = true }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-native-keyring-store = { workspace = true }
+
+[target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dependencies]
+zbus-secret-service-keyring-store = { workspace = true }
 
 [dev-dependencies]
 insta = { workspace = true }

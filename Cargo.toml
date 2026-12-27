@@ -175,7 +175,10 @@ unicode-segmentation = "1"
 similar = { version = "3", features = ["inline", "unicode"] }
 jsonschema = { version = "0.64", default-features = false }
 jiff = { version = "1", default-features = false, features = ["std", "tz-system"] }
-keyring = "4"
+keyring-core = "1"
+apple-native-keyring-store = { version = "1", features = ["keychain"] }
+windows-native-keyring-store = "1"
+zbus-secret-service-keyring-store = { version = "2", features = ["crypto-rust"] }
 arboard = { version = "3", default-features = false, features = ["image-data"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 pin-project-lite = "0.2"

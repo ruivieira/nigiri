@@ -2,10 +2,11 @@ use std::env;
 use std::fs;
 use std::iter;
 use std::path::PathBuf;
+use std::sync::LazyLock;
 
 use base64::Engine;
 use indexmap::{IndexMap, IndexSet};
-use keyring::Entry;
+use keyring_core::Entry;
 use nigiri_storage::StateDir;
 use nigiri_storage::auth::{
     ProviderCredentials, delete_provider_credentials, load_provider_credentials,
@@ -85,10 +86,34 @@ fn discover_token(hints: &mut Vec<String>) -> Result<ProviderCredentials, AgentE
     })
 }
 
+static KEYRING_STORE: LazyLock<Result<(), keyring_core::Error>> = LazyLock::new(init_keyring_store);
+
+fn init_keyring_store() -> Result<(), keyring_core::Error> {
+    #[cfg(target_os = "macos")]
+    let store = apple_native_keyring_store::keychain::Store::new()?;
+    #[cfg(target_os = "windows")]
+    let store = windows_native_keyring_store::Store::new()?;
+    #[cfg(all(
+        unix,
+        not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+    ))]
+    let store = zbus_secret_service_keyring_store::Store::new()?;
+    #[cfg(all(any(unix, windows), not(any(target_os = "ios", target_os = "android"))))]
+    {
+        keyring_core::set_default_store(store);
+        Ok(())
+    }
+    #[cfg(not(all(any(unix, windows), not(any(target_os = "ios", target_os = "android")))))]
+    Err(keyring_core::Error::NoDefaultStore)
+}
+
 fn discover_keyring_token(
     configs: &[HostsConfig],
     hints: &mut Vec<String>,
 ) -> Option<(String, String)> {
+    if KEYRING_STORE.is_err() {
+        return None;
+    }
     for host in keyring_hosts(configs) {
         for account in keyring_accounts(configs, host) {
             let Ok(entry) = Entry::new(&format!("{KEYRING_SERVICE_PREFIX}{host}"), account) else {
@@ -97,7 +122,7 @@ fn discover_keyring_token(
             };
             match entry.get_password() {
                 Ok(raw) => return Some((decode_go_keyring(&raw), host.to_owned())),
-                Err(keyring::Error::NoEntry) => {}
+                Err(keyring_core::Error::NoEntry) => {}
                 Err(err) => {
                     warn!(
                         error = %err, host, account,

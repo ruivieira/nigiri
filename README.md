@@ -45,6 +45,10 @@ Lua and Python plugins convert JSON to [TOON](https://github.com/toon-format/spe
 
 Options are `cwd` (tilde-expanded), `env`, `tail` (default 1024), `timeout_ms` (default 30000), `stdout` (a path requiring `fs_write`, or `false` to discard) and `scope`. A timed-out process is killed before the error is returned. When `scope` is omitted it uses the active task if one owns jobs, otherwise `"plugin"`, so helpers also work outside a task. See the [`nigiri.fn.run` API reference](https://ruivieira.dev/nigiri/docs/lua-api.html#nigiri-fn-run).
 
+### Temporary directories
+
+`nigiri.fs.mkdtemp(parent, opts)` creates a uniquely named directory under `parent` atomically and returns its absolute path, or `nil` and an error. Two callers racing for the same name cannot both succeed. Options are `prefix` (default `"tmp-"`), `suffix` (both single filename fragments, with no path separators) and `parents` (create missing parent directories first). It requires `fs_write`. See the [`nigiri.fs.mkdtemp` API reference](https://ruivieira.dev/nigiri/docs/lua-api.html#nigiri-fs-mkdtemp).
+
 ### Plugins and tools
 
 * Python plugin runtime (`nigiri-python`), with an example in [`examples/python_plugins/hello.py`](examples/python_plugins/hello.py).

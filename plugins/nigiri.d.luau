@@ -102,6 +102,7 @@ declare nigiri: {
     rename: @checked (from: string, to: string) -> (true?, string?),
     rm: @checked (path: string, opts: any) -> (true?, string?),
     mkdir: @checked (path: string, opts: any) -> (true?, string?),
+    mkdtemp: @checked (parent: string, opts: any) -> (string?, string?),
     glob: @checked (pattern: any, opts: any) -> (any, string?),
     grep: @checked (pattern: string, opts: any) -> (any, string?, any),
     grep_count: @checked (pattern: string, opts: any) -> (any, string?),
