@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::env;
 use std::path::Path;
 use std::pin::pin;
@@ -17,7 +17,7 @@ use crate::api::util::command::{UiAction, ui_roundtrip, ui_send};
 use crate::api::util::convert::{TableExt, reject_unknown_fields};
 use crate::api::util::pair::{Pair, err_pair, pair, try_pair};
 use crate::jobs::{
-    CallbackUpdate, CallbackUpdates, JOB_NOT_FOUND_ERR, JobCommand, JobEvent, JobOwner,
+    CallbackUpdate, CallbackUpdates, JOB_NOT_FOUND_ERR, JobCommand, JobEvent, JobKill, JobOwner,
     JobSnapshot, JobSpec, MAX_TAIL_LINES, Redirect, STDIN_STREAM, deliver_job_event,
 };
 use crate::plugin_permissions::{Ceiling, Permission, PluginPermissions, require};
@@ -213,10 +213,9 @@ fn parse_redirect(
     grants: &PluginPermissions,
     context: &str,
 ) -> LuaResult<Redirect> {
-    let value = opts.get::<Value>(key)?;
-    if value.is_nil() {
+    let Some(value) = opts.opt::<Value>(key)? else {
         return Ok(Redirect::Capture);
-    }
+    };
     if has_callback {
         return Err(mlua::Error::runtime(format!(
             "{context}: {key} and on_{key} are mutually exclusive; tail the file from a second job to get both"
@@ -608,7 +607,7 @@ async fn jobwait(
     timeout_ms: Option<u64>,
 ) -> LuaResult<Pair<Table>> {
     let task_id = active_task_id(&lua);
-    match wait_for_job(&lua, &plugin, job_id, task_id, timeout_ms).await? {
+    match wait_for_job(&lua, &plugin, job_id, task_id, timeout_ms, None).await? {
         WaitOutcome::Exited(data) => wait_result(&lua, data),
         WaitOutcome::TimedOut => Ok(err_pair(JOB_WAIT_TIMEOUT_ERR)),
         WaitOutcome::Unknown => Ok(err_pair(JOB_UNWAITABLE_ERR)),
@@ -618,7 +617,8 @@ async fn jobwait(
 /// Run an argv once and wait for it to finish, answering its captured output
 /// and exit status. Unlike `jobstart` / `jobwait` this never returns a job id:
 /// it spawns the command without a shell, waits up to `timeout_ms`, and kills
-/// the process if it overruns.
+/// the process if it overruns. If the calling task is cancelled while parked,
+/// the process is still stopped when `timeout_ms` elapses.
 ///
 /// `argv` is required: a non-empty list of strings spawned without a shell, so
 /// nothing in it is read as a redirect, a pipe, or `$(...)`. A shell string is
@@ -719,15 +719,19 @@ async fn run(
     let started = with_jobs(&lua, |store| {
         let id = store.start(spec)?;
         store.set_tail(id, Some(tail));
-        Ok::<u32, String>(id)
+        let kill = store.kill_handle(id).expect("the job was just started");
+        Ok::<(u32, JobKill), String>((id, kill))
     });
-    let job_id = match started {
-        Ok(id) => id,
+    let (job_id, kill) = match started {
+        Ok(started) => started,
         Err(reason) => return Ok(err_pair(format!("could not start {binary}: {reason}"))),
     };
 
     let task_id = active_task_id(&lua);
-    let outcome = wait_for_job(&lua, &plugin, job_id, task_id, Some(timeout_ms)).await?;
+    let mut timeout = RunTimeout::new(kill, timeout_ms);
+    let outcome =
+        wait_for_job(&lua, &plugin, job_id, task_id, Some(timeout_ms), Some(tail)).await?;
+    timeout.disarm();
     match outcome {
         WaitOutcome::Exited(data) => {
             let ok = data.exit_code == 0;
@@ -805,6 +809,46 @@ fn parse_run_env(opts: &Table) -> LuaResult<Option<HashMap<String, String>>> {
     }
 }
 
+/// Stops a `run` job at its deadline even when cancellation drops the wait.
+/// Its `Drop` holds no `Lua` and makes no VM call, since a GC sweep can drop
+/// the enclosing coroutine.
+pub(crate) struct RunTimeout {
+    kill: Option<JobKill>,
+    deadline: tokio::time::Instant,
+}
+
+impl RunTimeout {
+    pub(crate) fn new(kill: JobKill, timeout_ms: u64) -> Self {
+        Self {
+            kill: Some(kill),
+            deadline: tokio::time::Instant::now() + Duration::from_millis(timeout_ms),
+        }
+    }
+
+    /// The wait finished on its own: the deadline no longer needs to fire.
+    pub(crate) fn disarm(&mut self) {
+        self.kill = None;
+    }
+}
+
+impl Drop for RunTimeout {
+    fn drop(&mut self) {
+        let Some(kill) = self.kill.take() else {
+            return;
+        };
+        let deadline = self.deadline;
+        match tokio::runtime::Handle::try_current() {
+            Ok(handle) => {
+                handle.spawn(async move {
+                    tokio::time::sleep_until(deadline).await;
+                    kill.kill();
+                });
+            }
+            Err(_) => kill.kill(),
+        }
+    }
+}
+
 /// What one wait collected from a job that finished.
 struct WaitData {
     stdout: Vec<String>,
@@ -819,6 +863,68 @@ enum WaitOutcome {
     Unknown,
 }
 
+/// Lines a wait collects. `jobwait` keeps every live line; `run` bounds each
+/// stream to its `tail` and accounts for lines dropped here.
+struct OutputCollector {
+    stdout: VecDeque<String>,
+    stderr: VecDeque<String>,
+    tail: Option<usize>,
+    truncated: bool,
+}
+
+impl OutputCollector {
+    fn new(snap: &JobSnapshot, tail: Option<usize>) -> Self {
+        let mut collector = Self {
+            stdout: VecDeque::new(),
+            stderr: VecDeque::new(),
+            tail,
+            truncated: snap.dropped_output,
+        };
+        for line in &snap.stdout_lines {
+            collector.push(true, line.clone());
+        }
+        for line in &snap.stderr_lines {
+            collector.push(false, line.clone());
+        }
+        collector
+    }
+
+    fn push(&mut self, stdout: bool, line: String) {
+        if let Some(cap) = self.tail {
+            if cap == 0 {
+                self.truncated = true;
+                return;
+            }
+            let lines = if stdout {
+                &mut self.stdout
+            } else {
+                &mut self.stderr
+            };
+            if lines.len() >= cap {
+                lines.pop_front();
+                self.truncated = true;
+            }
+            lines.push_back(line);
+        } else {
+            let lines = if stdout {
+                &mut self.stdout
+            } else {
+                &mut self.stderr
+            };
+            lines.push_back(line);
+        }
+    }
+
+    fn into_wait_data(self, exit_code: i32) -> WaitData {
+        WaitData {
+            stdout: self.stdout.into_iter().collect(),
+            stderr: self.stderr.into_iter().collect(),
+            exit_code,
+            truncated: self.truncated,
+        }
+    }
+}
+
 /// The wait loop `jobwait` and `run` share: deliver events (so callbacks and
 /// job completion run), collect stdout/stderr, and report the exit code.
 async fn wait_for_job(
@@ -827,17 +933,14 @@ async fn wait_for_job(
     job_id: u32,
     task_id: Option<u64>,
     timeout_ms: Option<u64>,
+    tail: Option<usize>,
 ) -> LuaResult<WaitOutcome> {
     let Some(snap) = with_jobs(lua, |store| store.snapshot(job_id, task_id, plugin)) else {
         return Ok(WaitOutcome::Unknown);
     };
+    let mut collector = OutputCollector::new(&snap, tail);
     if let Some(code) = snap.exit_code {
-        return Ok(WaitOutcome::Exited(WaitData {
-            stdout: snap.stdout_lines,
-            stderr: snap.stderr_lines,
-            exit_code: code,
-            truncated: snap.dropped_output,
-        }));
+        return Ok(WaitOutcome::Exited(collector.into_wait_data(code)));
     }
     let Some(mut lease) = with_jobs(lua, |store| store.lease_events(job_id, task_id, plugin))
     else {
@@ -849,9 +952,6 @@ async fn wait_for_job(
 
     // A pump delivers until the wait takes its lease, and only the tail
     // remembers those lines.
-    let mut stdout_lines = snap.stdout_lines;
-    let mut stderr_lines = snap.stderr_lines;
-
     let exit_code = loop {
         let event = tokio::select! {
             biased;
@@ -869,18 +969,13 @@ async fn wait_for_job(
             tracing::warn!(job_id, error = %strip_traceback(&e), "jobwait callback failed");
         }
         match event {
-            JobEvent::Stdout(line) => stdout_lines.push(line.text),
-            JobEvent::Stderr(line) => stderr_lines.push(line.text),
+            JobEvent::Stdout(line) => collector.push(true, line.text),
+            JobEvent::Stderr(line) => collector.push(false, line.text),
             JobEvent::Exit(code) => break code,
         }
     };
 
-    Ok(WaitOutcome::Exited(WaitData {
-        stdout: stdout_lines,
-        stderr: stderr_lines,
-        exit_code,
-        truncated: snap.dropped_output,
-    }))
+    Ok(WaitOutcome::Exited(collector.into_wait_data(exit_code)))
 }
 
 /// The single shape `jobwait` answers with, so its two paths cannot drift
@@ -1315,6 +1410,53 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
+    async fn run_ignores_a_nil_stdout_option() {
+        let lua = lua_with_run(PluginPermissions::trusted(), PluginPermissions::trusted());
+        lua.globals().set("NIL", Value::NULL).unwrap();
+        let (result, err): (Table, Option<String>) = lua
+            .load(r#"return f.run({ "sh", "-c", "printf kept" }, { stdout = NIL })"#)
+            .eval_async()
+            .await
+            .unwrap();
+        assert_eq!(err, None);
+        assert_eq!(result.get::<String>("stdout").unwrap(), "kept");
+        assert!(!result.get::<bool>("truncated").unwrap());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn run_keeps_only_the_requested_tail() {
+        let lua = lua_with_run(PluginPermissions::trusted(), PluginPermissions::trusted());
+        let (bounded, err): (Table, Option<String>) = lua
+            .load(r#"return f.run({ "sh", "-c", "printf 'a\nb\n'" }, { tail = 1 })"#)
+            .eval_async()
+            .await
+            .unwrap();
+        assert_eq!(err, None);
+        assert_eq!(bounded.get::<String>("stdout").unwrap(), "b");
+        assert!(bounded.get::<bool>("truncated").unwrap());
+
+        let (whole, err): (Table, Option<String>) = lua
+            .load(r#"return f.run({ "sh", "-c", "printf 'a\nb\n'" }, { tail = 2 })"#)
+            .eval_async()
+            .await
+            .unwrap();
+        assert_eq!(err, None);
+        assert_eq!(whole.get::<String>("stdout").unwrap(), "a\nb");
+        assert!(!whole.get::<bool>("truncated").unwrap());
+
+        let (disabled, err): (Table, Option<String>) = lua
+            .load(r#"return f.run({ "sh", "-c", "printf 'a\nb\n'" }, { tail = 0 })"#)
+            .eval_async()
+            .await
+            .unwrap();
+        assert_eq!(err, None);
+        assert_eq!(disabled.get::<String>("stdout").unwrap(), "");
+        assert!(disabled.get::<bool>("truncated").unwrap());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
     async fn run_redirects_stdout_to_a_file() {
         let dir = tempfile::TempDir::new().unwrap();
         let path = dir.path().join("out.txt");
@@ -1418,6 +1560,61 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         assert!(gone, "timed-out process {pid} is still alive");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn run_timeout_still_kills_after_the_wait_is_dropped() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let pid_path = dir.path().join("pid");
+        let grants = run_allowed();
+        let lua = lua_with_run(grants.clone(), grants);
+        let source = format!(
+            r#"return function() return f.run({{ "sh", "-c", "echo $$ > \"$1\"; exec sleep 60", "sh", {:?} }}, {{ timeout_ms = 500 }}) end"#,
+            pid_path.to_str().unwrap()
+        );
+        let start: Function = lua.load(source).eval().unwrap();
+        assert!(
+            start.call_async::<Value>(()).now_or_never().is_none(),
+            "run must park while the command sleeps"
+        );
+
+        let pid = {
+            let deadline = std::time::Instant::now() + Duration::from_secs(5);
+            loop {
+                if let Ok(text) = std::fs::read_to_string(&pid_path)
+                    && let Ok(pid) = text.trim().parse::<u32>()
+                {
+                    break pid;
+                }
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "the command never wrote its pid"
+                );
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+
+        let mut gone = false;
+        for _ in 0..200 {
+            let alive = std::process::Command::new("sh")
+                .arg("-c")
+                .arg(format!("kill -0 {pid}"))
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .unwrap()
+                .success();
+            if !alive {
+                gone = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(
+            gone,
+            "the process must still be killed at timeout_ms after cancellation"
+        );
     }
 
     #[cfg(unix)]

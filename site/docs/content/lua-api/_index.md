@@ -3304,7 +3304,8 @@ nigiri.fn.run({argv}, {opts?})
 Run an argv once and wait for it to finish, answering its captured output
 and exit status. Unlike `jobstart` / `jobwait` this never returns a job id:
 it spawns the command without a shell, waits up to `timeout_ms`, and kills
-the process if it overruns.
+the process if it overruns. If the calling task is cancelled while parked,
+the process is still stopped when `timeout_ms` elapses.
 
 `argv` is required: a non-empty list of strings spawned without a shell, so
 nothing in it is read as a redirect, a pipe, or `$(...)`. A shell string is

@@ -310,6 +310,13 @@ impl JobMeta {
         }
     }
 
+    fn kill_handle(&self) -> JobKill {
+        JobKill {
+            pid: self.pid,
+            reaped: Arc::clone(&self.reaped),
+        }
+    }
+
     fn record_line(&mut self, stdout: bool, line: &str) {
         let cap = self.tail_cap;
         if cap == 0 {
@@ -552,6 +559,19 @@ impl JobStore {
         {
             job.tail_cap = cap.min(MAX_TAIL_LINES);
         }
+    }
+
+    /// A handle that can kill {job_id}'s process group without the store or the
+    /// Lua VM, for a deadline that must outlive a dropped wait.
+    pub(crate) fn kill_handle(&self, job_id: u32) -> Option<JobKill> {
+        self.jobs.get(&job_id).map(JobMeta::kill_handle)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_reaped(&self, job_id: u32) -> bool {
+        self.jobs
+            .get(&job_id)
+            .is_some_and(|job| job.reaped.load(Ordering::Relaxed))
     }
 
     pub fn stdin_writer(
@@ -1298,28 +1318,44 @@ fn spawn_stdin_writer(mut stdin: impl AsyncWrite + Unpin + Send + 'static) -> St
 /// zombie, and a zombie group leader keeps its pid and pgid off the free list,
 /// so the group is still the right target. The flag carries no data of its
 /// own, hence `Relaxed`.
-fn kill_job(job: &JobMeta) {
-    if job.reaped.load(Ordering::Relaxed) {
-        return;
-    }
-    #[cfg(unix)]
-    {
-        use rustix::process::{Pid, Signal, kill_process_group};
-        if let Ok(raw) = i32::try_from(job.pid)
-            && let Some(pid) = Pid::from_raw(raw)
-        {
-            let _ = kill_process_group(pid, Signal::KILL);
+#[derive(Clone)]
+pub(crate) struct JobKill {
+    pid: u32,
+    reaped: Arc<AtomicBool>,
+}
+
+impl JobKill {
+    /// Kills the process group unless the job's task already reaped the child.
+    pub(crate) fn kill(&self) {
+        if self.reaped.load(Ordering::Relaxed) {
+            return;
         }
+        kill_process(self.pid);
     }
-    #[cfg(windows)]
+}
+
+fn kill_job(job: &JobMeta) {
+    job.kill_handle().kill();
+}
+
+#[cfg(unix)]
+fn kill_process(pid: u32) {
+    use rustix::process::{Pid, Signal, kill_process_group};
+    if let Ok(raw) = i32::try_from(pid)
+        && let Some(pid) = Pid::from_raw(raw)
     {
-        let _ = Command::new("taskkill")
-            .args(["/T", "/F", "/PID", &job.pid.to_string()])
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn();
+        let _ = kill_process_group(pid, Signal::KILL);
     }
+}
+
+#[cfg(windows)]
+fn kill_process(pid: u32) {
+    let _ = Command::new("taskkill")
+        .args(["/T", "/F", "/PID", &pid.to_string()])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
 }
 
 /// Fire the job's Lua callback for {event} (if any) and mark the job
