@@ -1004,6 +1004,21 @@ fn mkdtemp_string_opt(opts: Option<&Table>, key: &str) -> LuaResult<Option<Strin
     }
 }
 
+/// A prefix or suffix is filename text, not a path: separators, roots and
+/// platform prefixes would let `parent.join(name)` name a directory outside
+/// `parent`.
+fn check_mkdtemp_fragment(key: &str, value: &str) -> LuaResult<()> {
+    let mut components = Path::new(value).components();
+    let ordinary = matches!(components.next(), None | Some(Component::Normal(_)));
+    if ordinary && components.next().is_none() {
+        Ok(())
+    } else {
+        Err(mlua::Error::runtime(format!(
+            "mkdtemp: '{key}' must be a single filename fragment, got {value:?}"
+        )))
+    }
+}
+
 fn mkdtemp_bool_opt(opts: Option<&Table>, key: &str) -> LuaResult<Option<bool>> {
     match opts.opt::<Value>(key)? {
         None => Ok(None),
@@ -1020,7 +1035,7 @@ fn mkdtemp_bool_opt(opts: Option<&Table>, key: &str) -> LuaResult<Option<bool>> 
 /// name clash retries with a new name rather than checking first.
 ///
 /// @param parent string Directory under which to create the new directory.
-/// @param opts table? `prefix` (string, default "tmp-"): start of the directory name. `suffix` (string, default ""): end of the directory name. `parents` (boolean, default false): create missing parent directories first.
+/// @param opts table? `prefix` (string, default "tmp-"): start of the directory name. `suffix` (string, default ""): end of the directory name. Both must be single filename fragments with no path separators. `parents` (boolean, default false): create missing parent directories first.
 /// @return (string?, string?) Absolute path of the new directory, or nil plus an error message.
 /// @example
 /// local dir, err = nigiri.fs.mkdtemp("work", { prefix = "checkout-" })
@@ -1042,15 +1057,24 @@ async fn mkdtemp(_lua: Lua, parent: String, opts: Option<Table>) -> LuaResult<Pa
         }
         parents = mkdtemp_bool_opt(Some(opts), "parents")?.unwrap_or(false);
     }
+    check_mkdtemp_fragment("prefix", &prefix)?;
+    check_mkdtemp_fragment("suffix", &suffix)?;
+    if parent.to_str().is_none() {
+        return Ok(err_pair(
+            "mkdtemp: parent path is not valid UTF-8".to_owned(),
+        ));
+    }
     if parents && let Err(error) = tokio::fs::create_dir_all(&parent).await {
         return Ok(err_pair(error));
     }
     for _ in 0..MKDTEMP_ATTEMPTS {
         let name = format!("{prefix}{:016x}{suffix}", fastrand::u64(..));
         let candidate = parent.join(name);
+        let Some(path) = candidate.to_str().map(str::to_owned) else {
+            return Ok(err_pair("mkdtemp: path is not valid UTF-8".to_owned()));
+        };
         match tokio::fs::create_dir(&candidate).await {
             Ok(()) => {
-                let path = path_to_string(&candidate)?;
                 let _ = touched::<IoError>(candidate, Ok(())).await;
                 return Ok((Some(path), None));
             }
@@ -2935,6 +2959,33 @@ mod tests {
             0,
             "nothing should be created"
         );
+    }
+
+    #[tokio::test]
+    async fn mkdtemp_rejects_path_components_in_name_options() {
+        let tmp = TempDir::new().unwrap();
+        let lua = Lua::new();
+        let mkdtemp = fs_fn(&lua, "mkdtemp");
+
+        for (key, value) in [
+            ("prefix", "/tmp/escape-"),
+            ("prefix", "../escape-"),
+            ("suffix", "/escape"),
+        ] {
+            let opts = lua.create_table().unwrap();
+            opts.set(key, value).unwrap();
+            opts.set("parents", true).unwrap();
+            let parent = tmp.path().join("missing");
+
+            let error = mkdtemp
+                .call_async::<(Value, Value)>((parent.to_str().unwrap(), opts))
+                .await
+                .unwrap_err();
+
+            assert!(error.to_string().contains(key), "{key}={value}: {error}");
+            assert!(!parent.exists(), "parents should not be created");
+        }
+        assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 0);
     }
 
     #[tokio::test]

@@ -47,7 +47,7 @@ Options are `cwd` (tilde-expanded), `env`, `tail` (default 1024), `timeout_ms` (
 
 ### Temporary directories
 
-`nigiri.fs.mkdtemp(parent, opts)` creates a uniquely named directory under `parent` atomically and returns its absolute path, or `nil` and an error. Two callers racing for the same name cannot both succeed. Options are `prefix` (default `"tmp-"`), `suffix` and `parents` (create missing parent directories first). It requires `fs_write`. See the [`nigiri.fs.mkdtemp` API reference](https://ruivieira.dev/nigiri/docs/lua-api.html#nigiri-fs-mkdtemp).
+`nigiri.fs.mkdtemp(parent, opts)` creates a uniquely named directory under `parent` atomically and returns its absolute path, or `nil` and an error. Two callers racing for the same name cannot both succeed. Options are `prefix` (default `"tmp-"`), `suffix` (both single filename fragments, with no path separators) and `parents` (create missing parent directories first). It requires `fs_write`. See the [`nigiri.fs.mkdtemp` API reference](https://ruivieira.dev/nigiri/docs/lua-api.html#nigiri-fs-mkdtemp).
 
 ### Plugins and tools
 

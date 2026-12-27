@@ -4231,7 +4231,7 @@ Requires the `fs_write` [plugin permission](#plugin-permissions).
 **Parameters:**
 
 - `{parent}` (`string`) Directory under which to create the new directory.
-- `{opts?}` (`table?`) `prefix` (string, default "tmp-"): start of the directory name. `suffix` (string, default ""): end of the directory name. `parents` (boolean, default false): create missing parent directories first.
+- `{opts?}` (`table?`) `prefix` (string, default "tmp-"): start of the directory name. `suffix` (string, default ""): end of the directory name. Both must be single filename fragments with no path separators. `parents` (boolean, default false): create missing parent directories first.
 
 **Returns:** (`string?`, `string?`) Absolute path of the new directory, or nil plus an error message.
 
