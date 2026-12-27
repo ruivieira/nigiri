@@ -31,6 +31,7 @@ return {
   ["nigiri.fs.grep_count"] = true,
   ["nigiri.fs.metadata"] = true,
   ["nigiri.fs.mkdir"] = true,
+  ["nigiri.fs.mkdtemp"] = true,
   ["nigiri.fs.read"] = true,
   ["nigiri.fs.read_bytes"] = true,
   ["nigiri.fs.read_lines"] = true,

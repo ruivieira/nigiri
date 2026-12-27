@@ -13,6 +13,7 @@ Entries start at the maki fork (`maki-fork`). Upstream changes are synced from m
 - The `nigiri.json.to_toon` Lua API and `nigiri.api.to_toon` Python API convert JSON to TOON with the `toon-format` crate. Lua returns a `(toon, err)` pair, Python returns the string or raises `ValueError`, and a new guide covers both (#31).
 - `/tools` opens a searchable list of registered tools with a scrollable detail view showing description, source plugin, language, path, reach, audiences, kind, parameters and enabled state. Tool registrations record their language, file path or script command line, and the commands reference lists `/tools` (#32).
 - The `nigiri.fn.run(argv, opts)` Lua API runs a command from an argv list without a shell and waits for it to finish, returning `{ ok, exit_code, stdout, stderr, truncated }` plus `detail` on failure. Options cover `cwd`, `env`, `tail` (default 1024), `timeout_ms` (default 30000), `stdout` (a file path requiring `fs_write`, or `false`) and `scope`; a timed-out process is killed, and scope defaults to the active task when one owns jobs and otherwise to `"plugin"`. The Lua API reference and README document it.
+- The `nigiri.fs.mkdtemp(parent, opts)` Lua API creates a uniquely named directory under `parent` atomically, returning its absolute path or `nil` and an error. Options cover `prefix` (default `"tmp-"`), `suffix` and `parents` (create missing parent directories first); it requires `fs_write`. The Lua API reference and README document it.
 
 ## [0.0.2] - 2026-12-25
 

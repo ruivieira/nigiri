@@ -4216,6 +4216,34 @@ nigiri.fs.mkdir("a/b/c", { parents = true })
 
 ---
 
+### `nigiri.fs.mkdtemp()` {#nigiri-fs-mkdtemp}
+
+```lua
+nigiri.fs.mkdtemp({parent}, {opts?})
+```
+
+Create a uniquely named directory under {parent}. The directory is created
+directly, so two callers racing for the same name cannot both succeed; a
+name clash retries with a new name rather than checking first.
+
+Requires the `fs_write` [plugin permission](#plugin-permissions).
+
+**Parameters:**
+
+- `{parent}` (`string`) Directory under which to create the new directory.
+- `{opts?}` (`table?`) `prefix` (string, default "tmp-"): start of the directory name. `suffix` (string, default ""): end of the directory name. `parents` (boolean, default false): create missing parent directories first.
+
+**Returns:** (`string?`, `string?`) Absolute path of the new directory, or nil plus an error message.
+
+**Example:**
+
+```lua
+local dir, err = nigiri.fs.mkdtemp("work", { prefix = "checkout-" })
+if err then print("mkdtemp failed: " .. err) end
+```
+
+---
+
 ### `nigiri.fs.glob()` {#nigiri-fs-glob}
 
 ```lua

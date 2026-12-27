@@ -37,6 +37,7 @@ tracing = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true }
 strum = { workspace = true }
+fastrand = { workspace = true }
 futures = { workspace = true }
 pin-project-lite = { workspace = true }
 tree-sitter = { workspace = true }
@@ -79,7 +80,6 @@ rustix = { workspace = true }
 insta = { workspace = true }
 base64 = { workspace = true }
 criterion = { workspace = true }
-fastrand = { workspace = true }
 image = { workspace = true }
 jiff = { workspace = true }
 nigiri-agent = { workspace = true }
