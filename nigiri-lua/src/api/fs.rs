@@ -15,6 +15,7 @@ use mlua::{Buffer, Lua, Result as LuaResult, Table, Value};
 use nigiri_agent::tools::grep::{GrepParams, GrepResults, grep_count, grep_search};
 use nigiri_agent::{FileQuery, FileReader, Ranked};
 use nigiri_lua_macro::{lua_fn, lua_table};
+use nigiri_storage::paths::canonicalize_strict;
 use tokio::task::spawn_blocking;
 use tracing::warn;
 
@@ -685,6 +686,27 @@ fn normalize(_lua: &Lua, path: String) -> LuaResult<String> {
 #[lua_fn]
 fn abspath(_lua: &Lua, path: String) -> LuaResult<String> {
     path_to_string(&make_absolute(&path).map_err(mlua::Error::runtime)?)
+}
+
+/// Resolve {path} to its real path, following symlinks and normalising `.`
+/// and `..` segments. Unlike `normalize`, this touches the filesystem and the
+/// path must exist. `~/` is expanded. Returns nil plus an error message when
+/// the path is missing, a symlink cannot be resolved, or the result is not
+/// valid UTF-8.
+///
+/// @param path string Path to resolve. `~/` is expanded.
+/// @return (string?, string?) Canonical absolute path, or nil plus an error message.
+/// @example
+/// local real = nigiri.fs.realpath("src/../src")
+/// -- e.g. "/home/user/project/src"
+#[lua_fn(guard = FsRead)]
+async fn realpath(_lua: Lua, path: String) -> LuaResult<Pair<String>> {
+    let abs = try_pair!(make_absolute(&path));
+    let resolved = match spawn_blocking(move || canonicalize_strict(&abs)).await {
+        Ok(result) => try_pair!(result),
+        Err(e) => return Ok(err_pair(e)),
+    };
+    Ok(pair(path_to_string(&resolved)))
 }
 
 /// Return all ancestor directories of {path}, from the immediate parent up to the root.
@@ -1669,7 +1691,7 @@ lua_table! {
     /// ```
     "nigiri.fs" => pub(crate) fn create_fs_table(perms: &PluginPermissions, plugin: Arc<str>), DOCS [
         read(perms), read_bytes(perms), read_lines(perms), metadata(perms), dirname, basename,
-        joinpath, normalize, abspath, parents, root(perms), relpath, ext,
+        joinpath, normalize, abspath, realpath(perms), parents, root(perms), relpath, ext,
         dir(perms), write(perms), append(perms), atomic_write(perms), rename(perms),
         rm(perms), mkdir(perms), mkdtemp(perms), glob(perms), grep(perms), grep_counts(perms), fuzzy_files(perms, plugin),
     ]
@@ -2336,6 +2358,112 @@ mod tests {
             .await
             .unwrap();
         assert!(matches!(nil, mlua::Value::Nil));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn realpath_resolves_symlinked_path() {
+        let tmp = TempDir::new().unwrap();
+        let real = tmp.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+        let link = tmp.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+
+        let lua = Lua::new();
+        let realpath = fs_fn(&lua, "realpath");
+        let (resolved, err): (String, mlua::Value) =
+            realpath.call_async(link.to_str().unwrap()).await.unwrap();
+
+        assert!(matches!(err, mlua::Value::Nil));
+        assert_eq!(
+            resolved,
+            canonicalize_strict(&real).unwrap().to_str().unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn realpath_resolves_relative_and_dot_segments() {
+        let cwd = std::env::current_dir().unwrap();
+        let expected_cwd = canonicalize_strict(&cwd).unwrap();
+
+        let tmp = TempDir::new().unwrap();
+        let target = tmp.path().join("target");
+        std::fs::create_dir(&target).unwrap();
+        std::fs::create_dir(tmp.path().join("sub")).unwrap();
+        let with_dotdot = tmp.path().join("sub/../target");
+
+        let lua = Lua::new();
+        let realpath = fs_fn(&lua, "realpath");
+        let (from_dot, err): (String, mlua::Value) = realpath.call_async(".").await.unwrap();
+        assert!(matches!(err, mlua::Value::Nil));
+        assert_eq!(from_dot, expected_cwd.to_str().unwrap());
+
+        let (resolved, err): (String, mlua::Value) = realpath
+            .call_async(with_dotdot.to_str().unwrap())
+            .await
+            .unwrap();
+        assert!(matches!(err, mlua::Value::Nil));
+        assert_eq!(
+            resolved,
+            canonicalize_strict(&target).unwrap().to_str().unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn realpath_expands_tilde() {
+        let expected = canonicalize_strict(&expand_tilde("~")).unwrap();
+        let lua = Lua::new();
+        let realpath = fs_fn(&lua, "realpath");
+        let (resolved, err): (String, mlua::Value) = realpath.call_async("~").await.unwrap();
+
+        assert!(matches!(err, mlua::Value::Nil));
+        assert_eq!(resolved, expected.to_str().unwrap());
+    }
+
+    #[tokio::test]
+    async fn realpath_missing_path_returns_nil_err() {
+        let tmp = TempDir::new().unwrap();
+        let missing = tmp.path().join("missing");
+        let lua = Lua::new();
+        let realpath = fs_fn(&lua, "realpath");
+        let (val, err): (mlua::Value, mlua::Value) = realpath
+            .call_async(missing.to_str().unwrap())
+            .await
+            .unwrap();
+
+        assert_eq!(val, mlua::Value::Nil);
+        assert!(matches!(err, mlua::Value::String(_)));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn realpath_dangling_symlink_returns_nil_err() {
+        let tmp = TempDir::new().unwrap();
+        let link = tmp.path().join("dangling");
+        std::os::unix::fs::symlink(tmp.path().join("no_such_target"), &link).unwrap();
+        let lua = Lua::new();
+        let realpath = fs_fn(&lua, "realpath");
+        let (val, err): (mlua::Value, mlua::Value) =
+            realpath.call_async(link.to_str().unwrap()).await.unwrap();
+
+        assert_eq!(val, mlua::Value::Nil);
+        assert!(matches!(err, mlua::Value::String(_)));
+    }
+
+    #[tokio::test]
+    async fn realpath_requires_fs_read_permission() {
+        let tmp = TempDir::new().unwrap();
+        let lua = Lua::new();
+        let table =
+            create_fs_table(&lua, &PluginPermissions::denied(), Arc::from(TEST_PLUGIN)).unwrap();
+        let realpath: mlua::Function = table.get("realpath").unwrap();
+
+        let error = realpath
+            .call_async::<(Value, Value)>(tmp.path().to_str().unwrap())
+            .await
+            .unwrap_err();
+
+        assert!(error.to_string().contains("fs_read"));
     }
 
     #[cfg(unix)]

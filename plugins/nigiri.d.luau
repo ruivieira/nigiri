@@ -91,6 +91,7 @@ declare nigiri: {
     joinpath: @checked (...string) -> (string),
     normalize: @checked (path: string) -> (string),
     abspath: @checked (path: string) -> (string),
+    realpath: @checked (path: string) -> (string?, string?),
     parents: @checked (path: string) -> (any),
     root: @checked (source: string, marker: any) -> (string?, string?),
     relpath: @checked (base: string, target: string) -> (string),

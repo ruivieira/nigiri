@@ -49,6 +49,10 @@ Options are `cwd` (tilde-expanded), `env`, `tail` (default 1024), `timeout_ms` (
 
 `nigiri.fs.mkdtemp(parent, opts)` creates a uniquely named directory under `parent` atomically and returns its absolute path, or `nil` and an error. Two callers racing for the same name cannot both succeed. Options are `prefix` (default `"tmp-"`), `suffix` (both single filename fragments, with no path separators) and `parents` (create missing parent directories first). It requires `fs_write`. See the [`nigiri.fs.mkdtemp` API reference](https://ruivieira.dev/nigiri/docs/lua-api.html#nigiri-fs-mkdtemp).
 
+### Path resolution
+
+`nigiri.fs.realpath(path)` resolves a path to its canonical absolute form, following symlinks and normalising `.` and `..` segments. It expands `~/`, requires the path to exist, and needs `fs_read`. Unlike `nigiri.fs.normalize`, which works on the string alone, it touches the filesystem. A missing path, unresolvable symlink or non-UTF-8 result returns `nil` and an error. See the [`nigiri.fs.realpath` API reference](https://ruivieira.dev/nigiri/docs/lua-api.html#nigiri-fs-realpath).
+
 ### Plugins and tools
 
 * Python plugin runtime (`nigiri-python`), with an example in [`examples/python_plugins/hello.py`](examples/python_plugins/hello.py).

@@ -3918,6 +3918,35 @@ nigiri.fs.abspath("src/main.rs") -- "/home/user/project/src/main.rs"
 
 ---
 
+### `nigiri.fs.realpath()` {#nigiri-fs-realpath}
+
+```lua
+nigiri.fs.realpath({path})
+```
+
+Resolve {path} to its real path, following symlinks and normalising `.`
+and `..` segments. Unlike `normalize`, this touches the filesystem and the
+path must exist. `~/` is expanded. Returns nil plus an error message when
+the path is missing, a symlink cannot be resolved, or the result is not
+valid UTF-8.
+
+Requires the `fs_read` [plugin permission](#plugin-permissions).
+
+**Parameters:**
+
+- `{path}` (`string`) Path to resolve. `~/` is expanded.
+
+**Returns:** (`string?`, `string?`) Canonical absolute path, or nil plus an error message.
+
+**Example:**
+
+```lua
+local real = nigiri.fs.realpath("src/../src")
+-- e.g. "/home/user/project/src"
+```
+
+---
+
 ### `nigiri.fs.parents()` {#nigiri-fs-parents}
 
 ```lua

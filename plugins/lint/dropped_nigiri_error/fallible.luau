@@ -35,6 +35,7 @@ return {
   ["nigiri.fs.read"] = true,
   ["nigiri.fs.read_bytes"] = true,
   ["nigiri.fs.read_lines"] = true,
+  ["nigiri.fs.realpath"] = true,
   ["nigiri.fs.rename"] = true,
   ["nigiri.fs.rm"] = true,
   ["nigiri.fs.root"] = true,
