@@ -15,6 +15,7 @@ crossterm = { workspace = true }
 nigiri-agent = { workspace = true }
 nigiri-config = { workspace = true }
 nigiri-db = { workspace = true }
+nigiri-git = { workspace = true }
 nigiri-highlight = { workspace = true }
 nigiri-interpreter = { workspace = true }
 nigiri-lua-macro = { workspace = true }

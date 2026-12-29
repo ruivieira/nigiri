@@ -9,6 +9,7 @@ pub(crate) mod db;
 pub(crate) mod env;
 pub(crate) mod r#fn;
 pub(crate) mod fs;
+pub(crate) mod git;
 pub(crate) mod image;
 pub(crate) mod interpreter;
 pub(crate) mod json;
@@ -17,6 +18,7 @@ pub(crate) mod log;
 pub(crate) mod memory;
 pub(crate) mod model;
 pub(crate) mod net;
+pub(crate) mod net_addr;
 pub(crate) mod options;
 pub(crate) mod pack;
 pub(crate) mod plan;
@@ -106,6 +108,10 @@ pub(crate) fn create_nigiri_global(
     nigiri.set(
         "db",
         db::create_db_table(lua, permissions, reach.clone(), db)?,
+    )?;
+    nigiri.set(
+        "git",
+        git::create_git_table(lua, permissions, reach.clone())?,
     )?;
     nigiri.set(
         "treesitter",

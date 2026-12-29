@@ -2,14 +2,12 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::error::Error as StdError;
 use std::io;
-use std::net::{IpAddr, Ipv4Addr, Shutdown, SocketAddr};
+use std::net::{IpAddr, Shutdown, SocketAddr};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
-use arc_swap::ArcSwap;
 use mlua::{Lua, LuaString, Result as LuaResult, Table, UserDataRef, Value as LuaValue};
-use nigiri_config::split_host_port;
 use nigiri_lua_macro::{lua_class, lua_fn, lua_table};
 use nigiri_providers::headers::parse_headers;
 use nigiri_providers::http::{
@@ -29,6 +27,8 @@ use tokio::time::timeout;
 use url::Url;
 
 use crate::api::fs::MAX_READ_BYTES;
+pub use crate::api::net_addr::set_allowed_private_hosts;
+use crate::api::net_addr::{ALLOWLIST_HINT, HostAllowlist, is_private_ip};
 use crate::api::util::convert::{TableExt, bytes_arg};
 use crate::api::util::pair::{Pair, err_pair, try_pair};
 
@@ -36,6 +36,13 @@ use crate::plugin_permissions::{NetEgress, PluginPermissions};
 
 #[cfg(unix)]
 pub(crate) mod unix;
+
+thread_local! {
+    /// Cancelling a plugin's tasks on unload misses a conn it keeps in a plain
+    /// variable, so we remember every conn here. The refs are weak, so the GC
+    /// can still close a dropped conn before that.
+    static PLUGIN_CONNS: RefCell<HashMap<Arc<str>, Vec<Weak<ConnState>>>> = RefCell::default();
+}
 
 #[cfg(unix)]
 use tokio::net::UnixStream;
@@ -71,7 +78,6 @@ const INVALID_LINE_MATCH: &str = "invalid line_match";
 /// Reads: no body when the caller gave none, and a 301-303 keeps their method.
 const BODYLESS_METHODS: &[&str] = &[GET, "HEAD"];
 const HEADER_VALUE_SEPARATOR: &str = ", ";
-const ALLOWLIST_HINT: &str = "add it to `net.allowed_private_hosts` in your init.lua to allow it";
 const UNDECLARED_HOST_HINT: &str = "add it to `net_hosts` under `[permissions]` in plugin.toml";
 const CONNECT_NEEDS_NET_HOSTS: &str = "blocked: nigiri.net.connect only reaches hosts listed in `net_hosts`, and this plugin lists none";
 const DEFAULT_CONNECT_TIMEOUT_SECS: u64 = 10;
@@ -81,16 +87,6 @@ const MAX_CONNECT_TIMEOUT_SECS: u64 = 60;
 const READ_CHUNK: usize = 64 * 1024;
 const READ_IN_PROGRESS: &str = "read already in progress";
 const CONN_CLOSED: &str = "connection closed";
-/// Reserved IPv4 ranges the standard library has no predicate for. Carrier
-/// grade NAT is the one that bites: Alibaba Cloud parks its instance metadata
-/// service on it at 100.100.100.200. Then protocol assignments, benchmarking,
-/// and everything from 240.0.0.0 up, which takes in the broadcast address.
-const RESERVED_V4_NETS: [(Ipv4Addr, u8); 4] = [
-    (Ipv4Addr::new(100, 64, 0, 0), 10),
-    (Ipv4Addr::new(192, 0, 0, 0), 24),
-    (Ipv4Addr::new(198, 18, 0, 0), 15),
-    (Ipv4Addr::new(240, 0, 0, 0), 4),
-];
 /// Credentials handed to one authority are not for whoever it redirects us to.
 /// The same set reqwest scrubs when it follows a redirect itself.
 const CROSS_AUTHORITY_HEADERS: [&str; 5] = [
@@ -100,116 +96,6 @@ const CROSS_AUTHORITY_HEADERS: [&str; 5] = [
     "proxy-authorization",
     "www-authenticate",
 ];
-
-/// Hosts the user marked as safe to reach on a private address, from
-/// `net.allowed_private_hosts`. Process-wide because the guard sits far below
-/// the config: every `nigiri.net` call, in any plugin, on any Lua thread, reads
-/// the same list, and `/reload` swaps it.
-static ALLOWED_PRIVATE_HOSTS: LazyLock<ArcSwap<HostAllowlist>> = LazyLock::new(ArcSwap::default);
-
-thread_local! {
-    /// Cancelling a plugin's tasks on unload misses a conn it keeps in a plain
-    /// variable, so we remember every conn here. The refs are weak, so the GC
-    /// can still close a dropped conn before that.
-    static PLUGIN_CONNS: RefCell<HashMap<Arc<str>, Vec<Weak<ConnState>>>> = RefCell::default();
-}
-
-/// Applies `net.allowed_private_hosts`. Entries that parse as neither a host,
-/// a `host:port`, nor a CIDR range are dropped with a warning.
-pub fn set_allowed_private_hosts(entries: &[String]) {
-    ALLOWED_PRIVATE_HOSTS.store(Arc::new(HostAllowlist::parse(entries)));
-}
-
-/// Split by how far a rule may be trusted: a name only ever answers for the
-/// host written in the URL, a range answers for resolved addresses too.
-#[derive(Debug, Default)]
-struct HostAllowlist {
-    /// Name and the port it is pinned to, `None` for any port.
-    names: Vec<(String, Option<u16>)>,
-    /// Network address, prefix length, and port as above.
-    nets: Vec<(IpAddr, u8, Option<u16>)>,
-}
-
-impl HostAllowlist {
-    fn parse(entries: &[String]) -> Self {
-        let mut list = Self::default();
-        for entry in entries {
-            if list.add(entry.trim()).is_none() {
-                tracing::warn!(
-                    entry,
-                    "ignoring unparseable net.allowed_private_hosts entry"
-                );
-            }
-        }
-        list
-    }
-
-    fn add(&mut self, entry: &str) -> Option<()> {
-        if let Some((addr, prefix)) = entry.split_once('/') {
-            let addr: IpAddr = addr.parse().ok()?;
-            let prefix = prefix.parse().ok().filter(|p| *p <= address_bits(addr))?;
-            self.nets.push((addr, prefix, None));
-            return Some(());
-        }
-        let (host, port) = split_host_port(entry)?;
-        match host.parse::<IpAddr>() {
-            Ok(addr) => self.nets.push((addr, address_bits(addr), port)),
-            Err(_) => self.names.push((host.to_string(), port)),
-        }
-        Some(())
-    }
-
-    /// Answers for the host in the URL, before any DNS lookup: a name the user
-    /// wrote is trusted whatever it resolves to.
-    fn allows_host(&self, host: &str, port: u16) -> bool {
-        self.names
-            .iter()
-            .any(|(name, allowed)| port_matches(*allowed, port) && name.eq_ignore_ascii_case(host))
-            || host.parse().is_ok_and(|ip| self.allows_ip(ip, port))
-    }
-
-    /// Once DNS has spoken only the ranges count, so a name the user did not
-    /// write cannot borrow another name's exemption, though it is let through
-    /// when it resolves into a range the user opened.
-    fn allows_ip(&self, ip: IpAddr, port: u16) -> bool {
-        self.nets.iter().any(|(net, prefix, allowed)| {
-            port_matches(*allowed, port) && ip_in_net(ip, *net, *prefix)
-        })
-    }
-}
-
-fn port_matches(allowed: Option<u16>, port: u16) -> bool {
-    allowed.is_none_or(|allowed| allowed == port)
-}
-
-/// Width of the address, which is also the prefix of a rule naming one host.
-fn address_bits(ip: IpAddr) -> u8 {
-    if ip.is_ipv4() { 32 } else { 128 }
-}
-
-/// An IPv4 range also covers the `::ffff:` spelling of an address in it, while
-/// an IPv6 range never covers IPv4.
-fn ip_in_net(ip: IpAddr, net: IpAddr, prefix: u8) -> bool {
-    match (ip, net) {
-        (IpAddr::V4(ip), IpAddr::V4(net)) => {
-            leading_bits_match(ip.to_bits().into(), net.to_bits().into(), prefix, u32::BITS)
-        }
-        (IpAddr::V6(ip), IpAddr::V6(net)) => {
-            leading_bits_match(ip.to_bits(), net.to_bits(), prefix, u128::BITS)
-        }
-        (IpAddr::V6(ip), IpAddr::V4(_)) => ip
-            .to_ipv4_mapped()
-            .is_some_and(|ip| ip_in_net(ip.into(), net, prefix)),
-        (IpAddr::V4(_), IpAddr::V6(_)) => false,
-    }
-}
-
-/// `add` refuses a prefix longer than the address, so the shift stays in
-/// range, and a `/0` gets its own answer because shifting by the full width
-/// would panic.
-fn leading_bits_match(ip: u128, net: u128, prefix: u8, width: u32) -> bool {
-    prefix == 0 || (ip ^ net) >> (width - u32::from(prefix)) == 0
-}
 
 /// Whether the proxy a URL goes through resolves the host name instead of us.
 /// Sandboxes like nono block DNS and only let traffic out through their
@@ -444,7 +330,7 @@ async fn connect(
     opts: Option<Table>,
 ) -> LuaResult<Pair<Conn>> {
     let secs = connect_timeout_secs(opts.as_ref())?;
-    let allowed = ALLOWED_PRIVATE_HOSTS.load_full();
+    let allowed = crate::api::net_addr::load_private_allowlist();
     let stream = try_pair!(
         timeout(
             Duration::from_secs(secs),
@@ -793,7 +679,7 @@ async fn extract_request_params(
     egress: NetEgress,
     opts: Option<&Table>,
 ) -> Result<RequestParams, String> {
-    let allowed = ALLOWED_PRIVATE_HOSTS.load_full();
+    let allowed = crate::api::net_addr::load_private_allowlist();
     let (url, route) = vet(url, &allowed, &egress).await?;
 
     let method = opts
@@ -1105,7 +991,7 @@ pub(crate) async fn provider_get(
     headers: Vec<(String, String)>,
     egress: NetEgress,
 ) -> Result<ResponseData, NetError> {
-    let allowed = ALLOWED_PRIVATE_HOSTS.load_full();
+    let allowed = crate::api::net_addr::load_private_allowlist();
     let (url, route) = vet(url, &allowed, &egress).await?;
     do_request(RequestParams {
         url,
@@ -1123,7 +1009,7 @@ pub(crate) async fn provider_get(
 }
 
 async fn do_request(mut params: RequestParams) -> Result<ResponseData, NetError> {
-    let allowed = ALLOWED_PRIVATE_HOSTS.load_full();
+    let allowed = crate::api::net_addr::load_private_allowlist();
     let client = pooled_client(&params).await?;
     let mut response = send_with_retries(&client, &params).await?;
 
@@ -1332,45 +1218,6 @@ async fn check_ssrf(
         }))
 }
 
-fn is_private_ip(ip: &IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => {
-            v4.is_loopback()
-                || v4.is_private()
-                || v4.is_link_local()
-                || v4.is_unspecified()
-                || is_reserved_v4(*v4)
-        }
-        IpAddr::V6(v6) => {
-            if v6.is_loopback() || v6.is_unspecified() {
-                return true;
-            }
-            if let Some(v4) = v6.to_ipv4_mapped() {
-                return is_private_ip(&IpAddr::V4(v4));
-            }
-            if let Some(v4) = v6.to_ipv4() {
-                return is_private_ip(&IpAddr::V4(v4));
-            }
-            let bytes = v6.octets();
-            // fe80::/10 link-local and fec0::/10 site-local. Site-local was
-            // deprecated rather than withdrawn, and stacks still route it.
-            if bytes[0] == 0xfe && matches!(bytes[1] & 0xc0, 0x80 | 0xc0) {
-                return true;
-            }
-            if bytes[0] & 0xfe == 0xfc {
-                return true;
-            }
-            false
-        }
-    }
-}
-
-fn is_reserved_v4(v4: Ipv4Addr) -> bool {
-    RESERVED_V4_NETS
-        .iter()
-        .any(|(net, prefix)| ip_in_net(v4.into(), (*net).into(), *prefix))
-}
-
 /// An allowlisted host keeps plain `http://`, because the local services
 /// people put on that list rarely have a certificate.
 ///
@@ -1396,6 +1243,8 @@ fn validate_and_upgrade_url(url: &str, allowed: &HostAllowlist) -> Result<String
 
 #[cfg(test)]
 mod tests {
+    use std::net::Ipv4Addr;
+
     use super::*;
     use crate::plugin_permissions::PluginPermissions;
     use nigiri_providers::headers::HeaderError;
@@ -2157,7 +2006,7 @@ mod tests {
         let mut params = extract_request_params(PUBLIC_URL, declared(hosts), None)
             .await
             .unwrap();
-        let allowlist = ALLOWED_PRIVATE_HOSTS.load_full();
+        let allowlist = crate::api::net_addr::load_private_allowlist();
 
         let hop = params
             .follow_redirect(MOVED, OTHER_PUBLIC_URL, &allowlist)

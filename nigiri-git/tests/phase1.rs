@@ -1,0 +1,414 @@
+mod common;
+
+use std::sync::Arc;
+
+use common::*;
+use nigiri_git::{
+    ConfigScope, DiscoverOptions, FetchOptions, InitOptions, LsRemoteOptions, ObjectFormat,
+    OpenOptions, StatusOptions, UntrackedMode,
+};
+
+fn policy() -> Arc<dyn nigiri_git::AccessPolicy> {
+    Arc::new(TestPolicy::default())
+}
+
+#[test]
+fn open_discover_and_identity() {
+    let dir = tmpdir();
+    let repo_dir = dir.path().join("repo");
+    init_repo(&repo_dir, false);
+    let repo = nigiri_git::repo::open(&repo_dir, &OpenOptions::default()).unwrap();
+    let root = repo.root().unwrap();
+    assert_eq!(root, repo_path(&repo_dir));
+    assert!(repo.git_dir().unwrap().ends_with(".git"));
+    let head = repo.head().unwrap();
+    assert_eq!(head.to_string(), git(&repo_dir, &["rev-parse", "HEAD"]));
+    assert_eq!(repo.current_branch().unwrap().as_deref(), Some("main"));
+    assert_eq!(repo.object_format().unwrap(), "sha1");
+    let nested = repo_dir.join("a/b");
+    std::fs::create_dir_all(&nested).unwrap();
+    let discovered = nigiri_git::discover(&nested, &DiscoverOptions::default()).unwrap();
+    assert_eq!(discovered.root().unwrap(), repo_path(&repo_dir));
+    let ceiling = nigiri_git::discover(
+        &nested,
+        &DiscoverOptions {
+            ceiling_dirs: vec![repo_dir.clone()],
+            cross_fs: false,
+        },
+    );
+    // Ceiling directory itself is ignored as a repository location; discovery must fail.
+    assert!(ceiling.is_err());
+}
+
+#[test]
+fn init_branch_bare_and_sha256() {
+    let dir = tmpdir();
+    let repo_dir = dir.path().join("new");
+    let repo = nigiri_git::init(
+        &repo_dir,
+        &InitOptions {
+            bare: false,
+            initial_branch: Some("trunk".into()),
+            object_format: Some(ObjectFormat::Sha256),
+        },
+    )
+    .unwrap();
+    assert_eq!(repo.object_format().unwrap(), "sha256");
+    assert_eq!(repo.current_branch().unwrap().as_deref(), Some("trunk"));
+    assert!(repo.head().is_err());
+    let bare_dir = dir.path().join("bare.git");
+    let bare = nigiri_git::init(
+        &bare_dir,
+        &InitOptions {
+            bare: true,
+            initial_branch: Some("main".into()),
+            object_format: Some(ObjectFormat::Sha1),
+        },
+    )
+    .unwrap();
+    assert!(bare.root().is_err());
+    assert_eq!(bare.object_format().unwrap(), "sha1");
+    // Reject a non-directory path.
+    let file = dir.path().join("file");
+    std::fs::write(&file, "x").unwrap();
+    assert!(nigiri_git::init(&file, &InitOptions::default()).is_err());
+}
+
+#[test]
+fn rev_parse_refs_ancestry_and_sha256_oids() {
+    for sha256 in [false, true] {
+        let dir = tmpdir();
+        let repo_dir = dir.path().join("repo");
+        init_repo(&repo_dir, sha256);
+        let repo = nigiri_git::repo::open(&repo_dir, &OpenOptions::default()).unwrap();
+        let first = git(&repo_dir, &["rev-parse", "HEAD"]);
+        let expected_len = if sha256 { 64 } else { 40 };
+        assert_eq!(first.len(), expected_len);
+        assert_eq!(repo.rev_parse("HEAD", &Default::default()).unwrap(), first);
+        assert_eq!(
+            repo.rev_parse(
+                "HEAD",
+                &nigiri_git::RevParseOptions {
+                    short: Some(7),
+                    ..Default::default()
+                }
+            )
+            .unwrap()
+            .len(),
+            7
+        );
+        let second = commit_file(&repo_dir, "b.txt", "two\n", "second");
+        assert_eq!(repo.head().unwrap().to_string(), second);
+        assert_eq!(repo.ref_oid("refs/heads/main").unwrap(), second);
+        assert!(repo.ref_exists("refs/heads/main").unwrap());
+        assert!(!repo.ref_exists("refs/heads/nope").unwrap());
+        assert!(repo.branch_exists("main").unwrap());
+        assert!(!repo.branch_exists("nope").unwrap());
+        assert_eq!(repo.branches(false).unwrap(), vec!["main".to_string()]);
+        assert_eq!(repo.merge_base("HEAD", "HEAD").unwrap(), second);
+        assert!(repo.is_ancestor(&first, &second).unwrap());
+        assert!(!repo.is_ancestor(&second, &first).unwrap());
+        let ab = repo.ahead_behind("HEAD", &first).unwrap();
+        assert_eq!(ab.ahead, 1);
+        assert_eq!(ab.behind, 0);
+        // Option-like revisions are rejected.
+        assert!(repo.rev_parse("--all", &Default::default()).is_err());
+        // Wrong-format OID is rejected.
+        let wrong = if sha256 {
+            "a".repeat(40)
+        } else {
+            "a".repeat(64)
+        };
+        assert!(repo.rev_parse(&wrong, &Default::default()).is_err());
+    }
+}
+
+#[test]
+fn status_matches_porcelain() {
+    let dir = tmpdir();
+    let repo_dir = dir.path().join("repo");
+    init_repo(&repo_dir, false);
+    git_file(&repo_dir, ".gitignore", "ignored.txt\n");
+    git(&repo_dir, &["add", ".gitignore"]);
+    git(&repo_dir, &["commit", "-m", "ignore"]);
+    std::fs::write(repo_dir.join("a.txt"), "changed\n").unwrap();
+    std::fs::write(repo_dir.join("staged.txt"), "staged\n").unwrap();
+    git(&repo_dir, &["add", "staged.txt"]);
+    std::fs::write(repo_dir.join("untracked.txt"), "u\n").unwrap();
+    std::fs::write(repo_dir.join("ignored.txt"), "i\n").unwrap();
+    let repo = nigiri_git::repo::open(&repo_dir, &OpenOptions::default()).unwrap();
+    let status = repo
+        .status(&StatusOptions {
+            untracked: UntrackedMode::All,
+            ignored: false,
+            paths: vec![],
+        })
+        .unwrap();
+    let paths: Vec<_> = status.entries.iter().map(|e| e.path.as_str()).collect();
+    assert!(paths.contains(&"a.txt"));
+    assert!(paths.contains(&"staged.txt"));
+    assert!(paths.contains(&"untracked.txt"));
+    assert!(!paths.contains(&"ignored.txt"));
+    let a = status.entries.iter().find(|e| e.path == "a.txt").unwrap();
+    assert_eq!((a.index, a.worktree), (None, Some('M')));
+    let s = status
+        .entries
+        .iter()
+        .find(|e| e.path == "staged.txt")
+        .unwrap();
+    assert_eq!((s.index, s.worktree), (Some('A'), None));
+    let u = status
+        .entries
+        .iter()
+        .find(|e| e.path == "untracked.txt")
+        .unwrap();
+    assert_eq!((u.index, u.worktree), (None, Some('?')));
+    assert!(!status.clean);
+    let untracked_no = repo
+        .is_clean(&StatusOptions {
+            untracked: UntrackedMode::No,
+            ignored: false,
+            paths: vec![],
+        })
+        .unwrap();
+    assert!(!untracked_no);
+    let ignored = repo
+        .status(&StatusOptions {
+            untracked: UntrackedMode::All,
+            ignored: true,
+            paths: vec![],
+        })
+        .unwrap();
+    assert!(
+        ignored
+            .entries
+            .iter()
+            .any(|e| e.path == "ignored.txt" && e.worktree == Some('!'))
+    );
+    let filtered = repo
+        .status(&StatusOptions {
+            untracked: UntrackedMode::All,
+            ignored: false,
+            paths: vec!["a.txt".into()],
+        })
+        .unwrap();
+    assert_eq!(filtered.entries.len(), 1);
+}
+
+#[test]
+fn config_and_remotes_local() {
+    let dir = tmpdir();
+    let repo_dir = dir.path().join("repo");
+    init_repo(&repo_dir, false);
+    let repo = nigiri_git::repo::open(&repo_dir, &OpenOptions::default()).unwrap();
+    assert!(repo.config_set("core.testkey", "value", None).is_ok());
+    assert_eq!(
+        repo.config_get("core.testkey", None).unwrap().as_deref(),
+        Some("value")
+    );
+    assert_eq!(
+        repo.config_get("core.testkey", Some(ConfigScope::Local))
+            .unwrap()
+            .as_deref(),
+        Some("value")
+    );
+    assert_eq!(repo.config_get("core.missing", None).unwrap(), None);
+    repo.remote_add("origin", "https://example.com/owner/repo.git")
+        .unwrap();
+    assert_eq!(repo.remotes().unwrap()[0].name, "origin");
+    assert_eq!(
+        repo.remote_url("origin").unwrap().as_deref(),
+        Some("https://example.com/owner/repo.git")
+    );
+    assert_eq!(
+        repo.remote_get_url("origin").unwrap().as_deref(),
+        Some("https://example.com/owner/repo.git")
+    );
+    repo.remote_set_url("origin", "https://example.com/other/repo.git")
+        .unwrap();
+    assert_eq!(
+        repo.remote_url("origin").unwrap().as_deref(),
+        Some("https://example.com/other/repo.git")
+    );
+    repo.remote_remove("origin").unwrap();
+    assert!(repo.remotes().unwrap().is_empty());
+    // Comments preserved on local write.
+    let config_path = repo_dir.join(".git/config");
+    let original = std::fs::read_to_string(&config_path).unwrap();
+    let with_comment = format!("# keep me\n{original}");
+    std::fs::write(&config_path, with_comment).unwrap();
+    repo.config_set("core.another", "x", Some(ConfigScope::Local))
+        .unwrap();
+    let after = std::fs::read_to_string(&config_path).unwrap();
+    assert!(after.contains("# keep me"));
+}
+
+#[test]
+fn network_policy_rejects_unsafe_urls() {
+    let policy = TestPolicy::default();
+    assert!(nigiri_git::classify_url("https://github.com/a/b.git", &policy).is_ok());
+    assert!(nigiri_git::classify_url("http://github.com/a/b.git", &policy).is_err());
+    assert!(nigiri_git::classify_url("git://github.com/a/b.git", &policy).is_err());
+    assert!(nigiri_git::classify_url("ext::sh -c evil", &policy).is_err());
+    assert!(nigiri_git::classify_url("https://user:token@github.com/a/b.git", &policy).is_err());
+    let restricted = TestPolicy {
+        allow_hosts: false,
+        ..Default::default()
+    };
+    assert!(nigiri_git::classify_url("https://github.com/a/b.git", &restricted).is_err());
+    let no_external = TestPolicy {
+        external: false,
+        ..Default::default()
+    };
+    assert!(nigiri_git::classify_url("git@github.com:a/b.git", &no_external).is_err());
+    assert!(nigiri_git::classify_url("/tmp/some/repo", &no_external).is_err());
+    let abs = nigiri_git::classify_url("/tmp/some/repo", &policy).unwrap();
+    assert_eq!(abs, nigiri_git::Transport::Local);
+    let scp = nigiri_git::classify_url("git@github.com:a/b.git", &policy).unwrap();
+    assert_eq!(scp, nigiri_git::Transport::Ssh);
+}
+
+#[test]
+fn fetch_and_ls_remote_sha1_and_sha256_local() {
+    for sha256 in [false, true] {
+        let dir = tmpdir();
+        let origin_dir = dir.path().join("origin");
+        init_repo(&origin_dir, sha256);
+        let bare_dir = dir.path().join("origin.git");
+        let bare_arg = bare_dir.to_str().unwrap();
+        git(&origin_dir, &["clone", "--bare", ".", bare_arg]);
+        let work_dir = dir.path().join("work");
+        let work_arg = work_dir.to_str().unwrap();
+        git(&origin_dir, &["clone", bare_arg, work_arg]);
+        let head = git(&origin_dir, &["rev-parse", "HEAD"]);
+        // Add a PR-like ref on the bare remote.
+        git(&origin_dir, &["update-ref", "refs/pull/7/head", &head]);
+        git(
+            &origin_dir,
+            &["push", "-q", bare_arg, "HEAD:refs/pull/7/head"],
+        );
+        let repo = nigiri_git::repo::open(&work_dir, &OpenOptions::default()).unwrap();
+        let ls = repo
+            .ls_remote(
+                &LsRemoteOptions {
+                    remote: Some("origin".into()),
+                    refs: vec!["HEAD".into()],
+                    timeout_ms: None,
+                },
+                policy(),
+            )
+            .unwrap();
+        assert_eq!(
+            ls.symrefs.get("HEAD").map(String::as_str),
+            Some("refs/heads/main")
+        );
+        assert_eq!(
+            ls.head.map(|id| id.to_string()).as_deref(),
+            Some(head.as_str())
+        );
+        let fetched = repo
+            .fetch(
+                &FetchOptions {
+                    remote: Some("origin".into()),
+                    refs: vec!["refs/pull/7/head".into()],
+                    ..Default::default()
+                },
+                policy(),
+            )
+            .unwrap();
+        assert_eq!(
+            fetched
+                .refs
+                .get("refs/pull/7/head")
+                .map(|id| id.to_string()),
+            Some(head.clone())
+        );
+        assert!(!work_dir.join(".git/FETCH_HEAD").exists());
+        // Default fetch with prune on a removed branch.
+        let other_branch = git(&origin_dir, &["rev-parse", "HEAD"]);
+        git(&origin_dir, &["checkout", "-q", "-b", "gone"]);
+        commit_file(&origin_dir, "gone.txt", "gone\n", "gone");
+        git(&origin_dir, &["push", "-q", bare_arg, "gone"]);
+        git(&origin_dir, &["checkout", "-q", "main"]);
+        repo.fetch(&FetchOptions::default(), policy()).unwrap();
+        assert!(repo.ref_oid("refs/remotes/origin/gone").is_ok());
+        git(&origin_dir, &["push", "-q", bare_arg, ":gone"]);
+        repo.fetch(
+            &FetchOptions {
+                prune: true,
+                ..Default::default()
+            },
+            policy(),
+        )
+        .unwrap();
+        assert!(!repo.ref_exists("refs/remotes/origin/gone").unwrap());
+        assert!(repo.ref_exists("refs/remotes/origin/main").unwrap());
+        let _ = other_branch;
+        // prune + explicit refs is unsupported.
+        assert!(
+            repo.fetch(
+                &FetchOptions {
+                    prune: true,
+                    refs: vec!["refs/heads/main".into()],
+                    ..Default::default()
+                },
+                policy(),
+            )
+            .is_err()
+        );
+    }
+}
+
+#[test]
+fn clone_destination_checks_and_sha256() {
+    for sha256 in [false, true] {
+        let dir = tmpdir();
+        let origin_dir = dir.path().join("origin");
+        init_repo(&origin_dir, sha256);
+        let dest = dir.path().join("dest/nested");
+        let repo = nigiri_git::clone_repo(
+            origin_dir.to_str().unwrap(),
+            &dest,
+            &Default::default(),
+            policy(),
+        )
+        .unwrap();
+        assert_eq!(
+            repo.object_format().unwrap(),
+            if sha256 { "sha256" } else { "sha1" }
+        );
+        assert_eq!(repo.current_branch().unwrap().as_deref(), Some("main"));
+        assert_eq!(read_file(&dest, "a.txt"), "one\n");
+        let non_empty = dir.path().join("nonempty");
+        std::fs::create_dir_all(&non_empty).unwrap();
+        std::fs::write(non_empty.join("x"), "x").unwrap();
+        assert!(
+            nigiri_git::clone_repo(
+                origin_dir.to_str().unwrap(),
+                &non_empty,
+                &Default::default(),
+                policy(),
+            )
+            .is_err()
+        );
+        // Failure into an empty existing directory leaves it empty.
+        let empty = dir.path().join("empty");
+        std::fs::create_dir_all(&empty).unwrap();
+        assert!(
+            nigiri_git::clone_repo(
+                "https://127.0.0.1:1/nope.git",
+                &empty,
+                &Default::default(),
+                {
+                    let p = TestPolicy {
+                        resolved: Err("blocked".into()),
+                        ..Default::default()
+                    };
+                    Arc::new(p)
+                },
+            )
+            .is_err()
+        );
+        assert!(std::fs::read_dir(&empty).unwrap().next().is_none());
+    }
+}

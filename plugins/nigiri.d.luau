@@ -109,6 +109,12 @@ declare nigiri: {
     grep_count: @checked (pattern: string, opts: any) -> (any, string?),
     fuzzy_files: @checked (opts: any) -> (any, string?),
   },
+  git: {
+    open: @checked (path: string, opts: any) -> (any, string?),
+    discover: @checked (path: string, opts: any) -> (any, string?),
+    init: @checked (path: string, opts: any) -> (any, string?),
+    clone: @checked (url: string, path: string, opts: any) -> (any, string?),
+  },
   image: {
     probe: @checked (data: string | buffer) -> (any, string?),
     decode: @checked (data: string | buffer) -> (any, string?),
