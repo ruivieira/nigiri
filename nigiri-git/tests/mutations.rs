@@ -197,6 +197,39 @@ fn checkout_detached_branch_and_force_rules() {
 }
 
 #[test]
+fn checkout_refuses_branch_used_by_other_worktree() {
+    let dir = tmpdir();
+    let repo_dir = dir.path().join("repo");
+    init_repo(&repo_dir, false);
+    let repo = repo_at(&repo_dir);
+    let wt2 = dir.path().join("wt2");
+    repo.add_worktree(
+        &wt2,
+        &WorktreeOptions {
+            branch: Some("wt-branch".to_owned()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+
+    // Same-worktree attach stays a no-op.
+    repo.checkout("main", &CheckoutOptions::default()).unwrap();
+
+    // wt-branch owns wt2; attaching it here must refuse without touching HEAD.
+    let err = repo
+        .checkout("wt-branch", &CheckoutOptions::default())
+        .unwrap_err();
+    assert!(matches!(
+        err,
+        nigiri_git::Error::Worktree { message } if message == "branch wt-branch is checked out in another worktree"
+    ));
+    assert_eq!(
+        git(&repo_dir, &["symbolic-ref", "--short", "HEAD"]),
+        "main"
+    );
+}
+
+#[test]
 fn reset_modes_hard_soft_mixed_keep() {
     let dir = tmpdir();
     let repo_dir = dir.path().join("repo");

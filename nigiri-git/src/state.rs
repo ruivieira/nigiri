@@ -422,12 +422,20 @@ fn branch_upstream_ref(repo: &gix::Repository, name: &str) -> Result<Option<Stri
     }
 }
 
-fn branch_checked_out(repo: &gix::Repository, full: &str) -> Result<bool, Error> {
+fn branch_checked_out(
+    repo: &gix::Repository,
+    full: &str,
+    skip_self: bool,
+) -> Result<bool, Error> {
+    let self_git_dir = repo.git_dir();
     let iter = repo
         .worktrees_including_main()
         .map_err(|err| map_gix("worktrees", err))?;
     for wt in iter {
         let wt = wt.map_err(|err| map_gix("worktrees", err))?;
+        if skip_self && wt.git_dir() == self_git_dir {
+            continue;
+        }
         if let Ok(Some(name)) = wt.head_name()
             && name.as_bstr() == full
         {
@@ -618,6 +626,14 @@ impl Repo {
                 .as_ref()
                 .and_then(|name| repo.try_find_reference(name.as_bstr()).ok().flatten());
             if let Some(r) = existing {
+                let full = branch_full_name(candidate_branch)?;
+                if branch_checked_out(&repo, &full.as_bstr().to_str_lossy(), true)? {
+                    return Err(Error::Worktree {
+                        message: format!(
+                            "branch {candidate_branch} is checked out in another worktree"
+                        ),
+                    });
+                }
                 let commit = match r.try_id() {
                     Some(id) => id.detach(),
                     None => resolve_commit(
@@ -781,7 +797,7 @@ impl Repo {
             })?;
         let branch_id = reference.id().detach();
         drop(reference);
-        if branch_checked_out(&repo, &full.as_bstr().to_str_lossy())? {
+        if branch_checked_out(&repo, &full.as_bstr().to_str_lossy(), false)? {
             return Err(Error::Worktree {
                 message: format!("branch {name} is checked out in a worktree"),
             });
