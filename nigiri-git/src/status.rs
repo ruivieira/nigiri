@@ -200,8 +200,8 @@ pub(crate) fn status_in_repo(
                         let code = match status {
                             EntryStatus::Conflict { .. } => Some('U'),
                             EntryStatus::Change(Change::Removed) => Some('D'),
-                            EntryStatus::Change(Change::Type { .. })
-                            | EntryStatus::Change(Change::Modification { .. })
+                            EntryStatus::Change(Change::Type { .. }) => Some('T'),
+                            EntryStatus::Change(Change::Modification { .. })
                             | EntryStatus::Change(Change::SubmoduleModification(_)) => Some('M'),
                             EntryStatus::NeedsUpdate(_) | EntryStatus::IntentToAdd => None,
                         };

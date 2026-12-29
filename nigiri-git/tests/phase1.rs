@@ -150,6 +150,27 @@ fn ref_oid_keeps_annotated_tag_target() {
 }
 
 #[test]
+fn status_reports_type_change_with_t_code() {
+    let dir = tmpdir();
+    let repo_dir = dir.path().join("repo");
+    init_repo(&repo_dir, false);
+    std::fs::remove_file(repo_dir.join("a.txt")).unwrap();
+    std::os::unix::fs::symlink("target", repo_dir.join("a.txt")).unwrap();
+    let repo = nigiri_git::repo::open(&repo_dir, &OpenOptions::default()).unwrap();
+    let status = repo
+        .status(&StatusOptions {
+            untracked: UntrackedMode::All,
+            ignored: false,
+            paths: vec![],
+        })
+        .unwrap();
+    let entry = status.entries.iter().find(|e| e.path == "a.txt").unwrap();
+    assert_eq!((entry.index, entry.worktree), (None, Some('T')));
+    let porcelain = git(&repo_dir, &["status", "--porcelain"]);
+    assert!(porcelain.lines().any(|l| l.starts_with(" T a.txt")));
+}
+
+#[test]
 fn status_matches_porcelain() {
     let dir = tmpdir();
     let repo_dir = dir.path().join("repo");
