@@ -943,7 +943,7 @@ async fn remotes(lua: Lua, this: UserDataRef<RepoHandle>) -> LuaResult<Pair<Tabl
 /// Read a remote's first configured URL. Requires `fs_read`.
 ///
 /// @param name string Remote name.
-/// @return (string?, string?) Raw configured URL, or nil plus an error string.
+/// @return (string?, string?) Raw configured URL, `(nil, nil)` when the remote or its URL is not configured, or nil plus an error string.
 /// @example
 /// local url = repo:remote_url("origin")
 #[lua_fn]

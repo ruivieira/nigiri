@@ -5001,7 +5001,7 @@ Read a remote's first configured URL. Requires `fs_read`.
 
 - `{name}` (`string`) Remote name.
 
-**Returns:** (`string?`, `string?`) Raw configured URL, or nil plus an error string.
+**Returns:** (`string?`, `string?`) Raw configured URL, `(nil, nil)` when the remote or its URL is not configured, or nil plus an error string.
 
 **Example:**
 
