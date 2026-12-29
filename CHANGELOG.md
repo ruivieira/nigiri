@@ -2,6 +2,14 @@
 
 Entries start at the maki fork (`maki-fork`). Upstream changes are synced from maki; downstream changes are specific to nigiri.
 
+## [Unreleased]
+
+### Downstream (nigiri)
+
+#### Changed
+
+- Local build tooling is lighter on many-core machines: `make test` runs the workspace suite with incremental compilation off and build jobs capped (override with `JOBS=`), `just install` builds in-tree from the warm `target/` instead of `cargo install --path .`'s isolated tmp build, and both install targets strip the installed copy while `target/` keeps the unstripped binary. `make install-debug` installs a dev-profile build for debugging.
+
 ## [0.0.3] - 2026-12-26
 
 ### Downstream (nigiri)
