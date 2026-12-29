@@ -2,6 +2,8 @@
   <img src="./nigiri.png" alt="nigiri logo" width="320">
 </p>
 
+<h1 align="center">nigiri</h1>
+
 > **Note:** This project is a fork of the [maki](https://github.com/tontinton/maki) project. Most features come from maki; [Nigiri additions](#nigiri-additions) are listed below.
 
 An AI coding agent optimized for minimal use of context tokens, while providing a great user experience.
