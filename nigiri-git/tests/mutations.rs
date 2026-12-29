@@ -253,6 +253,69 @@ fn force_checkout_of_current_branch_restores_files() {
 }
 
 #[test]
+fn checkout_tracking_failure_rolls_back_created_branch() {
+    let dir = tmpdir();
+    let repo_dir = dir.path().join("repo");
+    init_repo(&repo_dir, false);
+    let head = git(&repo_dir, &["rev-parse", "HEAD"]);
+    git(&repo_dir, &["update-ref", "refs/remotes/origin/feature", &head]);
+    let repo = repo_at(&repo_dir);
+    let opts = CheckoutOptions {
+        branch: Some("feat".to_owned()),
+        track: true,
+        ..Default::default()
+    };
+    // A directory at config.lock makes only the tracking-config write fail.
+    std::fs::create_dir(repo_dir.join(".git/config.lock")).unwrap();
+    assert!(repo.checkout("origin/feature", &opts).is_err());
+    assert!(!git_ok(
+        &repo_dir,
+        &["rev-parse", "--verify", "refs/heads/feat"]
+    ));
+    assert_eq!(
+        git(&repo_dir, &["symbolic-ref", "--short", "HEAD"]),
+        "main"
+    );
+    std::fs::remove_dir(repo_dir.join(".git/config.lock")).unwrap();
+    // The retry must not fail with "branch already exists".
+    repo.checkout("origin/feature", &opts).unwrap();
+    assert_eq!(repo.current_branch().unwrap().as_deref(), Some("feat"));
+    assert_eq!(
+        repo.config_get("branch.feat.remote", None).unwrap().as_deref(),
+        Some("origin")
+    );
+}
+
+#[test]
+fn checkout_head_failure_restores_previous_worktree() {
+    let dir = tmpdir();
+    let repo_dir = dir.path().join("repo");
+    init_repo(&repo_dir, false);
+    let c2 = commit_file(&repo_dir, "b.txt", "two\n", "second");
+    git(&repo_dir, &["reset", "--hard", "HEAD~1"]);
+    let repo = repo_at(&repo_dir);
+    let opts = CheckoutOptions {
+        branch: Some("feat".to_owned()),
+        ..Default::default()
+    };
+    std::fs::write(repo_dir.join(".git/HEAD.lock"), b"stale").unwrap();
+    assert!(repo.checkout(&c2, &opts).is_err());
+    std::fs::remove_file(repo_dir.join(".git/HEAD.lock")).unwrap();
+    assert!(!git_ok(
+        &repo_dir,
+        &["rev-parse", "--verify", "refs/heads/feat"]
+    ));
+    assert_eq!(
+        git(&repo_dir, &["symbolic-ref", "--short", "HEAD"]),
+        "main"
+    );
+    assert!(!repo_dir.join("b.txt").exists());
+    repo.checkout(&c2, &opts).unwrap();
+    assert_eq!(read_file(&repo_dir, "b.txt"), "two\n");
+    assert_eq!(repo.current_branch().unwrap().as_deref(), Some("feat"));
+}
+
+#[test]
 fn reset_modes_hard_soft_mixed_keep() {
     let dir = tmpdir();
     let repo_dir = dir.path().join("repo");

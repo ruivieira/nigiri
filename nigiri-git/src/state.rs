@@ -368,6 +368,29 @@ fn create_branch_at(
     )
 }
 
+/// Best-effort rollback of a branch created during checkout.
+fn remove_created_branch(
+    repo: &gix::Repository,
+    name: &str,
+    commit: gix::ObjectId,
+    remove_tracking: bool,
+) {
+    if let Ok(full) = branch_full_name(name) {
+        let _ = apply_edits(
+            repo,
+            [gix::refs::transaction::RefEdit::delete(
+                full,
+                gix::refs::transaction::PreviousValue::MustExistAndMatch(
+                    gix::refs::Target::Object(commit),
+                ),
+            )],
+        );
+    }
+    if remove_tracking {
+        let _ = remove_local_section(repo, "branch", name);
+    }
+}
+
 fn upstream_for_start(
     repo: &gix::Repository,
     start: &str,
@@ -669,33 +692,59 @@ impl Repo {
         let target_paths = index_paths(&target_index);
         check_untracked_collisions(&repo, &target_paths)?;
 
-        if tracked_dirty(&repo)? {
-            if !opts.force {
-                return Err(Error::Worktree {
-                    message: "working tree has tracked changes; commit, stash, or use force"
-                        .to_owned(),
-                });
-            }
-            let head_commit = repo.head_id().map_err(|err| map_gix("head", err))?.detach();
-            apply_full_tree(&repo, head_commit, true)?;
+        if tracked_dirty(&repo)? && !opts.force {
+            return Err(Error::Worktree {
+                message: "working tree has tracked changes; commit, stash, or use force".to_owned(),
+            });
         }
 
-        apply_full_tree(&repo, target_commit, true)?;
+        // Create the branch and its tracking config before replacing the worktree, so a
+        // failure cannot leave the target tree behind with the old HEAD or block a
+        // retry with a leftover branch.
+        if let Action::CreateBranch(name, commit) = &action {
+            create_branch_at(&repo, name, *commit)?;
+            if opts.track
+                && let Err(err) = write_tracking_config(&repo, name, reference)
+            {
+                remove_created_branch(&repo, name, *commit, true);
+                return Err(err);
+            }
+        }
 
-        match action {
+        let restored_head = current_head.id().map(|id| id.detach());
+        let tree = (|| -> Result<(), Error> {
+            if tracked_dirty(&repo)? {
+                let head_commit = repo
+                    .head_id()
+                    .map_err(|err| map_gix("head", err))?
+                    .detach();
+                apply_full_tree(&repo, head_commit, true)?;
+            }
+            apply_full_tree(&repo, target_commit, true)
+        })();
+        if let Err(err) = tree {
+            if let Action::CreateBranch(name, commit) = &action {
+                remove_created_branch(&repo, name, *commit, opts.track);
+            }
+            return Err(err);
+        }
+
+        let head_update = match &action {
             Action::Detach(commit) => {
-                update_head_detach(&repo, commit, "checkout: moving to detached HEAD")?;
+                update_head_detach(&repo, *commit, "checkout: moving to detached HEAD")
             }
-            Action::AttachExisting(name, _) => {
-                update_head_attach(&repo, branch_full_name(&name)?)?;
+            Action::AttachExisting(name, _) | Action::CreateBranch(name, _) => {
+                branch_full_name(name).and_then(|full| update_head_attach(&repo, full))
             }
-            Action::CreateBranch(name, commit) => {
-                create_branch_at(&repo, &name, commit)?;
-                if opts.track {
-                    write_tracking_config(&repo, &name, reference)?;
-                }
-                update_head_attach(&repo, branch_full_name(&name)?)?;
+        };
+        if let Err(err) = head_update {
+            if let Some(old) = restored_head {
+                let _ = apply_full_tree(&repo, old, true);
             }
+            if let Action::CreateBranch(name, commit) = &action {
+                remove_created_branch(&repo, name, *commit, opts.track);
+            }
+            return Err(err);
         }
         Ok(())
     }
