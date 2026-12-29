@@ -214,9 +214,14 @@ impl Repo {
                     continue;
                 };
                 let name = name.to_string();
-                let url = section
-                    .value("url")
-                    .map(|v| v.to_string())
+                let key = ConfigKey {
+                    section: "remote".to_owned(),
+                    subsection: Some(name.clone()),
+                    value: "url".to_owned(),
+                };
+                let url = read_strings_from(snapshot.plumbing(), &key)
+                    .into_iter()
+                    .next()
                     .unwrap_or_default();
                 out.entry(name).or_insert(url);
             }

@@ -253,6 +253,35 @@ fn config_and_remotes_local() {
 }
 
 #[test]
+fn remotes_reports_first_url_matching_remote_url() {
+    let dir = tmpdir();
+    let repo_dir = dir.path().join("repo");
+    init_repo(&repo_dir, false);
+    git(
+        &repo_dir,
+        &["remote", "add", "origin", "https://example.com/first/repo.git"],
+    );
+    git(
+        &repo_dir,
+        &[
+            "config",
+            "--add",
+            "remote.origin.url",
+            "https://example.com/second/repo.git",
+        ],
+    );
+    let repo = nigiri_git::repo::open(&repo_dir, &OpenOptions::default()).unwrap();
+    assert_eq!(
+        repo.remotes().unwrap()[0].url,
+        "https://example.com/first/repo.git"
+    );
+    assert_eq!(
+        repo.remote_url("origin").unwrap().as_deref(),
+        Some("https://example.com/first/repo.git")
+    );
+}
+
+#[test]
 fn network_policy_rejects_unsafe_urls() {
     let policy = TestPolicy::default();
     assert!(nigiri_git::classify_url("https://github.com/a/b.git", &policy).is_ok());
