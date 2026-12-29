@@ -147,6 +147,19 @@ fn clone_repo_with_flag(
         }
         .map_err(|err| map_gix("clone", err))?;
 
+        // insteadOf rules in the (global) config can rewrite the URL gix
+        // connects to; classify the effective URL, not just the input.
+        let repo = gix::open(&dest).map_err(|err| map_gix("clone", err))?;
+        let effective = repo
+            .remote_at(parsed.clone())
+            .map_err(|err| map_gix("clone", err))?
+            .url(gix::remote::Direction::Fetch)
+            .cloned()
+            .ok_or_else(|| Error::InvalidUrl {
+                message: "clone remote has no fetch URL".to_owned(),
+            })?;
+        classify_parsed(&effective, policy.as_ref())?;
+
         if opts.remote.is_some() {
             prepare = prepare
                 .with_remote_name(remote_name.as_str())

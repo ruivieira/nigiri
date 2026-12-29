@@ -665,6 +665,46 @@ fn clone_of_empty_remote_leaves_unborn_head() {
 }
 
 #[test]
+fn clone_classifies_the_insteadof_rewritten_url() {
+    assert!(
+        std::env::var_os("NEXTEST").is_some(),
+        "sets GIT_CONFIG_GLOBAL, run with cargo nextest"
+    );
+    let dir = tmpdir();
+    let origin_dir = dir.path().join("origin");
+    init_repo(&origin_dir, false);
+    let global = dir.path().join("gitconfig");
+    std::fs::write(
+        &global,
+        format!(
+            "[url \"file://{}\"]\n\tinsteadOf = https://github.com/owner/repo\n",
+            origin_dir.display()
+        ),
+    )
+    .unwrap();
+    // SAFETY: Nextest runs each test in its own process, before any thread.
+    unsafe { std::env::set_var("GIT_CONFIG_GLOBAL", &global) };
+
+    let policy = Arc::new(TestPolicy {
+        external: false,
+        ..Default::default()
+    });
+    let dest = dir.path().join("work");
+    let err = nigiri_git::clone_repo(
+        "https://github.com/owner/repo",
+        &dest,
+        &CloneOptions::default(),
+        policy,
+    )
+    .unwrap_err();
+    assert!(
+        matches!(&err, nigiri_git::Error::PermissionDenied { message }
+            if message.contains("run"))
+    );
+    assert!(!dest.exists());
+}
+
+#[test]
 fn clone_destination_checks_and_sha256() {
     for sha256 in [false, true] {
         let dir = tmpdir();
