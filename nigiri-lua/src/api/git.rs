@@ -83,13 +83,17 @@ async fn blocking_network<T: Send + 'static>(
 ) -> Result<T, String> {
     let flag = Arc::new(AtomicBool::new(false));
     let timeout_flag = Arc::clone(&flag);
-    let join = spawn_blocking(move || work(flag));
+    let mut join = spawn_blocking(move || work(flag));
     match timeout_ms {
-        Some(ms) => match tokio::time::timeout(Duration::from_millis(ms), join).await {
+        Some(ms) => match tokio::time::timeout(Duration::from_millis(ms), &mut join).await {
             Ok(Ok(result)) => result,
             Ok(Err(error)) => Err(format!("git worker failed: {error}")),
             Err(_) => {
                 timeout_flag.store(true, Ordering::Release);
+                // The worker aborts at its next interrupt check and runs its
+                // own cleanup; wait for it so the caller's recovery cannot
+                // race a clone that still writes to the destination.
+                let _ = join.await;
                 Err(format!("{TIMEOUT_ERR} after {ms} ms"))
             }
         },
@@ -1657,6 +1661,44 @@ return true
         );
         lua.load(source).exec_async().await.unwrap();
         assert!(!work_dir.join(".git/FETCH_HEAD").exists());
+    }
+
+    #[tokio::test]
+    async fn clone_timeout_waits_for_cleanup() {
+        const BLOB_BYTES: usize = 48 * 1024 * 1024;
+        const TIMEOUT_MS: u64 = 100;
+        let tmp = tempfile::tempdir().unwrap();
+        let origin_dir = tmp.path().join("origin");
+        init_repo(&origin_dir);
+        let mut blob = vec![0u8; BLOB_BYTES];
+        let mut state = 0x1234_5678_9abc_def0u64;
+        for chunk in blob.chunks_mut(8) {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            chunk.copy_from_slice(&state.to_le_bytes()[..chunk.len()]);
+        }
+        std::fs::write(origin_dir.join("big.bin"), &blob).unwrap();
+        git(&origin_dir, &["add", "big.bin"]);
+        git(&origin_dir, &["commit", "-m", "big"]);
+
+        let dest = tmp.path().join("work");
+        let lua = lua_with_git(PluginPermissions::trusted(), None);
+        let source = format!(
+            r#"
+local repo, err = git.clone("{}", "{}", {{ timeout_ms = {TIMEOUT_MS} }})
+assert(repo == nil, "clone should have timed out")
+assert(err and err:find("timed out"), tostring(err))
+return true
+"#,
+            origin_dir.display(),
+            dest.display()
+        );
+        lua.load(source).exec_async().await.unwrap();
+        assert!(
+            !dest.exists(),
+            "a timed-out clone must finish its cleanup before the error is returned"
+        );
     }
 
     #[tokio::test]

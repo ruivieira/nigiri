@@ -154,10 +154,10 @@ pub(crate) fn run_checkout(
     repo: &gix::Repository,
     state: &mut gix_index::State,
     overwrite_existing: bool,
+    interrupt: &AtomicBool,
 ) -> Result<(), Error> {
     let workdir = repo.workdir().ok_or(Error::BareRepository)?.to_path_buf();
     let mut opts = checkout_options(repo, overwrite_existing)?;
-    let flag = AtomicBool::new(false);
     let objects = repo.objects.clone().into_arc().map_err(|err| Error::Io {
         context: "objects".to_owned(),
         message: err.to_string(),
@@ -168,7 +168,7 @@ pub(crate) fn run_checkout(
         objects,
         &gix::progress::Discard,
         &gix::progress::Discard,
-        &flag,
+        interrupt,
         opts.clone(),
     )
     .map_err(|err| map_gix("checkout", err))?;
@@ -266,6 +266,7 @@ fn apply_full_tree(
     repo: &gix::Repository,
     target_commit: gix::ObjectId,
     overwrite_existing: bool,
+    interrupt: &AtomicBool,
 ) -> Result<(), Error> {
     let workdir = repo.workdir().ok_or(Error::BareRepository)?.to_path_buf();
     let old_index = load_index(repo)?;
@@ -279,7 +280,7 @@ fn apply_full_tree(
     }
 
     let mut state = new_index.into_parts().0;
-    run_checkout(repo, &mut state, overwrite_existing)?;
+    run_checkout(repo, &mut state, overwrite_existing, interrupt)?;
     let file = gix_index::File::from_state(state, repo.index_path());
     write_index(repo, file)?;
     Ok(())
@@ -582,7 +583,7 @@ fn keep_reset(
             remove_file_and_empty_parents(&workdir, path)?;
         }
     }
-    run_checkout(repo, &mut temp_state, true)?;
+    run_checkout(repo, &mut temp_state, true, &AtomicBool::new(false))?;
 
     // Build final index: changed entries from target (with fresh stats), preserved entries for unchanged paths.
     let mut final_state = target_index.into_parts().0;
@@ -614,12 +615,15 @@ fn keep_reset(
 }
 
 /// Complete checkout after a fetch-only clone, with external filters disabled.
-pub(crate) fn finish_clone_checkout(repo: &gix::Repository) -> Result<(), Error> {
+pub(crate) fn finish_clone_checkout(
+    repo: &gix::Repository,
+    interrupt: &AtomicBool,
+) -> Result<(), Error> {
     let head = repo
         .head_id()
         .map_err(|err| map_gix("clone head", err))?
         .detach();
-    apply_full_tree(repo, head, true)
+    apply_full_tree(repo, head, true, interrupt)
 }
 
 impl Repo {
@@ -741,9 +745,9 @@ impl Repo {
                     .head_id()
                     .map_err(|err| map_gix("head", err))?
                     .detach();
-                apply_full_tree(&repo, head_commit, true)?;
+                apply_full_tree(&repo, head_commit, true, &AtomicBool::new(false))?;
             }
-            apply_full_tree(&repo, target_commit, true)
+            apply_full_tree(&repo, target_commit, true, &AtomicBool::new(false))
         })();
         if let Err(err) = tree {
             if let Action::CreateBranch(name, commit) = &action {
@@ -762,7 +766,7 @@ impl Repo {
         };
         if let Err(err) = head_update {
             if let Some(old) = restored_head {
-                let _ = apply_full_tree(&repo, old, true);
+                let _ = apply_full_tree(&repo, old, true, &AtomicBool::new(false));
             }
             if let Action::CreateBranch(name, commit) = &action {
                 remove_created_branch(&repo, name, *commit, opts.track);
@@ -782,7 +786,7 @@ impl Repo {
         match mode {
             ResetMode::Soft => {}
             ResetMode::Mixed => write_index_from_tree(&repo, target)?,
-            ResetMode::Hard => apply_full_tree(&repo, target, true)?,
+            ResetMode::Hard => apply_full_tree(&repo, target, true, &AtomicBool::new(false))?,
             ResetMode::Keep => keep_reset(&repo, old_head, target)?,
         }
         update_head_move(&repo, target, &message)?;
@@ -827,7 +831,7 @@ impl Repo {
                 message: "working tree has tracked changes".to_owned(),
             });
         }
-        apply_full_tree(&repo, target, true)?;
+        apply_full_tree(&repo, target, true, &AtomicBool::new(false))?;
         update_head_move(&repo, target, &format!("merge {reference}: Fast-forward"))?;
         Ok(())
     }
@@ -912,5 +916,51 @@ impl Repo {
         )?;
         let _ = remove_local_section(&repo, "branch", name);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+    use std::process::Command;
+    use std::sync::atomic::AtomicBool;
+
+    use super::finish_clone_checkout;
+
+    fn git(dir: &Path, args: &[&str]) {
+        let output = Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .output()
+            .expect("run git");
+        assert!(
+            output.status.success(),
+            "git {args:?} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    #[test]
+    fn finish_clone_checkout_interrupt_writes_no_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("repo");
+        std::fs::create_dir_all(&dir).unwrap();
+        git(&dir, &["init", "-b", "main"]);
+        git(&dir, &["config", "user.name", "Test"]);
+        git(&dir, &["config", "user.email", "test@example.com"]);
+        std::fs::write(dir.join("a.txt"), "one\n").unwrap();
+        git(&dir, &["add", "a.txt"]);
+        git(&dir, &["commit", "-m", "first"]);
+        std::fs::remove_file(dir.join("a.txt")).unwrap();
+        std::fs::remove_file(dir.join(".git").join("index")).unwrap();
+        let repo = gix::open(&dir).unwrap();
+        finish_clone_checkout(&repo, &AtomicBool::new(true)).unwrap();
+        assert!(
+            !dir.join("a.txt").exists(),
+            "an interrupted checkout must not write worktree files"
+        );
     }
 }

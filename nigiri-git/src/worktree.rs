@@ -258,7 +258,7 @@ impl Repo {
         let checkout = (|| -> Result<(), Error> {
             let index = index_from_commit(&new_repo, checkout_commit)?;
             let mut state = index.into_parts().0;
-            run_checkout(&new_repo, &mut state, true)?;
+            run_checkout(&new_repo, &mut state, true, &AtomicBool::new(false))?;
             write_index(
                 &new_repo,
                 gix_index::File::from_state(state, new_repo.index_path()),

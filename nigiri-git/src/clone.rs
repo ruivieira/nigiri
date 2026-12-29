@@ -235,7 +235,7 @@ fn clone_repo_with_flag(
                 .map_err(|err| map_gix("clone head", err))?
                 .is_unborn()
         {
-            crate::state::finish_clone_checkout(&repo)?;
+            crate::state::finish_clone_checkout(&repo, interrupt)?;
         }
         drop(repo);
         // Decide the timeout here, inside the scope that runs
