@@ -98,7 +98,7 @@ fn load_index(repo: &gix::Repository) -> Result<gix_index::File, Error> {
     }
 }
 
-fn index_from_commit(
+pub(crate) fn index_from_commit(
     repo: &gix::Repository,
     commit_id: gix::ObjectId,
 ) -> Result<gix_index::File, Error> {
@@ -121,7 +121,7 @@ fn index_paths(index: &gix_index::State) -> BTreeSet<String> {
         .collect()
 }
 
-fn write_index(_repo: &gix::Repository, mut file: gix_index::File) -> Result<(), Error> {
+pub(crate) fn write_index(_repo: &gix::Repository, mut file: gix_index::File) -> Result<(), Error> {
     file.write(Default::default(), gix_fs::SharedPermissions::Umask)
         .map_err(|err| map_gix("index write", err))
 }
@@ -151,7 +151,7 @@ fn checkout_options(
     Ok(opts)
 }
 
-fn run_checkout(
+pub(crate) fn run_checkout(
     repo: &gix::Repository,
     state: &mut gix_index::State,
     overwrite_existing: bool,

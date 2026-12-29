@@ -628,6 +628,45 @@ fn remove_worktree_from_linked_handle() {
 }
 
 #[test]
+fn worktree_add_never_runs_external_filters() {
+    let dir = tmpdir();
+    let repo_dir = dir.path().join("repo");
+    init_repo(&repo_dir, false);
+    git_file(&repo_dir, ".gitattributes", "* filter=evil\n");
+    git(&repo_dir, &["add", ".gitattributes"]);
+    git(&repo_dir, &["commit", "-m", "attributes"]);
+    let marker = dir.path().join("filter-ran");
+    git(
+        &repo_dir,
+        &[
+            "config",
+            "filter.evil.smudge",
+            &format!("sh -c 'echo ran > {}'", marker.display()),
+        ],
+    );
+    git(
+        &repo_dir,
+        &[
+            "config",
+            "filter.evil.clean",
+            &format!("sh -c 'echo ran > {}'", marker.display()),
+        ],
+    );
+    let repo = repo_at(&repo_dir);
+    let wt = dir.path().join("wt");
+    repo.add_worktree(
+        &wt,
+        &WorktreeOptions {
+            detach: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(!marker.exists());
+    assert_eq!(read_file(&wt, "a.txt"), "one\n");
+}
+
+#[test]
 fn external_checkout_filters_never_run() {
     let dir = tmpdir();
     let repo_dir = dir.path().join("repo");

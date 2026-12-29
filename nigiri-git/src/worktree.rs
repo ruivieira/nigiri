@@ -4,8 +4,9 @@ use std::sync::atomic::AtomicBool;
 use crate::repo::{
     absolute_path, check_revision_arg, resolve_commit, short_branch_name, validate_branch_name,
 };
-use crate::state::mutation_lock;
+use crate::state::{index_from_commit, mutation_lock, run_checkout, write_index};
 use crate::{Error, Repo, canonical_or_abs, map_gix, oid_hex};
+use gix::index as gix_index;
 
 /// One worktree entry.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -140,9 +141,9 @@ impl Repo {
             }
         }
 
-        // Decide what HEAD the new worktree gets.
+        // Decide what HEAD the new worktree gets, and which commit to check out.
         let mut created_branch: Option<String> = None;
-        let head = if let Some(branch) = &opts.branch {
+        let (head, checkout_commit) = if let Some(branch) = &opts.branch {
             let full = format!("refs/heads/{branch}");
             if repo
                 .try_find_reference(full.as_str())
@@ -158,18 +159,21 @@ impl Repo {
             let commit = resolve_commit(&repo, start, "worktree add")?;
             create_branch_ref(&repo, branch, commit)?;
             created_branch = Some(branch.clone());
-            gix::worktree::add::Head::Attached(
-                gix::refs::FullName::try_from(full.as_str()).map_err(|_| {
-                    Error::InvalidArgument {
-                        what: "branch name",
-                        value: branch.clone(),
-                    }
-                })?,
+            (
+                gix::worktree::add::Head::Attached(
+                    gix::refs::FullName::try_from(full.as_str()).map_err(|_| {
+                        Error::InvalidArgument {
+                            what: "branch name",
+                            value: branch.clone(),
+                        }
+                    })?,
+                ),
+                commit,
             )
         } else if opts.detach {
             let start = opts.ref_name.as_deref().unwrap_or("HEAD");
             let commit = resolve_commit(&repo, start, "worktree add")?;
-            gix::worktree::add::Head::Detached(commit)
+            (gix::worktree::add::Head::Detached(commit), commit)
         } else if let Some(refspec) = &opts.ref_name {
             let branch_name = refspec
                 .strip_prefix("refs/heads/")
@@ -183,13 +187,17 @@ impl Repo {
                     .map_err(|err| map_gix("worktree add", err))?
                     .is_some()
             {
-                gix::worktree::add::Head::Attached(
-                    gix::refs::FullName::try_from(full.as_str())
-                        .unwrap_or_else(|_| unreachable!("validated branch name")),
+                let commit = resolve_commit(&repo, &full, "worktree add")?;
+                (
+                    gix::worktree::add::Head::Attached(
+                        gix::refs::FullName::try_from(full.as_str())
+                            .unwrap_or_else(|_| unreachable!("validated branch name")),
+                    ),
+                    commit,
                 )
             } else {
                 let commit = resolve_commit(&repo, refspec, "worktree add")?;
-                gix::worktree::add::Head::Detached(commit)
+                (gix::worktree::add::Head::Detached(commit), commit)
             }
         } else {
             // `git worktree add <path>` creates a new branch named after the directory basename.
@@ -216,53 +224,63 @@ impl Repo {
             let commit = resolve_commit(&repo, "HEAD", "worktree add")?;
             create_branch_ref(&repo, &name, commit)?;
             created_branch = Some(name.clone());
-            gix::worktree::add::Head::Attached(
-                gix::refs::FullName::try_from(full.as_str()).map_err(|_| {
-                    Error::InvalidArgument {
-                        what: "branch name",
-                        value: name,
-                    }
-                })?,
+            (
+                gix::worktree::add::Head::Attached(
+                    gix::refs::FullName::try_from(full.as_str()).map_err(|_| {
+                        Error::InvalidArgument {
+                            what: "branch name",
+                            value: name,
+                        }
+                    })?,
+                ),
+                commit,
             )
         };
 
         let interrupt = AtomicBool::new(false);
-        let result = repo.add_worktree(&dest, head, gix::progress::Discard, &interrupt);
-        match result {
-            Ok((new_repo, outcome)) => {
-                if !outcome.errors.is_empty() || !outcome.collisions.is_empty() {
-                    let _ = repo.remove_worktree(
-                        &dest,
-                        gix::worktree::remove::Force::DiscardChanges,
-                        gix::progress::Discard,
-                    );
-                    if let Some(branch) = &created_branch {
-                        let _ = delete_branch_ref(&repo, branch);
-                    }
-                    return Err(Error::Worktree {
-                        message: format!(
-                            "worktree checkout had {} errors and {} collisions",
-                            outcome.errors.len(),
-                            outcome.collisions.len()
-                        ),
-                    });
-                }
-                let mut entry = entry_from_repo(&new_repo, dest.clone(), false, None, None, false);
-                entry.path = canonical_or_abs(&dest);
-                if entry.head.is_none() {
-                    entry.head = new_repo.head_id().ok().map(|id| id.detach());
-                }
-                Ok(entry)
-            }
+        // Register without checking out, then check out through the shared path that never
+        // runs external filter drivers; gix's add_worktree would honor any configured one.
+        let new_repo = (|| -> Result<gix::Repository, gix::Error> {
+            let prepared = repo.prepare_add_worktree(&dest, head, &interrupt)?;
+            prepared.persist()
+        })();
+        let new_repo = match new_repo {
+            Ok(new_repo) => new_repo,
             Err(err) => {
                 if let Some(branch) = &created_branch {
                     let _ = delete_branch_ref(&repo, branch);
                 }
-                Err(Error::Worktree {
+                return Err(Error::Worktree {
                     message: crate::redact_urls(&err.to_string()),
-                })
+                });
             }
+        };
+        let checkout = (|| -> Result<(), Error> {
+            let index = index_from_commit(&new_repo, checkout_commit)?;
+            let mut state = index.into_parts().0;
+            run_checkout(&new_repo, &mut state, true)?;
+            write_index(
+                &new_repo,
+                gix_index::File::from_state(state, new_repo.index_path()),
+            )
+        })();
+        if let Err(err) = checkout {
+            let _ = repo.remove_worktree(
+                &dest,
+                gix::worktree::remove::Force::DiscardChanges,
+                gix::progress::Discard,
+            );
+            if let Some(branch) = &created_branch {
+                let _ = delete_branch_ref(&repo, branch);
+            }
+            return Err(err);
         }
+        let mut entry = entry_from_repo(&new_repo, dest.clone(), false, None, None, false);
+        entry.path = canonical_or_abs(&dest);
+        if entry.head.is_none() {
+            entry.head = new_repo.head_id().ok().map(|id| id.detach());
+        }
+        Ok(entry)
     }
 
     /// Remove a linked worktree. The main worktree is always refused.
