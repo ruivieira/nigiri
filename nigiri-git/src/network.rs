@@ -5,10 +5,15 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use gix::bstr::{BStr, ByteSlice};
+use gix::remote::fetch::refs::update::Mode;
+use gix::remote::fetch::Status;
 
 use crate::config::validate_remote_name;
 use crate::repo::check_revision_arg;
 use crate::{Error, Repo, map_gix, oid_hex};
+
+/// Error prefix for reference updates the remote rejected.
+pub const FETCH_REJECTIONS_PREFIX: &str = "rejected reference updates";
 
 /// Network policy supplied by the caller for every network operation.
 pub trait AccessPolicy: Send + Sync {
@@ -431,6 +436,17 @@ fn normalize_ref_requests(refs: &[String]) -> Result<Vec<String>, Error> {
     Ok(out)
 }
 
+fn update_was_rejected(mode: &Mode) -> bool {
+    matches!(
+        mode,
+        Mode::RejectedSourceObjectNotFound { .. }
+            | Mode::RejectedTagUpdate
+            | Mode::RejectedNonFastForward
+            | Mode::RejectedToReplaceWithUnborn
+            | Mode::RejectedCurrentlyCheckedOut { .. }
+    )
+}
+
 impl Repo {
     pub fn ls_remote(
         &self,
@@ -725,8 +741,13 @@ impl Repo {
             refs: BTreeMap::new(),
             updated: BTreeMap::new(),
         };
+        let updates = match &outcome.status {
+            Status::NoPackReceived { update_refs, .. } => &update_refs.updates,
+            Status::Change { update_refs, .. } => &update_refs.updates,
+        };
+        let mut rejections: Vec<String> = Vec::new();
         let mut fetched_local: Vec<String> = Vec::new();
-        for mapping in &outcome.ref_map.mappings {
+        for (index, mapping) in outcome.ref_map.mappings.iter().enumerate() {
             let id = mapping.remote.as_id().map(|id| id.to_owned());
             let source_name = mapping.remote.as_name().map(|n| n.to_string());
             if let Some(id) = id {
@@ -747,13 +768,24 @@ impl Repo {
                 }
                 if let Some(local) = mapping.local.as_ref() {
                     let local_name = local.to_string();
-                    result.updated.insert(local_name.clone(), id);
+                    match updates.get(index).filter(|update| update_was_rejected(&update.mode)) {
+                        Some(update) => rejections.push(format!("{local_name} {}", update.mode)),
+                        None => {
+                            result.updated.insert(local_name.clone(), id);
+                        }
+                    }
                     fetched_local.push(local_name);
                 }
             } else if let Some(name) = source_name {
                 // Unborn symbolic ref; still expose it if the caller asked for it.
                 let _ = name;
             }
+        }
+        if !rejections.is_empty() {
+            return Err(Error::Git {
+                context: "fetch".to_owned(),
+                message: format!("{FETCH_REJECTIONS_PREFIX}: {}", rejections.join(", ")),
+            });
         }
         // Ensure requested source refs always appear in `refs`.
         if explicit {

@@ -585,6 +585,45 @@ fn fetch_and_ls_remote_sha1_and_sha256_local() {
 }
 
 #[test]
+fn fetch_reports_rejected_reference_updates() {
+    use nigiri_git::network::FETCH_REJECTIONS_PREFIX;
+
+    let dir = tmpdir();
+    let origin_dir = dir.path().join("origin");
+    init_repo(&origin_dir, false);
+    let bare_dir = dir.path().join("origin.git");
+    let bare_arg = bare_dir.to_str().unwrap();
+    git(&origin_dir, &["clone", "--bare", ".", bare_arg]);
+    let work_dir = dir.path().join("work");
+    let work_arg = work_dir.to_str().unwrap();
+    git(&origin_dir, &["clone", bare_arg, work_arg]);
+    let repo = nigiri_git::repo::open(&work_dir, &OpenOptions::default()).unwrap();
+
+    let c1 = git(&work_dir, &["rev-parse", "HEAD"]);
+    git(&work_dir, &["tag", "v1"]);
+    // Move the remote branch to an unrelated root commit and tag it there, so
+    // the implicit tag refspec (never forced) must reject the update.
+    git(&origin_dir, &["commit", "--amend", "-m", "rewritten"]);
+    git(&origin_dir, &["push", "-q", "--force", bare_arg, "HEAD:refs/heads/main"]);
+    git(&origin_dir, &["push", "-q", bare_arg, "HEAD:refs/tags/v1"]);
+    let c2 = git(&origin_dir, &["rev-parse", "HEAD"]);
+
+    let err = repo.fetch(&FetchOptions::default(), policy()).unwrap_err();
+    assert!(
+        matches!(&err, nigiri_git::Error::Git { message, .. }
+            if message.contains(FETCH_REJECTIONS_PREFIX)
+                && message.contains("refs/tags/v1")
+                && message.contains("would overwrite existing tag"))
+    );
+    // The rejected tag kept its local value, while accepted updates were applied.
+    assert_eq!(repo.ref_oid("refs/tags/v1").unwrap().to_string(), c1);
+    assert_eq!(
+        repo.ref_oid("refs/remotes/origin/main").unwrap().to_string(),
+        c2
+    );
+}
+
+#[test]
 fn clone_destination_checks_and_sha256() {
     for sha256 in [false, true] {
         let dir = tmpdir();
