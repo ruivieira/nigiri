@@ -6487,8 +6487,8 @@ fn tools_detail_scrolls_with_the_wheel() {
 fn plugin_list_selection_dispatches_run() {
     let mut app = test_app();
     app.plugin_list = PluginList::new(Arc::from([PluginInfo {
-        name: "hello".into(),
-        language: PluginLanguage::Python,
+        name: "notes".into(),
+        language: PluginLanguage::Script,
         tool_count: 1,
         error: None,
     }]));
@@ -6497,7 +6497,7 @@ fn plugin_list_selection_dispatches_run() {
     let actions = app.update(Msg::Key(key(KeyCode::Enter)));
     assert!(matches!(
         &actions[..],
-        [Action::RunPlugin { plugin, language: PluginLanguage::Python }] if plugin == "hello"
+        [Action::RunPlugin { plugin, language: PluginLanguage::Script }] if plugin == "notes"
     ));
 }
 

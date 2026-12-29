@@ -168,8 +168,8 @@ examples.
 
 ## Databases
 
-Lua and Python plugins can open SQLite databases and run SQL through
-`nigiri.db` and `nigiri.api.db`. See [Database](/docs/database/) for handles,
+Lua plugins can open SQLite databases and run SQL through
+`nigiri.db`. See [Database](/docs/database/) for handles,
 parameters, read-only access, backends and permissions.
 
 ## Development loop

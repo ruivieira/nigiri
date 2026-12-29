@@ -20,12 +20,10 @@ nigiri-ui = { workspace = true }
 nigiri-agent = { workspace = true }
 nigiri-acp = { workspace = true }
 nigiri-config = { workspace = true }
-nigiri-db = { workspace = true }
 nigiri-providers = { workspace = true }
 nigiri-storage = { workspace = true }
 nigiri-lua = { workspace = true }
 nigiri-otel = { workspace = true }
-nigiri-python = { workspace = true }
 clap = { workspace = true }
 color-eyre = { workspace = true }
 serde = { workspace = true }
@@ -68,7 +66,6 @@ members = [
   "nigiri-otel",
   "nigiri-pack",
   "nigiri-providers",
-  "nigiri-python",
   "nigiri-script",
   "nigiri-storage",
   "nigiri-ui",
@@ -134,8 +131,6 @@ nigiri-highlight = { path = "nigiri-highlight" }
 nigiri-markdown = { path = "nigiri-markdown" }
 nigiri-otel = { path = "nigiri-otel" }
 nigiri-pack = { path = "nigiri-pack" }
-nigiri-python = { path = "nigiri-python" }
-pyo3 = { version = "0.30", features = ["auto-initialize"] }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 toon-format = { version = "0.7", default-features = false }

@@ -8,8 +8,6 @@ mod usage;
 
 use std::collections::HashSet;
 use std::env;
-use std::fs;
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use color_eyre::Result;
@@ -25,9 +23,7 @@ use nigiri_config::{
     AgentConfig, Config, install_memory_config, install_model_settings, load_env_files,
     load_permissions,
 };
-use nigiri_db::Registry as DbRegistry;
 use nigiri_lua::{DiscoveredPackage, InitFiles, Interaction, PluginHost};
-use nigiri_python::PythonHost;
 use nigiri_storage::StateDir;
 use nigiri_ui::{PluginInfo, PluginLanguage, ToolInfo, ToolParam};
 
@@ -140,15 +136,7 @@ async fn load_plugins(
         .collect();
     warnings.extend(host.load_declared_packages(&available, &declared, &config.plugins));
 
-    let mut plugin_list = {
-        nigiri_python::clear_run_hooks();
-        if no_plugins {
-            Vec::new()
-        } else {
-            load_plugin_list(host, &mut warnings)
-        }
-    };
-    plugin_list.extend(script_plugin_list(host.script_plugins(), &mut warnings));
+    let mut plugin_list = script_plugin_list(host.script_plugins(), &mut warnings);
     plugin_list.sort_by(|left, right| left.name.cmp(&right.name));
 
     // Last, so it covers every load above. Taking empties it, so a later
@@ -237,9 +225,6 @@ fn declared_packages(host: &PluginHost) -> Result<Vec<nigiri_lua::Declared>> {
     host.declared_packages().context("read declared packages")
 }
 
-const PYTHON_PLUGIN_DIR: &str = "plugins";
-const PYTHON_PLUGIN_EXT: &str = "py";
-
 fn script_plugin_list(
     summaries: Vec<nigiri_lua::ScriptSummary>,
     warnings: &mut Vec<String>,
@@ -258,82 +243,6 @@ fn script_plugin_list(
             }
         })
         .collect()
-}
-
-fn load_plugin_list(host: &PluginHost, warnings: &mut Vec<String>) -> Vec<PluginInfo> {
-    let Ok(config_dir) = nigiri_storage::paths::config_dir() else {
-        return Vec::new();
-    };
-    load_plugin_list_from_dir(
-        &config_dir.join(PYTHON_PLUGIN_DIR),
-        Arc::clone(ToolRegistry::global_arc()),
-        host.db(),
-        warnings,
-        |tools, plugin| host.reject_script_tools(tools, plugin),
-    )
-}
-
-fn load_plugin_list_from_dir(
-    dir: &Path,
-    registry: Arc<ToolRegistry>,
-    db: Arc<DbRegistry>,
-    warnings: &mut Vec<String>,
-    mut resolve_conflict: impl FnMut(&[String], &str) -> bool,
-) -> Vec<PluginInfo> {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    let mut plugins: Vec<(String, PathBuf)> = entries
-        .filter_map(Result::ok)
-        .filter_map(|entry| {
-            let path = entry.path();
-            if !path.is_file()
-                || path.extension().and_then(|ext| ext.to_str()) != Some(PYTHON_PLUGIN_EXT)
-            {
-                return None;
-            }
-            let name = path.file_stem()?.to_str()?.to_owned();
-            Some((name, path))
-        })
-        .collect();
-    if plugins.is_empty() {
-        return Vec::new();
-    }
-    plugins.sort();
-    let host = match PythonHost::with_db(registry, db) {
-        Ok(host) => host,
-        Err(error) => {
-            warnings.push(format!("cannot load python plugins: {error}"));
-            return Vec::new();
-        }
-    };
-    let mut infos = Vec::with_capacity(plugins.len());
-    for (name, path) in plugins {
-        match host
-            .load_file_with_conflict_resolver(&name, &path, |tools| resolve_conflict(tools, &name))
-        {
-            Ok(tool_count) => infos.push(PluginInfo {
-                name,
-                tool_count,
-                error: None,
-                language: PluginLanguage::Python,
-            }),
-            Err(error) => {
-                let message = error.to_string();
-                warnings.push(format!(
-                    "skipping python plugin {}: {message}",
-                    path.display()
-                ));
-                infos.push(PluginInfo {
-                    name,
-                    tool_count: 0,
-                    error: Some(message),
-                    language: PluginLanguage::Python,
-                });
-            }
-        }
-    }
-    infos
 }
 
 /// Everything a non-session subcommand needs before it can do work: the model
@@ -562,43 +471,6 @@ pub async fn dispatch(mut cli: Cli) -> Result<()> {
 mod tests {
     use super::*;
 
-    const TEST_PLUGIN: &str = r#"
-import nigiri
-
-nigiri.api.register_tool({
-    "name": "python_loader_test",
-    "description": "Loaded from a Python plugin file",
-    "schema": {"type": "object", "properties": {}},
-    "handler": lambda input, ctx: "ok",
-})
-"#;
-
-    #[test]
-    fn loads_python_plugin_files_from_dir() {
-        let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("loader_test.py"), TEST_PLUGIN).unwrap();
-        let registry = Arc::new(ToolRegistry::new());
-        let mut warnings = Vec::new();
-        let infos = load_plugin_list_from_dir(
-            dir.path(),
-            Arc::clone(&registry),
-            Arc::new(DbRegistry::default()),
-            &mut warnings,
-            |_, _| false,
-        );
-        assert!(warnings.is_empty(), "{warnings:?}");
-        assert!(registry.has("python_loader_test"));
-        assert_eq!(
-            infos,
-            [PluginInfo {
-                name: "loader_test".into(),
-                tool_count: 1,
-                error: None,
-                language: PluginLanguage::Python,
-            }]
-        );
-    }
-
     #[test]
     fn script_plugin_list_maps_entries_and_warns() {
         let mut warnings = Vec::new();
@@ -635,34 +507,5 @@ nigiri.api.register_tool({
             ]
         );
         assert_eq!(warnings, ["skipping script plugin broken: boom"]);
-    }
-
-    #[test]
-    fn records_broken_python_plugin_error() {
-        let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("broken.py"), "raise RuntimeError('boom')").unwrap();
-        let registry = Arc::new(ToolRegistry::new());
-        let mut warnings = Vec::new();
-        let infos = load_plugin_list_from_dir(
-            dir.path(),
-            Arc::clone(&registry),
-            Arc::new(DbRegistry::default()),
-            &mut warnings,
-            |_, _| false,
-        );
-        assert_eq!(infos.len(), 1);
-        assert_eq!(infos[0].name, "broken");
-        assert_eq!(infos[0].tool_count, 0);
-        assert!(
-            infos[0]
-                .error
-                .as_deref()
-                .is_some_and(|error| error.contains("boom"))
-        );
-        assert!(
-            warnings
-                .iter()
-                .any(|warning| warning.contains("skipping python plugin"))
-        );
     }
 }

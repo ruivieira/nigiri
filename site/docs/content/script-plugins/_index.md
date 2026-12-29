@@ -9,8 +9,8 @@ group = "Guides"
 
 A script plugin is a long-lived external process that offers tools to the model
 in any language. Nigiri starts the process when its Lua plugin finishes loading
-and talks to it over NDJSON on stdin and stdout. The Python plugin engine is
-separate and unchanged. See [Plugins](/docs/plugins/) for Lua plugins.
+and talks to it over NDJSON on stdin and stdout. See [Plugins](/docs/plugins/)
+for Lua plugins.
 
 ## Register a script
 
@@ -182,7 +182,7 @@ or you can add allow rules in your permission configuration.
 
 ## `/plugin`
 
-`/plugin` lists Python plugins and script plugins together. Each entry shows
-its language and tool count, or its load error. Selecting a script entry calls
+`/plugin` lists script plugins. Each entry shows its language and tool count,
+or its load error. Selecting a script entry calls
 its `run` method with empty input and shows the returned text in chat. A failure
 or an unsupported run method appears as a plugin error.
