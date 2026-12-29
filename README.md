@@ -57,6 +57,10 @@ Options are `cwd` (tilde-expanded), `env`, `tail` (default 1024), `timeout_ms` (
 
 `nigiri.fs.realpath(path)` resolves a path to its canonical absolute form, following symlinks and normalising `.` and `..` segments. It expands `~/`, requires the path to exist, and needs `fs_read`. Unlike `nigiri.fs.normalize`, which works on the string alone, it touches the filesystem. A missing path, unresolvable symlink or non-UTF-8 result returns `nil` and an error. See the [`nigiri.fs.realpath` API reference](https://ruivieira.dev/nigiri/docs/lua-api.html#nigiri-fs-realpath).
 
+#### Todo
+
+Lua plugins manage tasks in a Taskwarrior-compatible database through `nigiri.todo`: `add`, `list`, `get`, `modify`, `done`, `delete` and `undo` over a directory holding one `taskchampion.sqlite3`, the same format Taskwarrior 3 uses. The directory is created by the first write. Every function takes the database directory as its first argument, tasks are addressed by uuid, each mutating call is one undo step, and calls are gated by `fs_read` and `fs_write`. See the [`nigiri.todo` API reference](https://ruivieira.dev/nigiri/docs/lua-api.html#nigiri-todo).
+
 ### Plugins and tools
 
 Script plugins register tools for the model via `nigiri.api.register_script_tool`: a long-lived process speaking NDJSON over stdin and stdout, declaring schema'd tools and an optional `run` method. Registration and each call prompt for the `run` permission, provider API keys are stripped from the child environment, and the process stops when its Lua plugin unloads or the TUI exits (restart with `/reload`). See the [script plugins documentation](https://ruivieira.dev/nigiri/docs/script-plugins.html).

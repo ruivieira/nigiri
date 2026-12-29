@@ -213,6 +213,15 @@ declare nigiri: {
     fuzzy: @checked (needle: string, haystack: string, opts: any) -> (number?, any),
     fuzzy_list: @checked (needle: string, haystacks: any, opts: any) -> (any),
   },
+  todo: {
+    add: @checked (path: string, description: string, opts: any) -> (any, string?),
+    list: @checked (path: string, opts: any) -> (any, string?),
+    get: @checked (path: string, uuid: string) -> (any, string?),
+    modify: @checked (path: string, uuid: string, changes: any) -> (any, string?),
+    done: @checked (path: string, uuid: string) -> (any, string?),
+    delete: @checked (path: string, uuid: string) -> (true?, string?),
+    undo: @checked (path: string) -> (true?, string?),
+  },
   treesitter: {
     get_parser: @checked (source: string, lang: string) -> (any, string?),
     get_string_parser: @checked (source: string, lang: string) -> (any, string?),

@@ -99,6 +99,7 @@ pub fn api_docs() -> Vec<&'static ModuleDoc> {
         &api::top::TIMER_DOCS,
         &api::task::DOCS,
         &api::text::DOCS,
+        &api::todo::DOCS,
         &api::treesitter::DOCS,
         &api::treesitter::language::DOCS,
         &api::treesitter::query::DOCS,
