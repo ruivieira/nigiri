@@ -820,15 +820,18 @@ fn sha256_mutation_matrix() {
     repo.checkout("main", &CheckoutOptions::default()).unwrap();
     assert_eq!(git(&repo_dir, &["rev-parse", "HEAD"]), c2);
     // ff-only merge
+    git(&repo_dir, &["branch", "sha-ff-target", &c2]);
     repo.reset(&c1, ResetMode::Hard).unwrap();
     repo.merge(
-        "main",
+        "sha-ff-target",
         &MergeOptions {
             ff_only: true,
             ..Default::default()
         },
     )
     .unwrap();
+    assert_eq!(git(&repo_dir, &["rev-parse", "HEAD"]), c2);
+    assert_eq!(read_file(&repo_dir, "b.txt"), "two\n");
     // worktree add/list/remove
     let wt = dir.path().join("wt-sha");
     let entry = repo
