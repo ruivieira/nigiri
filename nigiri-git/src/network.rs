@@ -264,6 +264,19 @@ fn transport_options_for(
     opts.low_speed_time_seconds = 30;
     opts.connect_timeout = Some(Duration::from_secs(10));
     let port = parsed.port_or_default().unwrap_or(443);
+    // hyper-util connects IP literals itself, so the policy resolver never runs for
+    // them; run the policy's private-address guard here, before any transport connects.
+    if let Some(host) = parsed.host()
+        && let Ok(ip) = host
+            .trim_matches(|c| c == '[' || c == ']')
+            .parse::<std::net::IpAddr>()
+    {
+        policy
+            .resolve(&ip.to_string(), port)
+            .map_err(|message| Error::PermissionDenied {
+                message: format!("{ip}:{port} is not allowed by the plugin's network policy: {message}"),
+            })?;
+    }
     let resolver = Arc::new(PolicyResolver { policy, port });
     let backend = http::reqwest::Options {
         configure_client: Some(Box::new(move |builder| {

@@ -464,6 +464,36 @@ fn network_policy_rejects_unsafe_urls() {
 }
 
 #[test]
+fn https_remotes_with_private_ip_literals_are_refused() {
+    let dir = tmpdir();
+    let repo_dir = dir.path().join("repo");
+    init_repo(&repo_dir, false);
+    git(
+        &repo_dir,
+        &["remote", "add", "origin", "https://127.0.0.1/repo.git"],
+    );
+    let repo = nigiri_git::repo::open(&repo_dir, &OpenOptions::default()).unwrap();
+    let policy = TestPolicy {
+        resolved: Err("blocked: 127.0.0.1 is a private/metadata address".to_owned()),
+        ..Default::default()
+    };
+    let err = repo
+        .ls_remote(
+            &LsRemoteOptions {
+                remote: Some("origin".into()),
+                refs: vec![],
+                timeout_ms: None,
+            },
+            Arc::new(policy),
+        )
+        .unwrap_err();
+    assert!(
+        matches!(err, nigiri_git::Error::PermissionDenied { message }
+            if message.contains("127.0.0.1") && message.contains("private"))
+    );
+}
+
+#[test]
 fn fetch_and_ls_remote_sha1_and_sha256_local() {
     for sha256 in [false, true] {
         let dir = tmpdir();
