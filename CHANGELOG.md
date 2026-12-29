@@ -6,6 +6,10 @@ Entries start at the maki fork (`maki-fork`). Upstream changes are synced from m
 
 ### Downstream (nigiri)
 
+#### Added
+
+- The `nigiri.git` Lua API opens, discovers, initialises and clones Git repositories and exposes `Repo` methods, backed by the new `gix`-powered `nigiri-git` crate with plugin permission and network policy enforcement (#37).
+
 #### Changed
 
 - Local build tooling is lighter on many-core machines: `make test` runs the workspace suite with incremental compilation off and build jobs capped (override with `JOBS=`), `just install` builds in-tree from the warm `target/` instead of `cargo install --path .`'s isolated tmp build, and both install targets strip the installed copy while `target/` keeps the unstripped binary. `make install-debug` installs a dev-profile build for debugging.
