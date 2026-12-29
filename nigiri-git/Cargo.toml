@@ -9,8 +9,8 @@ rust-version.workspace = true
 
 [dependencies]
 gix = { workspace = true }
-gix-fs = "1.0"
-gix-transport = "0.63"
+gix-fs = { workspace = true }
+gix-transport = { workspace = true }
 reqwest = { workspace = true, features = ["blocking"] }
 thiserror = { workspace = true }
 

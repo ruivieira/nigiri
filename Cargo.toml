@@ -135,6 +135,8 @@ gix = { version = "0.91", default-features = false, features = [
   "blob-diff",
   "worktree-mutation",
 ] }
+gix-fs = "1.0"
+gix-transport = "0.63"
 nigiri-agent = { path = "nigiri-agent" }
 nigiri-acp = { path = "nigiri-acp" }
 nigiri-config = { path = "nigiri-config" }
