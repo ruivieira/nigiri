@@ -31,29 +31,33 @@ See the [memory documentation](https://ruivieira.dev/nigiri/docs/memory.html), t
 
 Skill catalogues are rendered and searched by [`skill-engine`](https://github.com/ruivieira/skill-engine) ([crates.io](https://crates.io/crates/skill-engine)). The default `catalog` preset keeps the original `<available_skills>` prefix. `on_demand` replaces descriptions with one line per skill and ranks skills with BM25F and a trigram fallback, and `lexical` clips descriptions to a character budget. Set `plugins.skill.router` in `init.lua` to switch preset; `on_demand` and `lexical` add an optional `query` field to the `skill` tool. Skill discovery is recursive, and the `nigiri.skills` Lua API exposes rendering, search and presets, with `skill.catalog`, `skill.render` and `skill.select` slots for plugins. See the [skills documentation](https://ruivieira.dev/nigiri/docs/skills.html) and [Skill routing and delegation](https://ruivieira.dev/ai/skill-engine.html).
 
-### Database
+### Lua API
+
+#### Database
 
 Lua and Python plugins open SQLite databases through `nigiri.db` and `nigiri.api.db`: file or `":memory:"` databases, single-statement `select`, `update`, `delete`, `execute` and `close` with positional parameters. File handles can be read-only, and Lua calls are gated by `fs_read` and `fs_write`; Python raises `DatabaseError` and handles work as context managers. Both runtimes share the `nigiri-db` backend registry. See the [database documentation](https://ruivieira.dev/nigiri/docs/database.html) and the [Lua API reference](https://ruivieira.dev/nigiri/docs/lua-api.html#nigiri-db).
 
-### TOON
+#### TOON
 
 Lua and Python plugins convert JSON to [TOON](https://github.com/toon-format/spec/blob/main/SPEC.md), a compact format for structured data with fewer tokens. Lua uses `nigiri.json.to_toon(json_string)` and gets a `(toon, err)` pair. Python uses `nigiri.api.to_toon(json_string)` and gets the string or a `ValueError`. Invalid JSON reports an error instead of throwing in Lua. See the [TOON documentation](https://ruivieira.dev/nigiri/docs/toon.html).
 
-### Process runner
+#### Process runner
 
 `nigiri.fn.run(argv, opts)` runs a command from an argv list without a shell and waits for it to finish. It returns `{ ok, exit_code, stdout, stderr, truncated }`, plus `detail` on failure, or `nil` and an error when the process cannot start or times out. A shell string is rejected.
 
 Options are `cwd` (tilde-expanded), `env`, `tail` (default 1024), `timeout_ms` (default 30000), `stdout` (a path requiring `fs_write`, or `false` to discard) and `scope`. A timed-out process is killed before the error is returned. When `scope` is omitted it uses the active task if one owns jobs, otherwise `"plugin"`, so helpers also work outside a task. See the [`nigiri.fn.run` API reference](https://ruivieira.dev/nigiri/docs/lua-api.html#nigiri-fn-run).
 
-### Temporary directories
+#### Temporary directories
 
 `nigiri.fs.mkdtemp(parent, opts)` creates a uniquely named directory under `parent` atomically and returns its absolute path, or `nil` and an error. Two callers racing for the same name cannot both succeed. Options are `prefix` (default `"tmp-"`), `suffix` (both single filename fragments, with no path separators) and `parents` (create missing parent directories first). It requires `fs_write`. See the [`nigiri.fs.mkdtemp` API reference](https://ruivieira.dev/nigiri/docs/lua-api.html#nigiri-fs-mkdtemp).
 
-### Path resolution
+#### Path resolution
 
 `nigiri.fs.realpath(path)` resolves a path to its canonical absolute form, following symlinks and normalising `.` and `..` segments. It expands `~/`, requires the path to exist, and needs `fs_read`. Unlike `nigiri.fs.normalize`, which works on the string alone, it touches the filesystem. A missing path, unresolvable symlink or non-UTF-8 result returns `nil` and an error. See the [`nigiri.fs.realpath` API reference](https://ruivieira.dev/nigiri/docs/lua-api.html#nigiri-fs-realpath).
 
 ### Plugins and tools
+
+Python and script plugins share the same tool backend, so a plugin in either can register tools for the model.
 
 * Python plugin runtime (`nigiri-python`), with an example in [`examples/python_plugins/hello.py`](examples/python_plugins/hello.py).
 * Script plugins in any language via `nigiri.api.register_script_tool`: a long-lived process speaking NDJSON over stdin and stdout, declaring schema'd tools and an optional `run` method. Registration and each call prompt for the `run` permission, provider API keys are stripped from the child environment, and the process stops when its Lua plugin unloads or the TUI exits (restart with `/reload`). See the [script plugins documentation](https://ruivieira.dev/nigiri/docs/script-plugins.html).
