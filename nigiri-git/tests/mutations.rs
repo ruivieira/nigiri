@@ -230,6 +230,29 @@ fn checkout_refuses_branch_used_by_other_worktree() {
 }
 
 #[test]
+fn force_checkout_of_current_branch_restores_files() {
+    let dir = tmpdir();
+    let repo_dir = dir.path().join("repo");
+    init_repo(&repo_dir, false);
+    let repo = repo_at(&repo_dir);
+    std::fs::write(repo_dir.join("a.txt"), "dirty\n").unwrap();
+    // Non-force stays a no-op that keeps the local change.
+    repo.checkout("main", &CheckoutOptions::default()).unwrap();
+    assert_eq!(read_file(&repo_dir, "a.txt"), "dirty\n");
+    repo.checkout(
+        "main",
+        &CheckoutOptions {
+            force: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(read_file(&repo_dir, "a.txt"), "one\n");
+    assert_eq!(git(&repo_dir, &["status", "--porcelain"]), "");
+    assert_eq!(repo.current_branch().unwrap().as_deref(), Some("main"));
+}
+
+#[test]
 fn reset_modes_hard_soft_mixed_keep() {
     let dir = tmpdir();
     let repo_dir = dir.path().join("repo");

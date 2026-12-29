@@ -654,8 +654,10 @@ impl Repo {
             | Action::CreateBranch(_, commit) => *commit,
         };
 
-        // No-op when already on the same branch at the same commit.
+        // No-op when already on the same branch at the same commit, unless force
+        // must restore its tracked files and index.
         if let Action::AttachExisting(name, commit) = &action
+            && !opts.force
             && let Some(current) = current_branch_full.as_ref()
             && current.as_bstr() == format!("refs/heads/{name}").as_bytes().as_bstr()
             && current_head.id().map(|id| id.detach()) == Some(*commit)
