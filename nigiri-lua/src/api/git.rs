@@ -25,7 +25,8 @@ use crate::plugin_permissions::{Permission, PluginPermissions, PluginReach, requ
 
 const TIMEOUT_ERR: &str = "git operation timed out";
 
-/// The plugin's reach as an `AccessPolicy` for `nigiri-git`.
+/// The plugin's reach under the current ceiling, as an `AccessPolicy` for
+/// `nigiri-git`.
 struct GitPolicy {
     reach: PluginReach,
     handle: tokio::runtime::Handle,
@@ -297,8 +298,8 @@ impl RepoHandle {
         self.reach.permissions()
     }
 
-    fn policy_arc(&self) -> Arc<dyn AccessPolicy> {
-        Arc::new(GitPolicy::new(&self.reach))
+    fn policy_arc(&self, lua: &Lua) -> Arc<dyn AccessPolicy> {
+        Arc::new(GitPolicy::new(&self.reach.now(lua)))
     }
 }
 
@@ -465,7 +466,7 @@ async fn clone_repo(
         Transport::Ssh | Transport::Local => require(&lua, reach.permissions(), Permission::Run)?,
     }
 
-    let policy: Arc<dyn AccessPolicy> = Arc::new(GitPolicy::new(&reach));
+    let policy: Arc<dyn AccessPolicy> = Arc::new(GitPolicy::new(&reach.now(&lua)));
     let clone_opts = CloneOptions {
         branch,
         depth,
@@ -1069,7 +1070,7 @@ async fn ls_remote(
     let refs = opt_string_list(opts.as_ref(), "refs", "Repo:ls_remote")?;
     let timeout_ms = opt_u64(opts.as_ref(), "timeout_ms", "Repo:ls_remote")?;
     let repo = this.repo.clone();
-    let policy = this.policy_arc();
+    let policy = this.policy_arc(&lua);
     drop(this);
     let ls_opts = LsRemoteOptions {
         remote,
@@ -1139,7 +1140,7 @@ async fn fetch(
         }
     };
     let repo = this.repo.clone();
-    let policy = this.policy_arc();
+    let policy = this.policy_arc(&lua);
     drop(this);
     let fetch_opts = FetchOptions {
         remote,
@@ -1860,6 +1861,94 @@ assert(repo:head())
             .await
             .unwrap_err();
         assert!(err.to_string().contains(OUTSIDE_CEILING), "{err}");
+    }
+
+    #[tokio::test]
+    async fn ceiling_limits_ls_remote_transport() {
+        let owner: Arc<str> = Arc::from("git_ceiling_ls_remote");
+        let perms = PluginPermissions::trusted().owned_by(Arc::clone(&owner));
+        let lua = Lua::new();
+        let reach = PluginReach::new(perms.clone());
+        let table = create_git_table(&lua, &perms, reach).unwrap();
+        lua.globals().set("git", table).unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let repo_dir = tmp.path().join("repo");
+        init_repo(&repo_dir);
+        let bare_dir = tmp.path().join("origin.git");
+        git(
+            &repo_dir,
+            &["clone", "--bare", ".", bare_dir.to_str().unwrap()],
+        );
+        git(
+            &repo_dir,
+            &["config", "remote.origin.url", bare_dir.to_str().unwrap()],
+        );
+        lua.set_app_data(Ceiling(
+            PluginPermissions::from_approved(["fs_read", "fs_write", "net"]).owned_by(owner),
+        ));
+        let path = repo_dir.to_str().unwrap();
+        lua.load(format!(
+            r#"
+local repo = assert(git.open({path:?}))
+local result, err = repo:ls_remote()
+assert(result == nil, "ls_remote must refuse local transport without run under the ceiling")
+assert(err and err:lower():find("run"), tostring(err))
+return true
+"#
+        ))
+        .exec_async()
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn ceiling_limits_clone_transport() {
+        assert!(
+            std::env::var_os("NEXTEST").is_some(),
+            "sets GIT_CONFIG_GLOBAL, run with cargo nextest"
+        );
+        let owner: Arc<str> = Arc::from("git_ceiling_clone");
+        let perms = PluginPermissions::trusted().owned_by(Arc::clone(&owner));
+        let lua = Lua::new();
+        let reach = PluginReach::new(perms.clone());
+        let table = create_git_table(&lua, &perms, reach).unwrap();
+        lua.globals().set("git", table).unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let bare_dir = tmp.path().join("origin.git");
+        let repo_dir = tmp.path().join("repo");
+        init_repo(&repo_dir);
+        git(
+            &repo_dir,
+            &["clone", "--bare", ".", bare_dir.to_str().unwrap()],
+        );
+        let global = tmp.path().join("gitconfig");
+        std::fs::write(
+            &global,
+            format!(
+                "[url \"{}\"]\n\tinsteadOf = https://github.com/owner/repo\n",
+                bare_dir.display()
+            ),
+        )
+        .unwrap();
+        // SAFETY: Nextest runs each test in its own process, before any thread.
+        unsafe { std::env::set_var("GIT_CONFIG_GLOBAL", &global) };
+        lua.set_app_data(Ceiling(
+            PluginPermissions::from_approved(["fs_read", "fs_write", "net"]).owned_by(owner),
+        ));
+        let dest = tmp.path().join("work");
+        lua.load(format!(
+            r#"
+local repo, err = git.clone("https://github.com/owner/repo", "{}", {{}})
+assert(repo == nil, "clone must refuse the insteadOf-rewritten local transport without run under the ceiling")
+assert(err and err:lower():find("run"), tostring(err))
+return true
+"#,
+            dest.display()
+        ))
+        .exec_async()
+        .await
+        .unwrap();
+        assert!(!dest.exists());
     }
 
     #[test_case("status" ; "status")]
