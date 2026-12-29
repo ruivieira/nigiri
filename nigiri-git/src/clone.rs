@@ -216,7 +216,12 @@ fn clone_repo_with_flag(
                 ms: opts.timeout_ms.unwrap_or(0),
             });
         }
-        if !opts.bare {
+        if !opts.bare
+            && !repo
+                .head()
+                .map_err(|err| map_gix("clone head", err))?
+                .is_unborn()
+        {
             crate::state::finish_clone_checkout(&repo)?;
         }
         drop(repo);

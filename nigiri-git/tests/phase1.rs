@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use common::*;
 use nigiri_git::{
-    ConfigScope, DiscoverOptions, FetchOptions, InitOptions, LsRemoteOptions, ObjectFormat,
-    OpenOptions, StatusOptions, UntrackedMode,
+    CloneOptions, ConfigScope, DiscoverOptions, FetchOptions, InitOptions, LsRemoteOptions,
+    ObjectFormat, OpenOptions, StatusOptions, UntrackedMode,
 };
 
 fn policy() -> Arc<dyn nigiri_git::AccessPolicy> {
@@ -621,6 +621,47 @@ fn fetch_reports_rejected_reference_updates() {
         repo.ref_oid("refs/remotes/origin/main").unwrap().to_string(),
         c2
     );
+}
+
+#[test]
+fn clone_of_empty_remote_leaves_unborn_head() {
+    let dir = tmpdir();
+    let origin_dir = dir.path().join("origin");
+    std::fs::create_dir_all(&origin_dir).unwrap();
+    git(&origin_dir, &["init", "-b", "main"]);
+    let origin = origin_dir.to_str().unwrap();
+
+    let work = dir.path().join("work");
+    let repo =
+        nigiri_git::clone_repo(origin, &work, &CloneOptions::default(), policy()).unwrap();
+    assert_eq!(repo.current_branch().unwrap().as_deref(), Some("main"));
+    assert!(repo.head().is_err());
+
+    git(&origin_dir, &["config", "user.name", "Test"]);
+    git(&origin_dir, &["config", "user.email", "test@example.com"]);
+    git_file(&origin_dir, "a.txt", "one\n");
+    git(&origin_dir, &["add", "a.txt"]);
+    git(&origin_dir, &["commit", "-m", "first"]);
+    let c1 = git(&origin_dir, &["rev-parse", "HEAD"]);
+
+    let work2 = dir.path().join("work2");
+    let repo2 =
+        nigiri_git::clone_repo(origin, &work2, &CloneOptions::default(), policy()).unwrap();
+    assert_eq!(repo2.head().unwrap().to_string(), c1);
+    assert!(work2.join("a.txt").exists());
+
+    let bare = dir.path().join("bare.git");
+    nigiri_git::clone_repo(
+        origin,
+        &bare,
+        &CloneOptions {
+            bare: true,
+            ..Default::default()
+        },
+        policy(),
+    )
+    .unwrap();
+    assert!(bare.join("HEAD").exists());
 }
 
 #[test]
