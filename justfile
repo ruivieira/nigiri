@@ -5,15 +5,24 @@ build *ARGS:
     cargo build {{ARGS}}
 
 # Types only, no codegen, no lints. Add `-p <crate>` to make it cheaper still.
+# Note: --all-targets also builds benches.
 check *ARGS:
     cargo check --workspace --all-targets {{ARGS}}
 
 run *ARGS:
     cargo run {{ARGS}}
 
+# In-tree build + copy: `cargo install --path .` rebuilds from scratch in an
+# isolated tmp dir, ignoring the warm target/. Stripped, like `make install`;
+# the unstripped binary stays in target/release.
 install *ARGS:
-    cargo install --locked --path . {{ARGS}}
+    cargo build --release --locked --package nigiri {{ARGS}}
+    install -d $(HOME)/.cargo/bin
+    install -s -m 755 target/release/nigiri $(HOME)/.cargo/bin/nigiri
 
+# Full workspace; CI runs this too. For a memory-capped, non-incremental local
+# run use `make test` (CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=4), and scope to a
+# crate (`just test -p <crate>`) while iterating.
 test *ARGS:
     cargo nextest run --workspace {{ARGS}}
 
