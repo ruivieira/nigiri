@@ -310,6 +310,40 @@ fn remote_set_url_replaces_first_url_across_sections() {
 }
 
 #[test]
+fn remote_remove_preserves_unrelated_branch_settings() {
+    let dir = tmpdir();
+    let repo_dir = dir.path().join("repo");
+    init_repo(&repo_dir, false);
+    git(
+        &repo_dir,
+        &["remote", "add", "origin", "https://example.com/repo.git"],
+    );
+    git(&repo_dir, &["config", "branch.main.remote", "origin"]);
+    git(&repo_dir, &["config", "branch.main.merge", "refs/heads/main"]);
+    git(&repo_dir, &["config", "branch.main.rebase", "true"]);
+    git(&repo_dir, &["config", "branch.main.description", "main line"]);
+    let repo = nigiri_git::repo::open(&repo_dir, &OpenOptions::default()).unwrap();
+    repo.remote_remove("origin").unwrap();
+    assert!(repo.remotes().unwrap().is_empty());
+    assert_eq!(
+        git(&repo_dir, &["config", "--get", "branch.main.rebase"]),
+        "true"
+    );
+    assert_eq!(
+        git(&repo_dir, &["config", "--get", "branch.main.description"]),
+        "main line"
+    );
+    assert!(!git_ok(
+        &repo_dir,
+        &["config", "--get", "branch.main.remote"]
+    ));
+    assert!(!git_ok(
+        &repo_dir,
+        &["config", "--get", "branch.main.merge"]
+    ));
+}
+
+#[test]
 fn network_policy_rejects_unsafe_urls() {
     let policy = TestPolicy::default();
     assert!(nigiri_git::classify_url("https://github.com/a/b.git", &policy).is_ok());

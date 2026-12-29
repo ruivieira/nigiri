@@ -363,8 +363,11 @@ impl Repo {
             for id in ids {
                 file.remove_section_by_id(id);
             }
-            // Remove branch tracking sections that named this remote.
-            let branch_removals: Vec<_> = match file.sections_and_ids_by_name("branch") {
+            // Remove the upstream keys that named this remote, like
+            // `git remote remove`: branch.<name>.remote and branch.<name>.merge.
+            // Independent branch settings (rebase, description, ...) stay.
+            let branch_upstream_sections: Vec<_> = match file.sections_and_ids_by_name("branch")
+            {
                 Some(iter) => iter
                     .filter(|(section, _)| {
                         section
@@ -375,8 +378,15 @@ impl Repo {
                     .collect(),
                 None => Vec::new(),
             };
-            for id in branch_removals {
-                file.remove_section_by_id(id);
+            for id in branch_upstream_sections {
+                if let Some(mut section) = file.section_mut_by_id(id) {
+                    while section.remove("remote").is_some() {}
+                    while section.remove("merge").is_some() {}
+                    if section.body().num_values() == 0 {
+                        drop(section);
+                        file.remove_section_by_id(id);
+                    }
+                }
             }
             Ok(())
         })?;
