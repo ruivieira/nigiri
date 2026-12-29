@@ -344,6 +344,35 @@ fn remote_remove_preserves_unrelated_branch_settings() {
 }
 
 #[test]
+fn remote_remove_prefix_stays_within_namespace() {
+    let dir = tmpdir();
+    let repo_dir = dir.path().join("repo");
+    init_repo(&repo_dir, false);
+    git(
+        &repo_dir,
+        &["remote", "add", "origin", "https://example.com/repo.git"],
+    );
+    git(
+        &repo_dir,
+        &["remote", "add", "origin2", "https://example.com/repo2.git"],
+    );
+    // Create tracking refs for both remotes at HEAD.
+    let head = git(&repo_dir, &["rev-parse", "HEAD"]);
+    git(&repo_dir, &["update-ref", "refs/remotes/origin/main", &head]);
+    git(&repo_dir, &["update-ref", "refs/remotes/origin2/main", &head]);
+    let repo = nigiri_git::repo::open(&repo_dir, &OpenOptions::default()).unwrap();
+    repo.remote_remove("origin").unwrap();
+    assert!(git_ok(
+        &repo_dir,
+        &["rev-parse", "--verify", "refs/remotes/origin2/main"]
+    ));
+    assert!(!git_ok(
+        &repo_dir,
+        &["rev-parse", "--verify", "refs/remotes/origin/main"]
+    ));
+}
+
+#[test]
 fn network_policy_rejects_unsafe_urls() {
     let policy = TestPolicy::default();
     assert!(nigiri_git::classify_url("https://github.com/a/b.git", &policy).is_ok());

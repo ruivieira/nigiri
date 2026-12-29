@@ -391,8 +391,10 @@ impl Repo {
             Ok(())
         })?;
 
-        // Delete tracking refs under refs/remotes/<name>/.
-        let prefix = format!("refs/remotes/{name}");
+        // Delete tracking refs under refs/remotes/<name>/. The trailing slash
+        // keeps the prefix inside this remote's namespace: without it the
+        // iterator also matches refs/remotes/<name>2/*.
+        let prefix = format!("refs/remotes/{name}/");
         let mut deletions = Vec::new();
         let references = repo
             .references()

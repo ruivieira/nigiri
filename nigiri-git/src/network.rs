@@ -634,10 +634,11 @@ impl Repo {
             });
         }
 
-        // Record tracking refs before fetching for prune.
+        // Record tracking refs before fetching for prune. The trailing slash
+        // keeps the prefix inside this remote's namespace.
         let mut before_tracking: Vec<gix::refs::FullName> = Vec::new();
         if opts.prune {
-            let prefix = format!("refs/remotes/{remote_name}");
+            let prefix = format!("refs/remotes/{remote_name}/");
             if let Ok(platform) = repo.references()
                 && let Ok(iter) = platform.prefixed(prefix.as_str())
             {
