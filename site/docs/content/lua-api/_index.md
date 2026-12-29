@@ -132,6 +132,8 @@ The rules:
 | [`nigiri.env`](#nigiri-env) | Paths to nigiri's own directories (config, state, logs, legacy). |
 | [`nigiri.fn`](#nigiri-fn) | Process and environment helpers, modeled after Neovim's `vim.fn` job control. |
 | [`nigiri.fs`](#nigiri-fs) | File-system utilities, modelled after `vim.fs` and `vim.uv`. |
+| [`nigiri.git`](#nigiri-git) | Typed Git repository operations backed by pure Rust (`gix`). |
+| [`nigiri.git.Repo`](#nigiri-git-Repo) | A Git repository handle returned by `nigiri.git.open`, `nigiri.git.discover`, `nigiri.git.init` or `nigiri.git.clone`. |
 | [`nigiri.image`](#nigiri-image) | Small building blocks for working with images: probe metadata, decode pixels, resize, and encode back to bytes. |
 | [`nigiri.image.Image`](#nigiri-image-Image) | An image you can inspect, resize, and re-encode. |
 | [`nigiri.interpreter`](#nigiri-interpreter) | Run Python code in a memory-safe, time-limited sandbox. |
@@ -4438,6 +4440,887 @@ for _, item in ipairs(res.items) do
   print(item.path, r and item.path:sub(r[1], r[2]))
 end
 if not res.complete then print("still scanning, ask again") end
+```
+
+
+## nigiri.git {#nigiri-git}
+
+Typed Git repository operations backed by pure Rust (`gix`).
+
+Repository handles are returned by `open`, `discover`, `init` and
+`clone`; methods use colon syntax. Runtime failures answer `(nil, err)`.
+Network operations reject HTTP and `ext::` transport and disable HTTP
+redirects. HTTPS also honours the plugin's `net_hosts` and
+`net.allowed_private_hosts` rules. SSH, local transports and credential
+helpers require `run`, and their hosts bypass the allowlist and
+private-address rules.
+
+```lua
+local repo, err = nigiri.git.discover("/path/to/repo")
+if not repo then return nil, err end
+local head, head_err = repo:head()
+```
+
+---
+
+### `nigiri.git.open()` {#nigiri-git-open}
+
+```lua
+nigiri.git.open({path}, {opts?})
+```
+
+Open the repository at `path`. Requires `fs_read`. `opts` is reserved and
+accepts no fields yet.
+
+Requires the `fs_read` [plugin permission](#plugin-permissions).
+
+**Parameters:**
+
+- `{path}` (`string`) Repository path.
+- `{opts?}` (`table?`) Reserved options table (must be empty).
+
+**Returns:** ([`nigiri.git.Repo?`](#nigiri-git-Repo), `string?`) The repository handle, or nil plus an error string.
+
+**Example:**
+
+```lua
+local repo, err = nigiri.git.open("/path/to/repo")
+if not repo then return nil, err end
+print(repo:root())
+```
+
+---
+
+### `nigiri.git.discover()` {#nigiri-git-discover}
+
+```lua
+nigiri.git.discover({path}, {opts?})
+```
+
+Discover a repository upwards from `path`. Requires `fs_read`.
+
+Requires the `fs_read` [plugin permission](#plugin-permissions).
+
+**Parameters:**
+
+- `{path}` (`string`) Starting directory.
+- `{opts?}` (`table?`) `{ ceiling = string?, across_fs = boolean? }`.
+
+**Returns:** ([`nigiri.git.Repo?`](#nigiri-git-Repo), `string?`) The repository handle, or nil plus an error string.
+
+**Example:**
+
+```lua
+local repo, err = nigiri.git.discover("/path/to/repo/src")
+if not repo then return nil, err end
+```
+
+---
+
+### `nigiri.git.init()` {#nigiri-git-init}
+
+```lua
+nigiri.git.init({path}, {opts?})
+```
+
+Initialize a repository at `path`. Requires `fs_write`.
+
+Requires the `fs_write` [plugin permission](#plugin-permissions).
+
+**Parameters:**
+
+- `{path}` (`string`) Directory to initialize.
+- `{opts?}` (`table?`) `{ bare = boolean?, initial_branch = string?, object_format = "sha1" | "sha256"? }`.
+
+**Returns:** ([`nigiri.git.Repo?`](#nigiri-git-Repo), `string?`) The repository handle, or nil plus an error string.
+
+**Example:**
+
+```lua
+local repo, err = nigiri.git.init("/tmp/new-repo", { initial_branch = "main" })
+if not repo then return nil, err end
+```
+
+---
+
+### `nigiri.git.clone()` {#nigiri-git-clone}
+
+```lua
+nigiri.git.clone({url}, {path}, {opts?})
+```
+
+Clone `url` into `path`. Requires `fs_write`, plus `net` for HTTPS or
+`run` for SSH and local transports.
+
+Requires the `fs_write` [plugin permission](#plugin-permissions).
+
+**Parameters:**
+
+- `{url}` (`string`) Remote URL.
+- `{path}` (`string`) Destination directory (missing or empty).
+- `{opts?}` (`table?`) `{ branch = string?, depth = integer?, single_branch = boolean?, no_tags = boolean?, bare = boolean?, remote = string?, timeout_ms = integer? }`.
+
+**Returns:** ([`nigiri.git.Repo?`](#nigiri-git-Repo), `string?`) The repository handle, or nil plus an error string.
+
+**Example:**
+
+```lua
+local repo, err = nigiri.git.clone("https://github.com/owner/repo.git", "/tmp/repo")
+if not repo then return nil, err end
+```
+
+
+## nigiri.git.Repo {#nigiri-git-Repo}
+
+A Git repository handle returned by `nigiri.git.open`,
+`nigiri.git.discover`, `nigiri.git.init` or `nigiri.git.clone`.
+
+Every full object ID is hexadecimal and 40 characters long in SHA-1
+repositories or 64 in SHA-256 repositories. The repository is reopened on
+each call, so on-disk config and worktree changes are observed.
+
+```lua
+local repo, err = nigiri.git.open("/path/to/repo")
+if not repo then return nil, err end
+local head, head_err = repo:head()
+```
+
+---
+
+### `Repo:root()` {#Repo-root}
+
+```lua
+Repo:root()
+```
+
+Work tree root. Requires `fs_read`. Fails for bare repositories.
+
+**Returns:** (`string?`, `string?`) Canonical path, or nil plus an error string.
+
+**Example:**
+
+```lua
+local root, err = repo:root()
+```
+
+---
+
+### `Repo:git_dir()` {#Repo-git_dir}
+
+```lua
+Repo:git_dir()
+```
+
+Git directory path. Requires `fs_read`.
+
+**Returns:** (`string?`, `string?`) Canonical .git directory path, or nil plus an error string.
+
+**Example:**
+
+```lua
+local dir, err = repo:git_dir()
+```
+
+---
+
+### `Repo:object_format()` {#Repo-object_format}
+
+```lua
+Repo:object_format()
+```
+
+Object format (`"sha1"` or `"sha256"`). Requires `fs_read`.
+
+**Returns:** (`string?`, `string?`) Object format, or nil plus an error string.
+
+**Example:**
+
+```lua
+local fmt = repo:object_format()
+```
+
+---
+
+### `Repo:head()` {#Repo-head}
+
+```lua
+Repo:head()
+```
+
+Resolve and format HEAD. Requires `fs_read`.
+
+**Returns:** (`string?`, `string?`) Full hexadecimal OID (40 characters for SHA-1, 64 for SHA-256), or nil plus an error string.
+
+**Example:**
+
+```lua
+local head, err = repo:head()
+```
+
+---
+
+### `Repo:current_branch()` {#Repo-current_branch}
+
+```lua
+Repo:current_branch()
+```
+
+Short name of the checked-out branch. Requires `fs_read`.
+
+**Returns:** (`string?`, `string?`) Branch name; nil with no error for a detached HEAD; nil plus an error on failure.
+
+**Example:**
+
+```lua
+local branch, err = repo:current_branch()
+```
+
+---
+
+### `Repo:rev_parse()` {#Repo-rev_parse}
+
+```lua
+Repo:rev_parse({spec}, {opts?})
+```
+
+Resolve a revision. Requires `fs_read`. Option-like refs raise as argument errors.
+
+**Parameters:**
+
+- `{spec}` (`string`) Revision specification.
+- `{opts?}` (`table?`) `{ verify = boolean?, peel = "commit"?, short = integer? }`.
+
+**Returns:** (`string?`, `string?`) Full OID (or shortened when `short` is given), or nil plus an error string.
+
+**Example:**
+
+```lua
+local parent = repo:rev_parse("HEAD^", { peel = "commit" })
+```
+
+---
+
+### `Repo:ref_oid()` {#Repo-ref_oid}
+
+```lua
+Repo:ref_oid({ref})
+```
+
+Resolve an exact full ref to an OID. Requires `fs_read`.
+
+**Parameters:**
+
+- `{ref}` (`string`) Full reference name.
+
+**Returns:** (`string?`, `string?`) Full hexadecimal OID, or nil plus an error string.
+
+**Example:**
+
+```lua
+local sha = repo:ref_oid("refs/heads/main")
+```
+
+---
+
+### `Repo:ref_exists()` {#Repo-ref_exists}
+
+```lua
+Repo:ref_exists({ref})
+```
+
+Whether an exact ref exists. Requires `fs_read`.
+
+**Parameters:**
+
+- `{ref}` (`string`) Full reference name.
+
+**Returns:** (`boolean?`, `string?`) True or false, or nil plus an error string.
+
+**Example:**
+
+```lua
+local ok = repo:ref_exists("refs/remotes/origin/main")
+```
+
+---
+
+### `Repo:branch_exists()` {#Repo-branch_exists}
+
+```lua
+Repo:branch_exists({name})
+```
+
+Whether a local branch exists. Requires `fs_read`.
+
+**Parameters:**
+
+- `{name}` (`string`) Short branch name.
+
+**Returns:** (`boolean?`, `string?`) True or false, or nil plus an error string.
+
+**Example:**
+
+```lua
+local ok = repo:branch_exists("main")
+```
+
+---
+
+### `Repo:branches()` {#Repo-branches}
+
+```lua
+Repo:branches({opts?})
+```
+
+List branch names. Requires `fs_read`.
+
+**Parameters:**
+
+- `{opts?}` (`table?`) `{ all = boolean? }` to include remote-tracking branches.
+
+**Returns:** (`table?`, `string?`) Array of branch names, or nil plus an error string.
+
+**Example:**
+
+```lua
+local names = repo:branches({ all = true })
+```
+
+---
+
+### `Repo:merge_base()` {#Repo-merge_base}
+
+```lua
+Repo:merge_base({first}, {second})
+```
+
+Best merge base of two revisions. Requires `fs_read`.
+
+**Parameters:**
+
+- `{first}` (`string`) First revision.
+- `{second}` (`string`) Second revision.
+
+**Returns:** (`string?`, `string?`) Full OID, or nil plus an error string.
+
+**Example:**
+
+```lua
+local base = repo:merge_base("main", "feature")
+```
+
+---
+
+### `Repo:is_ancestor()` {#Repo-is_ancestor}
+
+```lua
+Repo:is_ancestor({ancestor}, {descendant})
+```
+
+Whether `ancestor` is reachable from `descendant`. Requires `fs_read`.
+
+**Parameters:**
+
+- `{ancestor}` (`string`) Ancestor revision.
+- `{descendant}` (`string`) Descendant revision.
+
+**Returns:** (`boolean?`, `string?`) True or false, or nil plus an error string.
+
+**Example:**
+
+```lua
+local ok = repo:is_ancestor("HEAD~1", "HEAD")
+```
+
+---
+
+### `Repo:ahead_behind()` {#Repo-ahead_behind}
+
+```lua
+Repo:ahead_behind({local}, {remote})
+```
+
+Commit counts ahead and behind between two refs. Requires `fs_read`.
+
+**Parameters:**
+
+- `{local}` (`string`) Local revision.
+- `{remote}` (`string`) Comparison revision.
+
+**Returns:** (`table?`, `string?`) `{ ahead = integer, behind = integer }`, or nil plus an error string.
+
+**Example:**
+
+```lua
+local counts = repo:ahead_behind("HEAD", "origin/main")
+```
+
+---
+
+### `Repo:status()` {#Repo-status}
+
+```lua
+Repo:status({opts?})
+```
+
+Structured worktree status. Requires `fs_read`.
+
+**Parameters:**
+
+- `{opts?}` (`table?`) `{ untracked = "normal" | "no" | "all", ignored = boolean?, paths = string | string[]? }`.
+
+**Returns:** (`table?`, `string?`) `{ clean = boolean, entries = { { path = string, index = string?, worktree = string? } } }`, or nil plus an error string.
+
+**Example:**
+
+```lua
+local status = repo:status({ untracked = "no" })
+```
+
+---
+
+### `Repo:is_clean()` {#Repo-is_clean}
+
+```lua
+Repo:is_clean({opts?})
+```
+
+Whether the worktree is clean under the given status options. Requires `fs_read`.
+
+**Parameters:**
+
+- `{opts?}` (`table?`) Same fields as `repo:status`.
+
+**Returns:** (`boolean?`, `string?`) True or false, or nil plus an error string.
+
+**Example:**
+
+```lua
+local clean = repo:is_clean({ untracked = "no" })
+```
+
+---
+
+### `Repo:config_get()` {#Repo-config_get}
+
+```lua
+Repo:config_get({key}, {opts?})
+```
+
+Read a configuration value. Requires `fs_read`. A missing key answers nil with no error.
+
+**Parameters:**
+
+- `{key}` (`string`) Configuration key.
+- `{opts?}` (`table?`) `{ scope = "local" | "global" | "system" | "worktree"? }`.
+
+**Returns:** (`string?`, `string?`) Value, or nil plus an error string.
+
+**Example:**
+
+```lua
+local branch = repo:config_get("remote.origin.url")
+```
+
+---
+
+### `Repo:config_get_all()` {#Repo-config_get_all}
+
+```lua
+Repo:config_get_all({key}, {opts?})
+```
+
+Read all values for a configuration key. Requires `fs_read`.
+
+**Parameters:**
+
+- `{key}` (`string`) Configuration key.
+- `{opts?}` (`table?`) `{ scope = "local" | "global" | "system" | "worktree"? }`.
+
+**Returns:** (`table?`, `string?`) Array of values (empty when missing), or nil plus an error string.
+
+**Example:**
+
+```lua
+local urls = repo:config_get_all("remote.origin.url")
+```
+
+---
+
+### `Repo:config_set()` {#Repo-config_set}
+
+```lua
+Repo:config_set({key}, {value}, {opts?})
+```
+
+Set a configuration value. Requires `fs_read` and `fs_write`.
+
+**Parameters:**
+
+- `{key}` (`string`) Configuration key.
+- `{value}` (`string`) New value.
+- `{opts?}` (`table?`) `{ scope = "local" | "global" | "system" | "worktree"? }`.
+
+**Returns:** (`boolean?`, `string?`) True, or nil plus an error string.
+
+**Example:**
+
+```lua
+repo:config_set("core.safecrlf", "false")
+```
+
+---
+
+### `Repo:remotes()` {#Repo-remotes}
+
+```lua
+Repo:remotes()
+```
+
+List configured remotes. Requires `fs_read`.
+
+**Returns:** (`table?`, `string?`) Array of `{ name = string, url = string }`, or nil plus an error string.
+
+**Example:**
+
+```lua
+local remotes = repo:remotes()
+```
+
+---
+
+### `Repo:remote_url()` {#Repo-remote_url}
+
+```lua
+Repo:remote_url({name})
+```
+
+Read a remote's first configured URL. Requires `fs_read`.
+
+**Parameters:**
+
+- `{name}` (`string`) Remote name.
+
+**Returns:** (`string?`, `string?`) Raw configured URL, `(nil, nil)` when the remote or its URL is not configured, or nil plus an error string.
+
+**Example:**
+
+```lua
+local url = repo:remote_url("origin")
+```
+
+---
+
+### `Repo:remote_get_url()` {#Repo-remote_get_url}
+
+```lua
+Repo:remote_get_url({name})
+```
+
+Read a remote's URL after `insteadOf` rewriting. Requires `fs_read`.
+
+**Parameters:**
+
+- `{name}` (`string`) Remote name.
+
+**Returns:** (`string?`, `string?`) Effective URL, or nil plus an error string.
+
+**Example:**
+
+```lua
+local url = repo:remote_get_url("origin")
+```
+
+---
+
+### `Repo:remote_add()` {#Repo-remote_add}
+
+```lua
+Repo:remote_add({name}, {url})
+```
+
+Add a remote with a default fetch refspec. Requires `fs_read` and `fs_write`.
+
+**Parameters:**
+
+- `{name}` (`string`) Remote name.
+- `{url}` (`string`) Remote URL.
+
+**Returns:** (`boolean?`, `string?`) True, or nil plus an error string.
+
+**Example:**
+
+```lua
+repo:remote_add("origin", "https://github.com/owner/repo.git")
+```
+
+---
+
+### `Repo:remote_set_url()` {#Repo-remote_set_url}
+
+```lua
+Repo:remote_set_url({name}, {url})
+```
+
+Replace a remote's first URL, keeping remaining URLs. Requires `fs_read` and `fs_write`.
+
+**Parameters:**
+
+- `{name}` (`string`) Remote name.
+- `{url}` (`string`) New URL.
+
+**Returns:** (`boolean?`, `string?`) True, or nil plus an error string.
+
+**Example:**
+
+```lua
+repo:remote_set_url("origin", "https://github.com/owner/repo.git")
+```
+
+---
+
+### `Repo:remote_remove()` {#Repo-remote_remove}
+
+```lua
+Repo:remote_remove({name})
+```
+
+Remove a remote and its tracking refs. Requires `fs_read` and `fs_write`.
+
+**Parameters:**
+
+- `{name}` (`string`) Remote name.
+
+**Returns:** (`boolean?`, `string?`) True, or nil plus an error string.
+
+**Example:**
+
+```lua
+repo:remote_remove("upstream")
+```
+
+---
+
+### `Repo:ls_remote()` {#Repo-ls_remote}
+
+```lua
+Repo:ls_remote({opts?})
+```
+
+List remote refs and symrefs. Requires `net`.
+
+**Parameters:**
+
+- `{opts?}` (`table?`) `{ remote = string?, refs = string | string[]?, timeout_ms = integer? }`.
+
+**Returns:** (`table?`, `string?`) `{ refs = { [ref] = oid }, symrefs = { [name] = target }, head = oid? }`, or nil plus an error string.
+
+**Example:**
+
+```lua
+local result = repo:ls_remote({ refs = { "HEAD" } })
+```
+
+---
+
+### `Repo:fetch()` {#Repo-fetch}
+
+```lua
+Repo:fetch({opts?})
+```
+
+Fetch refs from a remote. Requires `net`, `fs_read` and `fs_write`.
+
+**Parameters:**
+
+- `{opts?}` (`table?`) `{ remote = string?, refs = string | string[]?, prune = boolean?, tags = boolean | "all"?, force = boolean?, depth = integer?, timeout_ms = integer? }`.
+
+**Returns:** (`table?`, `string?`) `{ remote = string, refs = { [source] = oid }, updated = { [local] = oid } }`, or nil plus an error string.
+
+**Example:**
+
+```lua
+local result = repo:fetch({ remote = "origin", refs = { "refs/pull/42/head" } })
+```
+
+---
+
+### `Repo:worktrees()` {#Repo-worktrees}
+
+```lua
+Repo:worktrees()
+```
+
+List worktrees, main first. Requires `fs_read`.
+
+**Returns:** (`table?`, `string?`) Array of `{ path, head?, branch?, detached, bare, locked, locked_reason?, prunable?, main }`, or nil plus an error string.
+
+**Example:**
+
+```lua
+local worktrees = repo:worktrees()
+```
+
+---
+
+### `Repo:add_worktree()` {#Repo-add_worktree}
+
+```lua
+Repo:add_worktree({path}, {opts?})
+```
+
+Add a linked worktree. Requires `fs_read` and `fs_write`.
+
+**Parameters:**
+
+- `{path}` (`string`) Worktree path; parent must exist.
+- `{opts?}` (`table?`) `{ ref = string?, branch = string?, detach = boolean?, force = boolean? }`.
+
+**Returns:** (`table?`, `string?`) The new worktree entry, or nil plus an error string.
+
+**Example:**
+
+```lua
+local wt = repo:add_worktree("/tmp/wt", { ref = "HEAD", detach = true })
+```
+
+---
+
+### `Repo:remove_worktree()` {#Repo-remove_worktree}
+
+```lua
+Repo:remove_worktree({path}, {opts?})
+```
+
+Remove a linked worktree. Requires `fs_read` and `fs_write`. Refuses the main worktree.
+
+**Parameters:**
+
+- `{path}` (`string`) Linked worktree path.
+- `{opts?}` (`table?`) `{ force = boolean? }`.
+
+**Returns:** (`boolean?`, `string?`) True, or nil plus an error string.
+
+**Example:**
+
+```lua
+repo:remove_worktree("/tmp/wt")
+```
+
+---
+
+### `Repo:checkout()` {#Repo-checkout}
+
+```lua
+Repo:checkout({ref}, {opts?})
+```
+
+Check out a ref or branch. Requires `fs_read` and `fs_write`.
+
+**Parameters:**
+
+- `{ref}` (`string`) Revision to check out.
+- `{opts?}` (`table?`) `{ detach = boolean?, branch = string?, track = boolean?, force = boolean? }`.
+
+**Returns:** (`boolean?`, `string?`) True, or nil plus an error string.
+
+**Example:**
+
+```lua
+repo:checkout("refs/heads/main")
+```
+
+---
+
+### `Repo:reset()` {#Repo-reset}
+
+```lua
+Repo:reset({ref}, {opts?})
+```
+
+Reset HEAD and optionally index/worktree. Requires `fs_read` and `fs_write`.
+
+**Parameters:**
+
+- `{ref}` (`string`) Target revision.
+- `{opts?}` (`table?`) `{ mode = "soft" | "mixed" | "hard" | "keep"? }` (default `"mixed"`).
+
+**Returns:** (`boolean?`, `string?`) True, or nil plus an error string.
+
+**Example:**
+
+```lua
+repo:reset("HEAD~1", { mode = "hard" })
+```
+
+---
+
+### `Repo:merge()` {#Repo-merge}
+
+```lua
+Repo:merge({ref}, {opts?})
+```
+
+Fast-forward merge. Requires `fs_read` and `fs_write`.
+
+**Parameters:**
+
+- `{ref}` (`string`) Target revision.
+- `{opts?}` (`table?`) `{ ff_only = boolean, no_ff = boolean?, message = string? }`; only `ff_only = true` is supported.
+
+**Returns:** (`boolean?`, `string?`) True, or nil plus an error string.
+
+**Example:**
+
+```lua
+repo:merge("origin/main", { ff_only = true })
+```
+
+---
+
+### `Repo:branch_create()` {#Repo-branch_create}
+
+```lua
+Repo:branch_create({name}, {start?}, {opts?})
+```
+
+Create a local branch. Requires `fs_read` and `fs_write`.
+
+**Parameters:**
+
+- `{name}` (`string`) New branch name.
+- `{start?}` (`string?`) Starting revision (default `"HEAD"`).
+- `{opts?}` (`table?`) `{ track = boolean? }`.
+
+**Returns:** (`boolean?`, `string?`) True, or nil plus an error string.
+
+**Example:**
+
+```lua
+repo:branch_create("feature", "origin/main", { track = true })
+```
+
+---
+
+### `Repo:branch_delete()` {#Repo-branch_delete}
+
+```lua
+Repo:branch_delete({name}, {opts?})
+```
+
+Delete a local branch. Requires `fs_read` and `fs_write`.
+
+**Parameters:**
+
+- `{name}` (`string`) Branch name.
+- `{opts?}` (`table?`) `{ force = boolean? }`.
+
+**Returns:** (`boolean?`, `string?`) True, or nil plus an error string.
+
+**Example:**
+
+```lua
+repo:branch_delete("feature", { force = true })
 ```
 
 

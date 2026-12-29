@@ -60,6 +60,7 @@ members = [
   "nigiri-config-macro",
   "nigiri-db",
   "nigiri-docgen",
+  "nigiri-git",
   "nigiri-highlight",
   "nigiri-interpreter",
   "nigiri-lua",
@@ -118,6 +119,24 @@ unnecessary_self_imports = "warn"
 wildcard_imports = "warn"
 
 [workspace.dependencies]
+gix = { version = "0.91", default-features = false, features = [
+  "sha1",
+  "sha256",
+  "blocking-network-client",
+  "blocking-http-transport-reqwest",
+  "blocking-http-transport-reqwest-rust-tls",
+  "status",
+  "index",
+  "dirwalk",
+  "excludes",
+  "attributes",
+  "revision",
+  "merge",
+  "blob-diff",
+  "worktree-mutation",
+] }
+gix-fs = "1.0"
+gix-transport = "0.63"
 nigiri-agent = { path = "nigiri-agent" }
 nigiri-acp = { path = "nigiri-acp" }
 nigiri-config = { path = "nigiri-config" }
@@ -128,6 +147,7 @@ nigiri-script = { path = "nigiri-script" }
 nigiri-storage = { path = "nigiri-storage" }
 nigiri-ui = { path = "nigiri-ui" }
 nigiri-lua = { path = "nigiri-lua" }
+nigiri-git = { path = "nigiri-git" }
 nigiri-config-macro = { path = "nigiri-config-macro" }
 nigiri-lua-macro = { path = "nigiri-lua-macro" }
 nigiri-highlight = { path = "nigiri-highlight" }
