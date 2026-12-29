@@ -1441,10 +1441,11 @@ lua_table! {
     ///
     /// Repository handles are returned by `open`, `discover`, `init` and
     /// `clone`; methods use colon syntax. Runtime failures answer `(nil, err)`.
-    /// Network operations honour the plugin's `net_hosts` and
-    /// `net.allowed_private_hosts` rules, reject HTTP and `ext::` transport, and
-    /// disable HTTP redirects. SSH, local transports and credential helpers
-    /// require `run`.
+    /// Network operations reject HTTP and `ext::` transport and disable HTTP
+    /// redirects. HTTPS also honours the plugin's `net_hosts` and
+    /// `net.allowed_private_hosts` rules. SSH, local transports and credential
+    /// helpers require `run`, and their hosts bypass the allowlist and
+    /// private-address rules.
     ///
     /// ```lua
     /// local repo, err = nigiri.git.discover("/path/to/repo")
