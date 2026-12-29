@@ -282,6 +282,34 @@ fn remotes_reports_first_url_matching_remote_url() {
 }
 
 #[test]
+fn remote_set_url_replaces_first_url_across_sections() {
+    let dir = tmpdir();
+    let repo_dir = dir.path().join("repo");
+    init_repo(&repo_dir, false);
+    git(
+        &repo_dir,
+        &["remote", "add", "origin", "https://example.com/first/repo.git"],
+    );
+    let config_path = repo_dir.join(".git/config");
+    let second_section = "\n[remote \"origin\"]\n\turl = https://example.com/second/repo.git\n";
+    std::fs::write(
+        &config_path,
+        std::fs::read_to_string(&config_path).unwrap() + second_section,
+    )
+    .unwrap();
+    let repo = nigiri_git::repo::open(&repo_dir, &OpenOptions::default()).unwrap();
+    repo.remote_set_url("origin", "https://example.com/third/repo.git")
+        .unwrap();
+    assert_eq!(
+        repo.remote_url("origin").unwrap().as_deref(),
+        Some("https://example.com/third/repo.git")
+    );
+    let all_urls = git(&repo_dir, &["config", "--get-all", "remote.origin.url"]);
+    assert_eq!(all_urls.lines().count(), 2);
+    assert!(all_urls.contains("https://example.com/second/repo.git"));
+}
+
+#[test]
 fn network_policy_rejects_unsafe_urls() {
     let policy = TestPolicy::default();
     assert!(nigiri_git::classify_url("https://github.com/a/b.git", &policy).is_ok());

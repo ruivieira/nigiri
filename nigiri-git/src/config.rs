@@ -309,24 +309,30 @@ impl Repo {
         }
         let repo = self.open_repo()?;
         edit_scope(&repo, ConfigScope::Local, |file| {
-            let existing = file
-                .section_mut_filter("remote", Some(gix::bstr::BStr::new(name)), |_| true)
-                .map_err(|err| map_gix("remote set-url", err))?
+            // Git config allows repeated [remote <name>]] sections and the
+            // section_mut helpers select the last one. Replace the first URL
+            // across all matching sections, preserving every other URL.
+            let first_with_url = file
+                .sections_and_ids_by_name("remote")
+                .and_then(|iter| {
+                    iter.filter(|(section, _)| {
+                        section.header().subsection_name()
+                            == Some(gix::bstr::BStr::new(name))
+                    })
+                    .find(|(section, _)| !section.values("url").is_empty())
+                    .map(|(_, id)| id)
+                })
                 .ok_or_else(|| Error::Git {
                     context: "remote set-url".to_owned(),
-                    message: format!("remote {name} not found"),
+                    message: format!("remote {name} not found or has no url"),
                 })?;
-            let old: Vec<BString> = existing.values("url").into_iter().collect();
-            if old.is_empty() {
-                return Err(Error::Git {
-                    context: "remote set-url".to_owned(),
-                    message: format!("remote {name} has no url"),
-                });
-            }
-            drop(existing);
             let mut section = file
-                .section_mut("remote", Some(gix::bstr::BStr::new(name)))
-                .map_err(|err| map_gix("remote set-url", err))?;
+                .section_mut_by_id(first_with_url)
+                .ok_or_else(|| Error::Git {
+                    context: "remote set-url".to_owned(),
+                    message: format!("remote {name} not found or has no url"),
+                })?;
+            let old: Vec<BString> = section.values("url").into_iter().collect();
             while section.remove("url").is_some() {}
             section
                 .push("url", url)
