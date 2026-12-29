@@ -4,6 +4,8 @@ use gix::bstr::{BString, ByteSlice};
 
 use crate::{Error, Repo, map_gix};
 
+pub const UNSUPPORTED_FILTER_DRIVERS: &str = "external filter drivers are not supported";
+
 /// How untracked files are reported (`git status --untracked-files`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum UntrackedMode {
@@ -48,6 +50,10 @@ impl Repo {
 }
 
 /// Refuse to perform worktree comparisons when an external filter driver would be invoked.
+///
+/// Attribute sources mirror gix's attribute stack: global files (Git installation, system,
+/// `core.attributesFile` or the XDG user file), `<common-dir>/info/attributes`, the worktree's
+/// own `info/attributes`, and in-tree `.gitattributes` files.
 fn guard_external_filters(repo: &gix::Repository) -> Result<(), crate::Error> {
     let snapshot = repo.config_snapshot();
     let mut drivers = Vec::new();
@@ -67,17 +73,27 @@ fn guard_external_filters(repo: &gix::Repository) -> Result<(), crate::Error> {
     if drivers.is_empty() {
         return Ok(());
     }
-    let git_dir = repo.git_dir();
-    if attribute_file_references_driver(&git_dir.join("info/attributes"), &drivers) {
-        return Err(crate::Error::Unsupported {
-            message: "external filter drivers are not supported".to_owned(),
+    let global_paths = repo
+        .attribute_global_paths()
+        .map_err(|err| map_gix("attribute global paths", err))?;
+    let info_attributes = [
+        repo.git_dir().join("info/attributes"),
+        repo.common_dir().join("info/attributes"),
+    ];
+    if global_paths
+        .iter()
+        .chain(info_attributes.iter())
+        .any(|path| attribute_file_references_driver(path, &drivers))
+    {
+        return Err(Error::Unsupported {
+            message: UNSUPPORTED_FILTER_DRIVERS.to_owned(),
         });
     }
     if let Some(workdir) = repo.workdir()
         && find_attr_reference(workdir, &drivers)?
     {
-        return Err(crate::Error::Unsupported {
-            message: "external filter drivers are not supported".to_owned(),
+        return Err(Error::Unsupported {
+            message: UNSUPPORTED_FILTER_DRIVERS.to_owned(),
         });
     }
     Ok(())

@@ -243,6 +243,34 @@ fn status_matches_porcelain() {
 }
 
 #[test]
+fn status_rejects_filters_from_global_attribute_sources() {
+    use nigiri_git::status::UNSUPPORTED_FILTER_DRIVERS;
+
+    let dir = tmpdir();
+    let repo_dir = dir.path().join("repo");
+    init_repo(&repo_dir, false);
+    let attrs = dir.path().join("custom-attributes");
+    std::fs::write(&attrs, "*.txt filter=custom\n").unwrap();
+    git(
+        &repo_dir,
+        &["config", "core.attributesFile", &attrs.to_string_lossy()],
+    );
+    git(&repo_dir, &["config", "filter.custom.clean", "cat"]);
+    let repo = nigiri_git::repo::open(&repo_dir, &OpenOptions::default()).unwrap();
+    let err = repo
+        .status(&StatusOptions {
+            untracked: UntrackedMode::Normal,
+            ignored: false,
+            paths: vec![],
+        })
+        .unwrap_err();
+    assert!(
+        matches!(err, nigiri_git::Error::Unsupported { message }
+            if message == UNSUPPORTED_FILTER_DRIVERS)
+    );
+}
+
+#[test]
 fn config_and_remotes_local() {
     let dir = tmpdir();
     let repo_dir = dir.path().join("repo");
