@@ -191,10 +191,19 @@ fn remove_file_and_empty_parents(workdir: &Path, rela: &str) -> Result<(), Error
     match std::fs::symlink_metadata(&path) {
         Ok(meta) => {
             if meta.is_dir() {
-                std::fs::remove_dir_all(&path).map_err(|err| Error::Io {
-                    context: "remove tracked directory".to_owned(),
-                    message: err.to_string(),
-                })?;
+                // A directory replaced a tracked file, so its contents are untracked:
+                // remove it only when empty, like git's "unable to unlink: Is a directory".
+                if let Err(err) = std::fs::remove_dir(&path)
+                    && !matches!(
+                        err.kind(),
+                        std::io::ErrorKind::DirectoryNotEmpty | std::io::ErrorKind::NotFound
+                    )
+                {
+                    return Err(Error::Io {
+                        context: "remove tracked directory".to_owned(),
+                        message: err.to_string(),
+                    });
+                }
             } else {
                 std::fs::remove_file(&path).map_err(|err| Error::Io {
                     context: "remove tracked file".to_owned(),

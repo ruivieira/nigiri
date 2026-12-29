@@ -254,6 +254,24 @@ fn reset_modes_hard_soft_mixed_keep() {
 }
 
 #[test]
+fn reset_hard_preserves_untracked_dir_replacing_tracked_file() {
+    let dir = tmpdir();
+    let repo_dir = dir.path().join("repo");
+    init_repo(&repo_dir, false);
+    git(&repo_dir, &["rm", "a.txt"]);
+    git(&repo_dir, &["commit", "-m", "drop a.txt"]);
+    let dropped = git(&repo_dir, &["rev-parse", "HEAD"]);
+    git(&repo_dir, &["reset", "--hard", "HEAD~1"]);
+    std::fs::remove_file(repo_dir.join("a.txt")).unwrap();
+    std::fs::create_dir(repo_dir.join("a.txt")).unwrap();
+    std::fs::write(repo_dir.join("a.txt/notes.txt"), "notes\n").unwrap();
+    let repo = repo_at(&repo_dir);
+    repo.reset(&dropped, ResetMode::Hard).unwrap();
+    assert_eq!(read_file(&repo_dir, "a.txt/notes.txt"), "notes\n");
+    assert_eq!(git(&repo_dir, &["status", "--porcelain"]), "?? a.txt/");
+}
+
+#[test]
 fn merge_ff_only_cases() {
     let dir = tmpdir();
     let repo_dir = dir.path().join("repo");
