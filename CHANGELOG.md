@@ -6,6 +6,10 @@ Entries start at the maki fork (`maki-fork`). Upstream changes are synced from m
 
 ### Downstream (nigiri)
 
+#### Removed
+
+- The Python plugin runtime (`nigiri-python`) is removed: in-process Python plugins, their `nigiri.api` module, the `pyo3` dependency and the `python` entry in `/plugin`. Lua plugins, script plugins and the `code_execution` Python sandbox are unchanged.
+
 #### Changed
 
 - Local build tooling is lighter on many-core machines: `make test` runs the workspace suite with incremental compilation off and build jobs capped (override with `JOBS=`), `just install` builds in-tree from the warm `target/` instead of `cargo install --path .`'s isolated tmp build, and both install targets strip the installed copy while `target/` keeps the unstripped binary. `make install-debug` installs a dev-profile build for debugging.

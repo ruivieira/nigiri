@@ -13,14 +13,12 @@ const TITLE: &str = " Plugin List ";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PluginLanguage {
-    Python,
     Script,
 }
 
 impl PluginLanguage {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Python => "python",
             Self::Script => "script",
         }
     }
@@ -186,22 +184,22 @@ mod tests {
 
     fn picker() -> PluginList {
         PluginList::new(Arc::from([
-            plugin("hello", PluginLanguage::Python, 1, None),
+            plugin("notes", PluginLanguage::Script, 1, None),
             plugin(
                 "broken",
                 PluginLanguage::Script,
                 0,
                 Some("boom\nsecond line"),
             ),
-            plugin("empty", PluginLanguage::Python, 0, None),
+            plugin("empty", PluginLanguage::Script, 0, None),
         ]))
     }
 
     #[test]
     fn entries_show_language_tool_count_and_error() {
         let entries = build_entries(&[
-            plugin("hello", PluginLanguage::Python, 2, None),
-            plugin("empty", PluginLanguage::Python, 0, None),
+            plugin("notes", PluginLanguage::Script, 2, None),
+            plugin("empty", PluginLanguage::Script, 0, None),
             plugin("broken", PluginLanguage::Script, 0, Some("bad\nline")),
         ]);
         let details: Vec<_> = entries
@@ -211,8 +209,8 @@ mod tests {
         assert_eq!(
             details,
             [
-                ("hello", Some("python \u{00b7} 2 tools")),
-                ("empty", Some("python \u{00b7} no tools")),
+                ("notes", Some("script \u{00b7} 2 tools")),
+                ("empty", Some("script \u{00b7} no tools")),
                 ("broken", Some("script \u{00b7} error: bad")),
             ]
         );
@@ -234,8 +232,8 @@ mod tests {
             action,
             PluginListAction::Run {
                 ref plugin,
-                language: PluginLanguage::Python,
-            } if plugin == "hello"
+                language: PluginLanguage::Script,
+            } if plugin == "notes"
         ));
         assert!(!picker.is_open());
     }

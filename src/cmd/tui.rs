@@ -53,12 +53,6 @@ impl nigiri_ui::PluginRunner for ScriptPluginRunner {
         language: PluginLanguage,
     ) -> Result<nigiri_ui::PluginRunOutput, String> {
         match language {
-            PluginLanguage::Python => nigiri_python::run_plugin(plugin)
-                .map(|output| nigiri_ui::PluginRunOutput {
-                    text: output.text,
-                    is_error: output.is_error,
-                })
-                .map_err(|error| error.to_string()),
             PluginLanguage::Script => {
                 self.scripts
                     .run_script(plugin)

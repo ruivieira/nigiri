@@ -12,8 +12,7 @@ Object Notation) is a compact text format for structured data sent to language
 models. It drops repeated keys, quotes and braces from JSON, so a list of
 records costs fewer tokens and stays readable.
 
-Convert JSON to TOON with `nigiri.json.to_toon` in Lua or `nigiri.api.to_toon`
-in Python.
+Convert JSON to TOON with `nigiri.json.to_toon` in Lua.
 
 ## Example
 
@@ -52,20 +51,5 @@ print(toon)
 -- age: 30
 ```
 
-## Python
-
-`nigiri.api.to_toon` takes a `str` and returns the TOON string. Invalid JSON
-raises `ValueError`. A non-string argument raises `TypeError`.
-
-```python
-from nigiri.api import to_toon
-
-text = to_toon('{"name":"Alice","age":30}')
-print(text)
-# name: Alice
-# age: 30
-```
-
-The input must be a JSON string, not a Lua table or Python object. Encode the
-data first with `nigiri.json.encode` or `json.dumps` when you start from a
-value.
+The input must be a JSON string, not a Lua table. Encode the
+data first with `nigiri.json.encode` when you start from a table.

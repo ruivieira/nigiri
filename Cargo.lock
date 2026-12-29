@@ -4015,11 +4015,9 @@ dependencies = [
  "nigiri-acp",
  "nigiri-agent",
  "nigiri-config",
- "nigiri-db",
  "nigiri-lua",
  "nigiri-otel",
  "nigiri-providers",
- "nigiri-python",
  "nigiri-storage",
  "nigiri-ui",
  "reqwest",
@@ -4362,21 +4360,6 @@ dependencies = [
  "webbrowser",
  "windows-native-keyring-store",
  "zbus-secret-service-keyring-store",
-]
-
-[[package]]
-name = "nigiri-python"
-version = "0.0.3"
-dependencies = [
- "nigiri-agent",
- "nigiri-db",
- "nigiri-storage",
- "pyo3",
- "serde_json",
- "tempfile",
- "test-case",
- "thiserror 2.0.21",
- "tokio",
 ]
 
 [[package]]
