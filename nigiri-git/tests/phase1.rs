@@ -133,6 +133,23 @@ fn rev_parse_refs_ancestry_and_sha256_oids() {
 }
 
 #[test]
+fn ref_oid_keeps_annotated_tag_target() {
+    let dir = tmpdir();
+    let repo_dir = dir.path().join("repo");
+    init_repo(&repo_dir, false);
+    git(&repo_dir, &["tag", "-a", "v1", "-m", "release"]);
+    let tag_oid = git(&repo_dir, &["rev-parse", "refs/tags/v1"]);
+    let commit_oid = git(&repo_dir, &["rev-parse", "refs/tags/v1^{}"]);
+    assert_ne!(tag_oid, commit_oid);
+    git(&repo_dir, &["symbolic-ref", "refs/tags/sym", "refs/tags/v1"]);
+    let repo = nigiri_git::repo::open(&repo_dir, &OpenOptions::default()).unwrap();
+    assert_eq!(repo.ref_oid("refs/tags/v1").unwrap(), tag_oid);
+    assert_eq!(repo.ref_oid("refs/tags/sym").unwrap(), tag_oid);
+    assert_eq!(repo.ref_oid("HEAD").unwrap(), commit_oid);
+    assert_eq!(repo.ref_oid("refs/heads/main").unwrap(), commit_oid);
+}
+
+#[test]
 fn status_matches_porcelain() {
     let dir = tmpdir();
     let repo_dir = dir.path().join("repo");

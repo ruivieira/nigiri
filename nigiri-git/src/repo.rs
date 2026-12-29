@@ -267,16 +267,23 @@ impl Repo {
         }
     }
 
-    /// Exact full ref to its full OID.
+    /// Exact full ref to its full OID, following symbolic refs without
+    /// peeling annotated tags.
     pub fn ref_oid(&self, reference: &str) -> Result<String, Error> {
         check_ref_arg(reference)?;
         let repo = self.open_repo()?;
         let mut r = repo
             .find_reference(reference)
             .map_err(|err| gix_not_found_or("ref_oid", reference, err))?;
+        while let Some(next) = r.follow() {
+            r = next.map_err(|err| gix_not_found_or("ref_oid", reference, err))?;
+        }
         let id = r
-            .peel_to_id()
-            .map_err(|err| gix_not_found_or("ref_oid", reference, err))?
+            .try_id()
+            .ok_or_else(|| Error::Git {
+                context: "ref_oid".to_owned(),
+                message: format!("{reference} does not point to an object"),
+            })?
             .detach();
         Ok(oid_hex(&id))
     }
