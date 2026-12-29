@@ -1,6 +1,7 @@
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
+use std::sync::{Mutex, MutexGuard};
 
 use gix::bstr::{BStr, ByteSlice};
 use gix::index as gix_index;
@@ -8,7 +9,29 @@ use gix::index as gix_index;
 use crate::config::{read_local_scalar, remove_local_section, set_local_scalar};
 use crate::repo::{check_revision_arg, resolve_commit, validate_branch_name};
 use crate::status::{StatusOptions, UntrackedMode, status_in_repo, tracked_dirty, untracked_paths};
-use crate::{Error, Repo, map_gix, oid_hex};
+use crate::{Error, Repo, canonical_or_abs, map_gix, oid_hex};
+
+static MUTATION_LOCKS: Mutex<Option<HashMap<PathBuf, &'static Mutex<()>>>> = Mutex::new(None);
+
+/// Serialize repository mutations across concurrent handles. Each mutation writes
+/// the worktree and index before moving HEAD with `PreviousValue::Any`, so without
+/// serialization two parallel workers could combine one commit's files with another's
+/// HEAD. Keyed on the common dir, so all worktrees of one repository coordinate.
+pub(crate) fn mutation_lock(repo: &gix::Repository) -> MutexGuard<'static, ()> {
+    let key = canonical_or_abs(repo.common_dir());
+    let mut registry = MUTATION_LOCKS.lock().unwrap_or_else(|p| p.into_inner());
+    let registry = registry.get_or_insert_with(HashMap::new);
+    let lock: &'static Mutex<()> = match registry.get(&key) {
+        Some(lock) => lock,
+        None => {
+            let lock: &'static Mutex<()> = &*Box::leak(Box::new(Mutex::new(())));
+            registry.insert(key, lock);
+            lock
+        }
+    };
+    drop(registry);
+    lock.lock().unwrap_or_else(|p| p.into_inner())
+}
 
 /// Options for creating a branch.
 #[derive(Clone, Debug, Default)]
@@ -613,6 +636,7 @@ impl Repo {
             validate_branch_name(branch)?;
         }
         let repo = self.open_repo()?;
+        let _guard = mutation_lock(&repo);
         let current_head = repo.head().map_err(|err| map_gix("head", err))?;
         let current_branch_full = if current_head.is_detached() {
             None
@@ -752,6 +776,7 @@ impl Repo {
     pub fn reset(&self, reference: &str, mode: ResetMode) -> Result<(), Error> {
         check_revision_arg(reference, "reset ref")?;
         let repo = self.open_repo()?;
+        let _guard = mutation_lock(&repo);
         let target = resolve_commit(&repo, reference, "reset")?;
         let old_head = repo.head_id().ok().map(|id| id.detach());
         let message = format!("reset: moving to {reference}");
@@ -779,6 +804,7 @@ impl Repo {
         }
         check_revision_arg(reference, "merge ref")?;
         let repo = self.open_repo()?;
+        let _guard = mutation_lock(&repo);
         let target = resolve_commit(&repo, reference, "merge")?;
         let head = repo.head_id().map_err(|err| map_gix("head", err))?.detach();
         if head == target
@@ -815,6 +841,7 @@ impl Repo {
     ) -> Result<(), Error> {
         validate_branch_name(name)?;
         let repo = self.open_repo()?;
+        let _guard = mutation_lock(&repo);
         let full = branch_full_name(name)?;
         if repo
             .try_find_reference(full.as_bstr())
@@ -838,6 +865,7 @@ impl Repo {
     pub fn branch_delete(&self, name: &str, opts: &BranchDeleteOptions) -> Result<(), Error> {
         validate_branch_name(name)?;
         let repo = self.open_repo()?;
+        let _guard = mutation_lock(&repo);
         let full = branch_full_name(name)?;
         let reference = repo
             .try_find_reference(full.as_bstr())

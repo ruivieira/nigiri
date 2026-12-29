@@ -4,6 +4,7 @@ use std::sync::atomic::AtomicBool;
 use crate::repo::{
     absolute_path, check_revision_arg, resolve_commit, short_branch_name, validate_branch_name,
 };
+use crate::state::mutation_lock;
 use crate::{Error, Repo, canonical_or_abs, map_gix, oid_hex};
 
 /// One worktree entry.
@@ -127,6 +128,7 @@ impl Repo {
             check_revision_arg(refspec, "ref")?;
         }
         let repo = self.open_repo()?;
+        let _guard = mutation_lock(&repo);
         let dest = absolute_path(path.as_ref());
         match dest.parent() {
             Some(parent) if parent.is_dir() => {}
@@ -270,6 +272,7 @@ impl Repo {
         opts: &RemoveWorktreeOptions,
     ) -> Result<(), Error> {
         let repo = self.open_repo()?;
+        let _guard = mutation_lock(&repo);
         let requested = absolute_path(path.as_ref());
         let main_path = repo
             .workdir()

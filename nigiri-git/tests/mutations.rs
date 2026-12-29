@@ -1,5 +1,7 @@
 mod common;
 
+use std::sync::{Arc, Barrier};
+
 use common::*;
 use nigiri_git::{
     BranchCreateOptions, BranchDeleteOptions, CheckoutOptions, ConfigScope, MergeOptions,
@@ -313,6 +315,40 @@ fn checkout_head_failure_restores_previous_worktree() {
     repo.checkout(&c2, &opts).unwrap();
     assert_eq!(read_file(&repo_dir, "b.txt"), "two\n");
     assert_eq!(repo.current_branch().unwrap().as_deref(), Some("feat"));
+}
+
+#[test]
+fn concurrent_resets_leave_a_consistent_worktree() {
+    let dir = tmpdir();
+    let repo_dir = dir.path().join("repo");
+    init_repo(&repo_dir, false);
+    let c1 = git(&repo_dir, &["rev-parse", "HEAD"]);
+    let c2 = commit_file(&repo_dir, "a.txt", "two\n", "second");
+    let barrier = Arc::new(Barrier::new(2));
+    let handles: Vec<_> = [c1.clone(), c2.clone()]
+        .into_iter()
+        .map(|commit| {
+            let repo_dir = repo_dir.clone();
+            let barrier = Arc::clone(&barrier);
+            std::thread::spawn(move || {
+                let repo = repo_at(&repo_dir);
+                for _ in 0..3 {
+                    repo.reset(&commit, ResetMode::Hard).unwrap();
+                }
+                barrier.wait();
+                for _ in 0..20 {
+                    repo.reset(&commit, ResetMode::Hard).unwrap();
+                }
+            })
+        })
+        .collect();
+    for handle in handles {
+        handle.join().unwrap();
+    }
+    assert_eq!(git(&repo_dir, &["status", "--porcelain"]), "");
+    let head = git(&repo_dir, &["rev-parse", "HEAD"]);
+    let expected = if head == c1 { "one\n" } else { "two\n" };
+    assert_eq!(read_file(&repo_dir, "a.txt"), expected);
 }
 
 #[test]
