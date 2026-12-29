@@ -29,7 +29,6 @@ pub(crate) fn mutation_lock(repo: &gix::Repository) -> MutexGuard<'static, ()> {
             lock
         }
     };
-    drop(registry);
     lock.lock().unwrap_or_else(|p| p.into_inner())
 }
 
