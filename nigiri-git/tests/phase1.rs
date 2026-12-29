@@ -705,6 +705,46 @@ fn clone_classifies_the_insteadof_rewritten_url() {
 }
 
 #[test]
+fn clone_interrupt_during_checkout_cleans_up_destination() {
+    const FILE_COUNT: usize = 2000;
+    let dir = tmpdir();
+    let origin_dir = dir.path().join("origin");
+    init_repo(&origin_dir, false);
+    for i in 0..FILE_COUNT {
+        git_file(&origin_dir, &format!("file-{i:04}"), "content\n");
+    }
+    git(&origin_dir, &["add", "."]);
+    git(&origin_dir, &["commit", "-m", "many files"]);
+
+    let dest = dir.path().join("work");
+    let flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let watch_flag = Arc::clone(&flag);
+    let first_file = dest.join("file-0000");
+    std::thread::spawn(move || {
+        for _ in 0..30_000 {
+            if first_file.exists() {
+                watch_flag.store(true, std::sync::atomic::Ordering::Release);
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    });
+    let err = nigiri_git::clone_repo_with_interrupt(
+        origin_dir.to_str().unwrap(),
+        &dest,
+        &CloneOptions::default(),
+        policy(),
+        &flag,
+    )
+    .unwrap_err();
+    assert!(
+        matches!(err, nigiri_git::Error::Timeout { .. }),
+        "unexpected error: {err:?}"
+    );
+    assert!(!dest.exists());
+}
+
+#[test]
 fn clone_destination_checks_and_sha256() {
     for sha256 in [false, true] {
         let dir = tmpdir();

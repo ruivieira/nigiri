@@ -238,6 +238,14 @@ fn clone_repo_with_flag(
             crate::state::finish_clone_checkout(&repo)?;
         }
         drop(repo);
+        // Decide the timeout here, inside the scope that runs
+        // cleanup_destination, so a flag raised during checkout still
+        // removes the partially cloned destination.
+        if interrupt.load(std::sync::atomic::Ordering::Acquire) {
+            return Err(Error::Timeout {
+                ms: opts.timeout_ms.unwrap_or(0),
+            });
+        }
         Ok(Repo::exact(dest.clone()))
     })();
 
