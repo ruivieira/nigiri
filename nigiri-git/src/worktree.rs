@@ -274,10 +274,11 @@ impl Repo {
         let repo = self.open_repo()?;
         let _guard = mutation_lock(&repo);
         let requested = absolute_path(path.as_ref());
-        let main_path = repo
+        let main_repo = repo.main_repo().map_err(|err| map_gix("worktrees", err))?;
+        let main_path = main_repo
             .workdir()
             .map(Path::to_path_buf)
-            .unwrap_or_else(|| repo.git_dir().to_path_buf());
+            .unwrap_or_else(|| main_repo.git_dir().to_path_buf());
         if canonical_or_abs(&main_path) == canonical_or_abs(&requested) {
             return Err(Error::Worktree {
                 message: format!(

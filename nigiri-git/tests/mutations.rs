@@ -598,6 +598,36 @@ fn config_worktree_scope_and_insteadof() {
 }
 
 #[test]
+fn remove_worktree_from_linked_handle() {
+    let dir = tmpdir();
+    let repo_dir = dir.path().join("repo");
+    init_repo(&repo_dir, false);
+    let repo = repo_at(&repo_dir);
+    let wt2 = dir.path().join("wt2");
+    repo.add_worktree(
+        &wt2,
+        &WorktreeOptions {
+            detach: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    // A handle inside the linked worktree can remove it: it is not the main worktree.
+    let linked = repo_at(&wt2);
+    linked
+        .remove_worktree(&wt2, &RemoveWorktreeOptions::default())
+        .unwrap();
+    assert!(!wt2.exists());
+    // The main worktree stays refused from the main handle.
+    let err = repo
+        .remove_worktree(&repo_dir, &RemoveWorktreeOptions::default())
+        .unwrap_err();
+    assert!(
+        matches!(err, nigiri_git::Error::Worktree { message } if message.contains("is the main worktree"))
+    );
+}
+
+#[test]
 fn external_checkout_filters_never_run() {
     let dir = tmpdir();
     let repo_dir = dir.path().join("repo");
