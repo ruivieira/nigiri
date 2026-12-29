@@ -83,6 +83,17 @@ struct DiscoverSpec {
     cross_fs: bool,
 }
 
+impl DiscoverSpec {
+    /// Whether `repo` sits at a ceiling directory.
+    ///
+    /// gix includes the ceiling directory in its search, while Git excludes
+    /// it, so the match has to be rejected here.
+    fn blocks(&self, repo: &gix::Repository) -> bool {
+        let location = canonical_or_abs(repo.workdir().unwrap_or_else(|| repo.path()));
+        self.ceiling_dirs.contains(&location)
+    }
+}
+
 impl Repo {
     pub(crate) fn exact(path: PathBuf) -> Self {
         Self {
@@ -111,8 +122,8 @@ impl Repo {
                     cross_fs: spec.cross_fs,
                     ..Default::default()
                 };
-                gix::discover_opts(&self.path, opts, gix::open::Options::default()).map_err(
-                    |err| {
+                let repo = gix::discover_opts(&self.path, opts, gix::open::Options::default())
+                    .map_err(|err| {
                         if err.is_not_found() {
                             Error::NotFound {
                                 path: self.path.clone(),
@@ -124,8 +135,13 @@ impl Repo {
                         } else {
                             map_gix("discover", err)
                         }
-                    },
-                )?
+                    })?;
+                if spec.blocks(&repo) {
+                    return Err(Error::NotFound {
+                        path: self.path.clone(),
+                    });
+                }
+                repo
             }
         };
         if repo.committer().is_none() {
@@ -476,7 +492,11 @@ pub fn discover(path: impl AsRef<Path>, opts: &DiscoverOptions) -> Result<Repo, 
     let repo = Repo {
         path,
         discover: Some(DiscoverSpec {
-            ceiling_dirs: opts.ceiling_dirs.clone(),
+            ceiling_dirs: opts
+                .ceiling_dirs
+                .iter()
+                .map(|dir| canonical_or_abs(dir))
+                .collect(),
             cross_fs: opts.cross_fs,
         }),
     };

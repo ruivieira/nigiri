@@ -38,6 +38,15 @@ fn open_discover_and_identity() {
     );
     // Ceiling directory itself is ignored as a repository location; discovery must fail.
     assert!(ceiling.is_err());
+    let below_ceiling = nigiri_git::discover(
+        &nested,
+        &DiscoverOptions {
+            ceiling_dirs: vec![dir.path().to_path_buf()],
+            cross_fs: false,
+        },
+    )
+    .unwrap();
+    assert_eq!(below_ceiling.root().unwrap(), repo_path(&repo_dir));
 }
 
 #[test]
