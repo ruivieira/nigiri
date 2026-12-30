@@ -510,7 +510,8 @@ async fn delete(_lua: Lua, path: String, uuid: String) -> LuaResult<Pair<bool>> 
 }
 
 /// Revert the most recent `add`, `modify`, `done` or `delete`; each of those
-/// is one undo step. Requires `fs_write`.
+/// records one undo step, except an empty `modify`, which records none.
+/// Requires `fs_write`.
 ///
 /// @param path string Directory holding `taskchampion.sqlite3`.
 /// @return (true?, string?) `true`, or nil plus an error message ("nothing to undo").
@@ -546,7 +547,8 @@ lua_table! {
     /// directory; a read on a missing one is an error, never an empty list.
     ///
     /// Fallible calls answer `(value, err)` and never throw. Tasks are
-    /// addressed by uuid. Each mutating call is one undo step.
+    /// addressed by uuid. Each mutating call is one undo step; an empty
+    /// `modify` changes table changes nothing and records no undo step.
     ///
     /// ```lua
     /// local task, err = nigiri.todo.add(dir, "ship the release", {

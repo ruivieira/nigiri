@@ -59,7 +59,7 @@ Options are `cwd` (tilde-expanded), `env`, `tail` (default 1024), `timeout_ms` (
 
 #### Todo
 
-Lua plugins manage tasks in a Taskwarrior-compatible database through `nigiri.todo`: `add`, `list`, `get`, `modify`, `done`, `delete` and `undo` over a directory holding one `taskchampion.sqlite3`, the same format Taskwarrior 3 uses. The directory is created by the first write. Every function takes the database directory as its first argument, tasks are addressed by uuid, each mutating call is one undo step, and calls are gated by `fs_read` and `fs_write`. See the [`nigiri.todo` API reference](https://ruivieira.dev/nigiri/docs/lua-api.html#nigiri-todo).
+Lua plugins manage tasks in a Taskwarrior-compatible database through `nigiri.todo`: `add`, `list`, `get`, `modify`, `done`, `delete` and `undo` over a directory holding one `taskchampion.sqlite3`, the same format Taskwarrior 3 uses. The directory is created by the first write. Every function takes the database directory as its first argument, tasks are addressed by uuid, each mutating call is one undo step (`modify` with an empty changes table changes nothing and records no undo step), and calls are gated by `fs_read` and `fs_write`. See the [`nigiri.todo` API reference](https://ruivieira.dev/nigiri/docs/lua-api.html#nigiri-todo).
 
 ### Plugins and tools
 

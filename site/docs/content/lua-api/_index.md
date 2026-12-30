@@ -7580,7 +7580,8 @@ database afresh, so calls are independent. A write creates the
 directory; a read on a missing one is an error, never an empty list.
 
 Fallible calls answer `(value, err)` and never throw. Tasks are
-addressed by uuid. Each mutating call is one undo step.
+addressed by uuid. Each mutating call is one undo step; an empty
+`modify` changes table changes nothing and records no undo step.
 
 ```lua
 local task, err = nigiri.todo.add(dir, "ship the release", {
@@ -7805,7 +7806,8 @@ nigiri.todo.undo({path})
 ```
 
 Revert the most recent `add`, `modify`, `done` or `delete`; each of those
-is one undo step. Requires `fs_write`.
+records one undo step, except an empty `modify`, which records none.
+Requires `fs_write`.
 
 Requires the `fs_write` [plugin permission](#plugin-permissions).
 

@@ -8,7 +8,7 @@ Entries start at the maki fork (`maki-fork`). Upstream changes are synced from m
 
 #### Added
 
-- The `nigiri.todo` Lua API manages tasks in a Taskwarrior-compatible sqlite database with `add`, `list`, `get`, `modify`, `done`, `delete` and `undo`. A database is a directory holding one `taskchampion.sqlite3` (the Taskwarrior 3 format) created by the first write; tasks are addressed by uuid, every mutating call is one undo step, dates accept unix seconds, RFC 3339 or `YYYY-MM-DD`, and calls are gated by `fs_read` and `fs_write`. The Lua API reference and README document it.
+- The `nigiri.todo` Lua API manages tasks in a Taskwarrior-compatible sqlite database with `add`, `list`, `get`, `modify`, `done`, `delete` and `undo`. A database is a directory holding one `taskchampion.sqlite3` (the Taskwarrior 3 format) created by the first write; tasks are addressed by uuid, every mutating call is one undo step (an empty `modify` changes nothing and records none), dates accept unix seconds, RFC 3339 or `YYYY-MM-DD`, and calls are gated by `fs_read` and `fs_write`. The Lua API reference and README document it.
 
 #### Removed
 
