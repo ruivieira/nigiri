@@ -287,7 +287,7 @@ declare nigiri: {
     last: @checked (versions: any) -> (any, string?),
   },
   yaml: {
-    encode: @checked (value: any) -> (string?, string?),
+    encode: @checked (value: any, opts: any) -> (string?, string?),
     decode: @checked (str: string) -> (any, string?),
   },
 }

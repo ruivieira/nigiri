@@ -10845,15 +10845,18 @@ print(t.greeting)
 ### `nigiri.yaml.encode()` {#nigiri-yaml-encode}
 
 ```lua
-nigiri.yaml.encode({value})
+nigiri.yaml.encode({value}, {opts?})
 ```
 
 Turn a Lua value into a YAML string. Most Lua types work, but
-circular references will return an error.
+circular references will return an error. Integral numbers stay
+integers (`80`, not `80.0`). Strings that YAML would resolve as
+another type (`True`, `yes`, `1e3`, dates) are quoted.
 
 **Parameters:**
 
 - `{value}` (`any`) Lua value to encode.
+- `{opts?}` (`table?`) Optional. `sort_keys` (boolean) sorts mapping keys recursively; `empty_tables_as_array` (boolean) encodes an empty table as `[]` instead of `{}`; `indent` (integer 1..64) sets the indentation width.
 
 **Returns:** (`string?`, `string?`) YAML string, or nil plus an error.
 
@@ -10862,6 +10865,8 @@ circular references will return an error.
 ```lua
 local s, err = nigiri.yaml.encode({ name = "nigiri", tags = { "ai", "agent" } })
 print(s)
+
+local sorted = nigiri.yaml.encode({ b = 1, a = 2 }, { sort_keys = true })
 ```
 
 ---
