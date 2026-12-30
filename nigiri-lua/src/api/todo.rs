@@ -707,6 +707,12 @@ assert(restored.status == "pending")
     async fn modify_clears_a_date_with_the_nil_sentinel() {
         let (_tmp, dir) = tmp_dir();
         let lua = lua_with_todo(PluginPermissions::trusted());
+        let due = NaiveDate::from_ymd_opt(2026, 12, 31)
+            .unwrap()
+            .and_hms_opt(0, 0, 0)
+            .unwrap()
+            .and_utc()
+            .timestamp();
         let source = format!(
             r#"
 local task = assert(todo.add({dir:?}, "t", {{ due = "2026-12-31" }}))
@@ -714,9 +720,12 @@ task = assert(todo.modify({dir:?}, task.uuid, {{ due = NIL }}))
 assert(task.due == nil, ("got %s"):format(tostring(task.due)))
 task = assert(todo.modify({dir:?}, task.uuid, {{}}))
 assert(task.due == nil, "an empty changes table changes nothing")
-assert(todo.undo({dir:?}) == nil or true)
+assert(todo.undo({dir:?}))
+task = assert(todo.get({dir:?}, task.uuid))
+assert(task.due == {due}, ("got %s"):format(tostring(task.due)))
 "#,
-            dir = dir
+            dir = dir,
+            due = due,
         );
         lua.load(source).exec_async().await.unwrap();
     }
