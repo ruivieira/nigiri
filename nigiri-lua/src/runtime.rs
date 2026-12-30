@@ -31,8 +31,8 @@ use nigiri_agent::tools::{
     ToolSource,
 };
 use nigiri_agent::{
-    AgentSeed, BufferSnapshot, CallScope, Cutter, SessionEndReason, SessionMailbox, SharedBuf,
-    SnapshotLine, SnapshotSpan, SpanStyle, TaskHome, UiWaker, receipt_tag,
+    AgentEvent, AgentSeed, BufferSnapshot, CallScope, Cutter, SessionEndReason, SessionMailbox,
+    SharedBuf, SnapshotLine, SnapshotSpan, SpanStyle, TaskHome, UiWaker, receipt_tag,
 };
 use serde_json::Value;
 use strum::{EnumString, IntoStaticStr};
@@ -637,6 +637,7 @@ pub enum Request {
     /// Answered once every hook fired before it has been dispatched.
     FlushHostHooks(oneshot::Sender<()>),
     ClickTool {
+        chat: NigiriId,
         tool_use_id: String,
         /// 1-based line in the tool's live buffer; 0 means the click landed
         /// outside the buffer (e.g. on the header line).
@@ -1039,11 +1040,13 @@ impl TaskCell {
 
 pub(crate) type TaskHandle = Arc<Mutex<TaskCell>>;
 
-type LiveTasks = Rc<RefCell<HashMap<String, Rc<LiveTask>>>>;
+/// Oldest first, and a list because one runtime serves every chat: two of them
+/// can run a call of the same id at once.
+type LiveTasks = Rc<RefCell<Vec<Rc<LiveTask>>>>;
 type WarmTools = Rc<RefCell<VecDeque<WarmTool>>>;
 
 /// What put a call in the background, worded into its receipt.
-enum MoveTrigger {
+pub(crate) enum MoveTrigger {
     User,
     Timeout(u64),
     /// The call moved itself with `ctx:background()`.
@@ -1083,13 +1086,20 @@ struct CallAnswer {
     /// The call's [`MAX_INFLIGHT_TOOLS`] slot. A move gives it back, so long
     /// background work never starves foreground calls.
     slot: Cell<Option<GateGuard>>,
+    /// The row the call draws on, `None` for a call without one.
+    row: Option<LiveCtx>,
 }
 
 impl CallAnswer {
-    fn new(reply: oneshot::Sender<ToolCallReply>, slot: Option<GateGuard>) -> Self {
+    fn new(
+        reply: oneshot::Sender<ToolCallReply>,
+        slot: Option<GateGuard>,
+        row: Option<LiveCtx>,
+    ) -> Self {
         Self {
             reply: RefCell::new(Some(reply)),
             slot: Cell::new(slot),
+            row,
         }
     }
 
@@ -1100,17 +1110,48 @@ impl CallAnswer {
             .is_some_and(|tx| !tx.is_closed())
     }
 
+    /// Draws what {reply} brought on the call's row. A `nigiri.async.run` task may
+    /// repaint the body at any time and sends it from this thread too, so the
+    /// body is read right as it is sent. Read or sent anywhere else, an old one
+    /// could land last and stay. The buf goes after its copy: the UI reads it when
+    /// it gets there, and a copy behind it would undo what it read.
+    fn show(&self, reply: &mut ToolCallReply) {
+        let Some(LiveCtx {
+            event_tx,
+            tool_use_id,
+        }) = self.row.as_ref().filter(|_| self.open())
+        else {
+            return;
+        };
+        let live_buf = reply.live_buf.take();
+        RestoreReply {
+            body: live_buf.as_ref().map(|buf| buf.take()),
+            header: reply.header.take(),
+        }
+        .emit(tool_use_id, None, event_tx);
+        if let Some(body) = live_buf {
+            let live = AgentEvent::LiveToolBuf {
+                id: tool_use_id.clone(),
+                body,
+            };
+            send_render_event(event_tx, tool_use_id, "live_buf", live);
+        }
+    }
+
     /// The final reply goes to the dispatcher, or once the call moved, to
     /// the tail dispatch runs it through before it reaches the chat. A tail
     /// that went away took the call's [`MovedEnd`] with it, which abandoned
-    /// the call.
-    fn finish(&self, lua: &Lua, id: Option<&str>, reply: ToolCallReply) {
+    /// the call. {home} is where the call moved, if it did.
+    fn finish(&self, lua: &Lua, home: Option<&TaskHome>, mut reply: ToolCallReply) {
         drop(self.slot.take());
+        if home.is_none() {
+            self.show(&mut reply);
+        }
         if let Some(tx) = self.reply.take()
             && tx.send(reply).is_ok()
-            && let Some(id) = id
+            && let Some(home) = home
         {
-            BackgroundTasks::of(lua).final_ready(id);
+            BackgroundTasks::of(lua).final_ready(home.chat, &home.id);
         }
     }
 }
@@ -1342,10 +1383,11 @@ impl LiveTask {
                 Some(reply.into_exec_result())
             }),
             land: {
-                let end = MovedEnd::new(registry.clone(), self.id.clone(), ui.clone());
+                let end = MovedEnd::new(registry.clone(), chat, self.id.clone(), ui.clone());
                 Box::new(move |done| end.land(done))
             },
         });
+        self.answer.show(&mut receipt);
         let delivered = self
             .answer
             .reply
@@ -1383,19 +1425,21 @@ impl LiveTask {
 
 /// A press of `Ctrl+B` on a call, or the call's own `ctx:background()`.
 pub(crate) struct MoveRequest {
-    tool_use_id: String,
+    pub(crate) chat: NigiriId,
+    pub(crate) tool_use_id: String,
     trigger: MoveTrigger,
     reply: oneshot::Sender<MoveOutcome>,
 }
 
 impl MoveRequest {
-    pub(crate) fn by_user(tool_use_id: String) -> (Self, oneshot::Receiver<MoveOutcome>) {
-        Self::new(tool_use_id, MoveTrigger::User)
-    }
-
-    fn new(tool_use_id: String, trigger: MoveTrigger) -> (Self, oneshot::Receiver<MoveOutcome>) {
+    pub(crate) fn new(
+        chat: NigiriId,
+        tool_use_id: String,
+        trigger: MoveTrigger,
+    ) -> (Self, oneshot::Receiver<MoveOutcome>) {
         let (reply, rx) = oneshot::channel();
         let request = Self {
+            chat,
             tool_use_id,
             trigger,
             reply,
@@ -1425,13 +1469,23 @@ async fn serve_moves(
     }
 }
 
+fn live_task(live_tasks: &LiveTasks, chat: NigiriId, id: &str) -> Option<Rc<LiveTask>> {
+    live_tasks
+        .borrow()
+        .iter()
+        .rev()
+        .find(|task| task.chat == Some(chat) && task.id == id)
+        .map(Rc::clone)
+}
+
 async fn serve_move(lua: Lua, live_tasks: LiveTasks, plugins: PluginMap, request: MoveRequest) {
     let MoveRequest {
+        chat,
         tool_use_id,
         trigger,
         reply,
     } = request;
-    let task = live_tasks.borrow().get(&tool_use_id).map(Rc::clone);
+    let task = live_task(&live_tasks, chat, &tool_use_id);
     let outcome = match (task, trigger) {
         (None, MoveTrigger::User) => MoveOutcome::NoHook,
         (None, _) => not_movable(NOT_LIVE_CALL_MSG),
@@ -1442,11 +1496,18 @@ async fn serve_move(lua: Lua, live_tasks: LiveTasks, plugins: PluginMap, request
 
 /// `ctx:background()`, waiting on the call's own task while
 /// [`serve_moves`] runs the hook.
-pub(crate) async fn move_self(lua: &Lua, tool_use_id: &str) -> MoveOutcome {
+pub(crate) async fn move_self(
+    lua: &Lua,
+    chat: Option<NigiriId>,
+    tool_use_id: String,
+) -> MoveOutcome {
+    let Some(chat) = chat else {
+        return not_movable(NO_LIVE_CHAT_MSG);
+    };
     let Some(tx) = lua.app_data_ref::<Moves>().map(|own| own.0.clone()) else {
         return not_movable(NOT_LIVE_CALL_MSG);
     };
-    let (request, rx) = MoveRequest::new(tool_use_id.to_owned(), MoveTrigger::Model);
+    let (request, rx) = MoveRequest::new(chat, tool_use_id, MoveTrigger::Model);
     if tx.send(request).is_err() {
         return not_movable(NOT_LIVE_CALL_MSG);
     }
@@ -1491,6 +1552,7 @@ async fn expire_to_background(
 /// holding only the root buf; `_claim` keeps the buf handler slots alive
 /// (they normally clear at scope drop) until this entry is evicted.
 struct WarmTool {
+    chat: Option<NigiriId>,
     id: String,
     handle: TaskHandle,
     _claim: Arc<BufsClaim>,
@@ -1572,7 +1634,7 @@ pub(crate) fn register_cancel_hook(lua: &Lua, callback: Function) -> Result<(), 
 }
 
 /// Hooks word their partial-output marker from this string. A call nested in
-/// a moved one shares its scope, so both find the stop under the scope's id.
+/// a moved one shares its scope, so both find the stop under the scope's home.
 /// Read without creating the registry: a hook may fire under an app data
 /// borrow.
 fn cut_reason(lua: &Lua, handle: &TaskHandle, reason: KillReason) -> &'static str {
@@ -1580,9 +1642,12 @@ fn cut_reason(lua: &Lua, handle: &TaskHandle, reason: KillReason) -> &'static st
         return HANDLER_TIMEOUT_MSG;
     }
     let call = lock_cell(handle).call.clone();
-    let by_model = call.is_some_and(|call| {
+    let home = call.as_ref().and_then(|call| call.home());
+    let by_model = home.is_some_and(|home| {
         lua.app_data_ref::<BackgroundTasks>()
-            .is_some_and(|registry| registry.stopped_by(call.id()) == Some(Cutter::Parent))
+            .is_some_and(|registry| {
+                registry.stopped_by(home.chat, &home.id) == Some(Cutter::Parent)
+            })
     });
     if by_model { STOPPED_MSG } else { CANCELLED_MSG }
 }
@@ -4101,7 +4166,7 @@ impl LuaRuntime {
             });
         }
 
-        let live_tasks: LiveTasks = Rc::new(RefCell::new(HashMap::new()));
+        let live_tasks: LiveTasks = Rc::default();
         Ok(Self {
             _watchdog: watchdog,
             lua,
@@ -4998,8 +5063,10 @@ impl LuaRuntime {
         drop(revision_guard);
     }
 
-    fn evict_warm(&self, tool_use_id: &str) {
-        self.warm_tools.borrow_mut().retain(|w| w.id != tool_use_id);
+    fn evict_warm(&self, chat: Option<NigiriId>, tool_use_id: &str) {
+        self.warm_tools
+            .borrow_mut()
+            .retain(|w| w.chat != chat || w.id != tool_use_id);
     }
 
     async fn compute_permission_scopes(
@@ -5173,20 +5240,18 @@ impl LuaRuntime {
         &self,
         gate: &Rc<InflightGate>,
         restores: &TaskTracker,
+        chat: NigiriId,
         tool_use_id: String,
         row: usize,
         fallback: Option<Box<ClickFallback>>,
     ) {
-        let handle = self
-            .live_tasks
-            .borrow()
-            .get(&tool_use_id)
+        let handle = live_task(&self.live_tasks, chat, &tool_use_id)
             .map(|task| Arc::clone(&task.handle))
             .or_else(|| {
                 self.warm_tools
                     .borrow()
                     .iter()
-                    .find(|w| w.id == tool_use_id)
+                    .find(|w| w.chat == Some(chat) && w.id == tool_use_id)
                     .map(|w| Arc::clone(&w.handle))
             });
         let func = handle
@@ -5427,7 +5492,8 @@ fn spawn_restore(
     item: RestoreItem,
     event_tx: nigiri_agent::EventSender,
 ) {
-    rt.evict_warm(&item.tool_use_id);
+    let chat = item.session_id.as_ref().map(SessionRef::id);
+    rt.evict_warm(chat, &item.tool_use_id);
     let lua = rt.lua.clone();
     let plugins = Rc::clone(&rt.plugins);
     let g = Rc::clone(gate);
@@ -6163,7 +6229,7 @@ async fn run_tool_call(
     let handle = Arc::clone(scope.handle());
 
     let async_thread = handler.call_async::<LuaValue>((input_lua, ctx_ud));
-    let task = live_id.clone().map(|id| {
+    let task = live_id.map(|id| {
         Rc::new(LiveTask {
             id,
             handle: Arc::clone(&handle),
@@ -6178,9 +6244,7 @@ async fn run_tool_call(
         })
     });
     if let Some(task) = &task {
-        live_tasks
-            .borrow_mut()
-            .insert(task.id.clone(), Rc::clone(task));
+        live_tasks.borrow_mut().push(Rc::clone(task));
     }
 
     let call_future = scope.scope_future(async {
@@ -6247,8 +6311,10 @@ async fn run_tool_call(
         reply = call_future => reply,
         reply = expired => reply,
     };
-    if let Some(id) = &live_id {
-        live_tasks.borrow_mut().remove(id);
+    if let Some(task) = &task {
+        live_tasks
+            .borrow_mut()
+            .retain(|live| !Rc::ptr_eq(live, task));
         // Best-effort cache: any tool with a root buf can serve clicks.
         // Warming a tool the UI never watches is harmless because its
         // clicks arrive as restore requests, which evict the entry.
@@ -6260,7 +6326,8 @@ async fn run_tool_call(
             cell.root_buf = Some(root);
             let mut warm = warm_tools.borrow_mut();
             warm.push_back(WarmTool {
-                id: id.clone(),
+                chat: task.chat,
+                id: task.id.clone(),
                 handle: Arc::new(Mutex::new(cell)),
                 _claim: scope.bufs_claim(),
             });
@@ -6548,7 +6615,7 @@ pub fn spawn(
                             let cancel = ctx.cancel.clone();
                             let call = ctx.agent().and_then(|agent| agent.call.clone());
                             spawn_local(async move {
-                                let _hold = nested.then(|| DrainHold::under(&g, call));
+                                let _hold = nested.then(|| DrainHold::under(&g, call.clone()));
                                 let slot = if nested {
                                     None
                                 } else {
@@ -6561,7 +6628,7 @@ pub fn spawn(
                                     }
                                 };
                                 let live_id = live.as_ref().map(|l| l.tool_use_id.clone());
-                                let answer = Rc::new(CallAnswer::new(reply, slot));
+                                let answer = Rc::new(CallAnswer::new(reply, slot, live.clone()));
                                 let res = covered(
                                     None,
                                     run_tool_call(
@@ -6580,7 +6647,13 @@ pub fn spawn(
                                     ),
                                 )
                                 .await;
-                                answer.finish(&lua, live_id.as_deref(), res);
+                                // A nested call shares the scope, and with it the home, of
+                                // the call it runs in.
+                                let home = call
+                                    .as_ref()
+                                    .and_then(|call| call.home())
+                                    .filter(|home| live_id.as_ref() == Some(&home.id));
+                                answer.finish(&lua, home, res);
                             });
                         }
                         Request::TakePackOps { reply } => {
@@ -6839,10 +6912,11 @@ pub fn spawn(
                             release_once_restored(&restores, flag);
                         }
                         Request::ClickTool {
+                            chat,
                             tool_use_id,
                             row,
                             fallback,
-                        } => rt.click_tool(&gate, &restores, tool_use_id, row, fallback),
+                        } => rt.click_tool(&gate, &restores, chat, tool_use_id, row, fallback),
                         Request::FireAutocmd {
                             event,
                             data,
@@ -6992,6 +7066,7 @@ mod tests {
     use crate::api::tool::ToolCallReply;
     use crate::api::ui::buf::{click_fn, default_click};
     use crate::api::util::dispatch::{DepthGuard, MAX_HOOK_DEPTH, Reentry};
+    use crate::background::tests::{entry, live};
     use crate::jobs::JobSpec;
     use crate::loader::HOST_RUNTIME;
     use nigiri_agent::agent::{CompactJob, CompactLink, CompactReason};
@@ -7039,7 +7114,7 @@ mod tests {
         let val = LuaValue::String(lua.create_string("ok").unwrap());
         let reply = ToolCallReply::from_lua_value(&lua, &val);
         assert_eq!(reply.result, Ok("ok".to_string()));
-        assert!(reply.snapshot.is_none());
+        assert!(reply.live_buf.is_none());
         assert!(reply.header.is_none());
     }
 
@@ -7054,7 +7129,10 @@ mod tests {
         t.set("header", hdr_handle).unwrap();
         let reply = ToolCallReply::from_lua_value(&lua, &LuaValue::Table(t));
         assert_eq!(reply.result, Ok("text".to_string()));
-        assert_eq!(reply.snapshot.unwrap().first_line_text(), "body line");
+        assert_eq!(
+            reply.live_buf.unwrap().take().first_line_text(),
+            "body line"
+        );
         assert_eq!(reply.header.unwrap().first_line_text(), "hdr line");
     }
 
@@ -7066,7 +7144,7 @@ mod tests {
             .unwrap();
         let reply = ToolCallReply::from_lua_value(&lua, &LuaValue::Table(t));
         assert!(reply.result.is_err());
-        assert!(reply.snapshot.is_some());
+        assert!(reply.live_buf.is_some());
     }
 
     #[test]
@@ -8560,6 +8638,25 @@ mod tests {
     fn poll_cancelled_scope_once(scope: &TaskScope) {
         let mut fut = scope.scope_future(std::future::pending::<()>());
         assert!((&mut fut).now_or_never().is_none());
+    }
+
+    /// A call of another chat can have the id of one its model stopped.
+    #[test]
+    fn a_call_is_not_cut_by_the_stop_of_its_namesake() {
+        let lua = Lua::new();
+        let chat = NigiriId::generate();
+        let _live = live(chat);
+        let (mut namesake, _token) = entry(chat, None);
+        namesake.info.id = MOVED_CALL_ID.to_owned();
+        namesake.stopped = Some(Cutter::Parent);
+        BackgroundTasks::of(&lua).register(namesake).unwrap();
+        let (call, _run, _) = call_scope(false);
+        let mut cell = TaskCell::new(call.cancel().clone(), None, None);
+        cell.call = Some(call);
+
+        let reason = cut_reason(&lua, &cell.into_handle(), KillReason::Cancelled);
+
+        assert_eq!(reason, CANCELLED_MSG);
     }
 
     /// A hook armed after the token tripped has no transition left to ride, so

@@ -23,11 +23,7 @@ nigiri.api.register_tool({
   schema = {
     type = "object",
     properties = {
-      path = {
-        type = "string",
-        description = "Absolute path to the directory",
-        required = true,
-      },
+      { name = "path", type = "string", description = "Absolute path to the directory", required = true },
     },
   },
 

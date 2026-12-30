@@ -60,23 +60,16 @@ const CHAT_COMPLETIONS_PROTOCOL: &str = "chat-completions";
 const MESSAGES_PROTOCOL: &str = "messages";
 const CHAT_TYPE: &str = "chat";
 
-const FREE_MODELS_NOTE: &str = r#"By default Nigiri hides free models from the Opencode catalog. To list free models (they use a public fallback, no API key needed), add this to `~/.config/nigiri/providers.toml`:
+const FREE_MODELS_NOTE: &str = r#"With an API key, models you connected in the OpenCode Console show up as `opencode/console-<connection>/<model>`.
+
+Free models are hidden by default. They need no API key. To list them, add this to [`providers.toml`](#providers-toml):
 
 ```toml
 [opencode]
 enable_free_models = true
-```
+```"#;
 
-The default is `false`."#;
-
-const GO_FREE_MODELS_NOTE: &str = r#"Free models are hidden by default, like on Opencode Zen. To list them, add this to `~/.config/nigiri/providers.toml` under `[opencode]`, not `[opencode-go]`:
-
-```toml
-[opencode]
-enable_free_models = true
-```
-
-The default is `false`."#;
+const GO_FREE_MODELS_NOTE: &str = "Free models are hidden by default. To list them, set `enable_free_models = true` under `[opencode]`, the same key as for [Opencode Zen](#opencode-zen). It has no effect under `[opencode-go]`.";
 
 /// Neither Opencode slug is a `nigiri auth login` target, so neither carries a
 /// `login` row.

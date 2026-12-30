@@ -40,7 +40,7 @@ use crate::plugin_permissions::{
 };
 use crate::runtime::{
     self, ClickFallback, ConfigScope, EndSession, LoadChunk, LoadContext, LuaThread, MoveOutcome,
-    MoveRequest, Request, RestoreItem,
+    MoveRequest, MoveTrigger, Request, RestoreItem,
 };
 use crate::stats::{StartupCounts, StartupStats};
 use nigiri_agent::prompt::ResolvedPrompts;
@@ -1129,7 +1129,7 @@ pub struct EventHandle {
     pub(crate) tx: UnboundedSender<Request>,
     /// User-initiated requests bypass queued bulk work (session restores).
     prio_tx: UnboundedSender<Request>,
-    moves: UnboundedSender<MoveRequest>,
+    pub(crate) moves: UnboundedSender<MoveRequest>,
     /// Published by the Lua thread and read without touching it: whether
     /// asking a chain can change the answer at all.
     layered: Arc<LayeredTools>,
@@ -1159,8 +1159,8 @@ impl EventHandle {
     /// so the plugin's pending `:prompt()` returns "stopped by user".
     /// Synchronous on purpose: the registry is a mutex the Lua thread shares,
     /// so a busy Lua thread cannot delay the stop.
-    pub fn cancel_plugin_session(&self, id: &str) {
-        self.background.stop(id, Cutter::User);
+    pub fn cancel_plugin_session(&self, chat: NigiriId, id: &str) {
+        self.background.stop(chat, id, Cutter::User);
     }
 
     #[doc(hidden)]
@@ -1326,8 +1326,9 @@ impl EventHandle {
 
     /// `row` is the 1-based line in the tool's live buffer, 0 for clicks
     /// outside it (header line etc.).
-    pub fn request_click(&self, tool_use_id: String, row: usize) {
+    pub fn request_click(&self, chat: NigiriId, tool_use_id: String, row: usize) {
         let _ = self.tx.send(Request::ClickTool {
+            chat,
             tool_use_id,
             row,
             fallback: None,
@@ -1340,22 +1341,28 @@ impl EventHandle {
     /// `event_tx`. Callers need no knowledge of the runtime's warm cache.
     pub fn request_click_with_fallback(
         &self,
+        chat: NigiriId,
         tool_use_id: String,
         row: usize,
         item: RestoreItem,
         event_tx: nigiri_agent::EventSender,
     ) {
         let _ = self.tx.send(Request::ClickTool {
+            chat,
             tool_use_id,
             row,
             fallback: Some(Box::new(ClickFallback { item, event_tx })),
         });
     }
 
-    /// Asks the call to move to the background. The answer arrives once its
-    /// `ctx:on_background` hook ran.
-    pub fn request_background(&self, tool_use_id: String) -> oneshot::Receiver<MoveOutcome> {
-        let (request, rx) = MoveRequest::by_user(tool_use_id);
+    /// Asks a call of {chat} to move to the background. The answer arrives once
+    /// its `ctx:on_background` hook ran.
+    pub fn request_background(
+        &self,
+        chat: NigiriId,
+        tool_use_id: String,
+    ) -> oneshot::Receiver<MoveOutcome> {
+        let (request, rx) = MoveRequest::new(chat, tool_use_id, MoveTrigger::User);
         let _ = self.moves.send(request);
         rx
     }

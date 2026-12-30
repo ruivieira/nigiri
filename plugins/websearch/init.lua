@@ -21,7 +21,7 @@ local opts = nigiri.api.register_options(output_limits.extend({
   searxng_base_url = {
     default = "",
     type = "string",
-    desc = "SearXNG instance URL; falls back to the `SEARXNG_BASE_URL` env var. A LAN instance also needs its host in `net.allowed_private_hosts`. Only this backend accepts websearch's `time_range` (day, week, month, or year); its `num_results` is capped by the instance page size.",
+    desc = "SearXNG instance URL. Falls back to the `SEARXNG_BASE_URL` env var. A LAN instance also needs its host in `net.allowed_private_hosts`.",
   },
   max_response_bytes = {
     default = 5 * 1024 * 1024,
@@ -177,18 +177,20 @@ local search = SEARCHERS[provider.transport] or search_mcp
 -- time_range only reaches searxng; advertising it to the other backends
 -- would spend prompt tokens on a parameter they silently drop.
 local properties = {
-  query = { type = "string", description = "Search query", required = true },
-  num_results = {
+  { name = "query", type = "string", description = "Search query", required = true },
+  {
+    name = "num_results",
     type = "integer",
     description = "Number of results to return (default " .. DEFAULT_NUM_RESULTS .. ")",
   },
 }
 if provider.transport == "searxng" then
-  properties.time_range = {
+  table.insert(properties, {
+    name = "time_range",
     type = "string",
     enum = { "day", "week", "month", "year" },
     description = "Only results from the past day, week, month, or year",
-  }
+  })
 end
 
 nigiri.api.register_tool({

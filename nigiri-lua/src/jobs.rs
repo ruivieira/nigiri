@@ -10,6 +10,8 @@ use std::time::Instant;
 
 use arc_swap::ArcSwap;
 use mlua::{Function, Lua, RegistryKey, Result as LuaResult};
+#[cfg(unix)]
+use nigiri_agent::child_guard::sigkill_process_group;
 use nigiri_config::ShellPreference;
 use nigiri_providers::{shell_command, strip_provider_keys};
 use nigiri_storage::id::NigiriId;
@@ -1340,12 +1342,7 @@ fn kill_job(job: &JobMeta) {
 
 #[cfg(unix)]
 fn kill_process(pid: u32) {
-    use rustix::process::{Pid, Signal, kill_process_group};
-    if let Ok(raw) = i32::try_from(pid)
-        && let Some(pid) = Pid::from_raw(raw)
-    {
-        let _ = kill_process_group(pid, Signal::KILL);
-    }
+    sigkill_process_group(pid);
 }
 
 #[cfg(windows)]

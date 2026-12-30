@@ -132,7 +132,7 @@ nigiri-markdown = { path = "nigiri-markdown" }
 nigiri-otel = { path = "nigiri-otel" }
 nigiri-pack = { path = "nigiri-pack" }
 serde = { version = "1", features = ["derive", "rc"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
 toon-format = { version = "0.7", default-features = false }
 bs58 = "0.5"
 uuid = { version = "1", default-features = false, features = ["std", "v7"] }

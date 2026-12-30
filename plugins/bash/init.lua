@@ -752,16 +752,16 @@ local opts = nigiri.api.register_options(output_limits.extend({
   },
   background_on_timeout = {
     default = false,
-    desc = "Move a command that hits its timeout to the background instead of killing it. Applies to the main agent while background tasks are on; elsewhere the command is killed.",
+    desc = "Move a command that hits its timeout to the background instead of killing it. Main agent only, and only while background tasks are on.",
   },
   file_tool_note = {
     default = false,
-    desc = "Start the reply with a note naming the file tool when a plain `cat`, `head`, `tail`, `sed -n`, `grep`, `rg`, `find` or `ls` did what that tool does, so the model stops using bash to read and search files. The command still runs. The note also shows under the command's output.",
+    desc = "When the model reads or searches files with a plain `cat`, `grep`, `ls` or similar, add a note that names the file tool to use. The command still runs.",
   },
   background_log_bytes = {
     default = LOG_MAX_BYTES,
     min = 1024,
-    desc = "Size at which the output log of a command rotates to `.log.1`. A command gets a log once its output outgrows the reply or it moves to the background. Values above 1 GiB count as 1 GiB.",
+    desc = "Size at which the [output log](/docs/background-tasks/#bash-logs) of a command rotates to `.log.1`, at most 1 GiB.",
   },
 }))
 
@@ -772,11 +772,16 @@ nigiri.api.register_tool({
   schema = {
     type = "object",
     properties = {
-      command = { type = "string", description = "The bash command to execute", required = true },
-      timeout = { type = "integer", description = "Timeout in seconds (default 120)" },
-      workdir = { type = "string", description = "Working directory (default: cwd)" },
-      description = { type = "string", description = "What the command does in 3-5 words, not the command itself" },
-      background = {
+      { name = "command", type = "string", description = "The bash command to execute", required = true },
+      {
+        name = "description",
+        type = "string",
+        description = "What the command does in 3-5 words, not the command itself",
+      },
+      { name = "timeout", type = "integer", description = "Timeout in seconds (default 120)" },
+      { name = "workdir", type = "string", description = "Working directory (default: cwd)" },
+      {
+        name = "background",
         type = "boolean",
         description = "Run the command in the background: returns at once, the result arrives as a message in a later turn. Without it, the call waits for the command and returns its output in this turn. Prefer for slow commands whose result your next step doesn't need.",
         needs_background = true,

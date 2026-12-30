@@ -2667,7 +2667,8 @@ impl<'t> EventLoop<'t> {
                 self.emit_task_stopped(idx, &tool_use_id, None);
             }
             Action::CancelPluginTask { id, plugin } => {
-                self.ctx.lua_event_handle.cancel_plugin_session(&id);
+                let chat = self.sessions[idx].app.state.session.id;
+                self.ctx.lua_event_handle.cancel_plugin_session(chat, &id);
                 self.emit_task_stopped(idx, &id, Some(&plugin));
             }
             Action::RestartAgent(history) => self.respawn_agent(idx, history, Respawn::Restart),
@@ -3041,6 +3042,7 @@ impl<'t> EventLoop<'t> {
             let SessionRuntime {
                 mut app, handles, ..
             } = rt;
+            app.give_back_wake();
             app.checkpoint_now();
             // `app` drops at the end of this iteration, closing the
             // channels the agent loop waits on, so `join_all` can finish.

@@ -210,7 +210,7 @@ else
   schema = {
     type = "object",
     properties = {
-      name = { type = "string", description = "Name of the skill to load", required = true },
+      { name = "name", type = "string", description = "Name of the skill to load", required = true },
     },
   }
 end

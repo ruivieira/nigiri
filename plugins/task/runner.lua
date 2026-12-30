@@ -51,23 +51,23 @@ local opts = nigiri.api.register_options({
   live_lines = {
     default = 3,
     min = 1,
-    desc = "Rows of the newest steps (tool calls, thoughts and the text the model wrote) the card shows while the subagent runs, in a batch too, plus a stats row once they fill it. Click a row to expand it. At most 12.",
+    desc = "Rows of the newest steps shown while a subagent runs, at most 12. Click a row to expand it.",
   },
   allow_background = {
     default = true,
-    desc = "Expose a `background` input that pushes subagent results to the chat when they finish.",
+    desc = "Let the model run subagents in the [background](/docs/background-tasks/).",
   },
   allow_model = {
     default = false,
-    desc = "Expose a `model` input that overrides the subagent model. Only enable if you trust callers to pick an exact model themselves.",
+    desc = "Let the model name the exact model a subagent runs on. It can pick one that costs more than the session model.",
   },
   allow_model_tier = {
     default = true,
-    desc = "Let the model pick the subagent's model tier. Off, the subagent runs on the session model, or the tier `default_tier` names.",
+    desc = "Let the model pick the tier of a subagent. When off, `default_tier` decides.",
   },
   default_tier = {
     type = "string",
-    desc = "Model tier (`strong`, `medium` or `weak`) of a subagent whose task names none, capped at the session model's tier. Unset, it runs on the session model.",
+    desc = "Tier of a subagent when the model picks none: `strong`, `medium` or `weak`, capped at the session model's tier. Unset, it runs on the session model.",
   },
 })
 
@@ -82,26 +82,28 @@ local schema = {
   required = { "description", "prompt" },
   additionalProperties = false,
   properties = {
-    description = {
-      type = "string",
-      description = "Short description (3-5 words). Ignored on resume.",
-    },
-    prompt = {
+    { name = "description", type = "string", description = "Short description (3-5 words). Ignored on resume." },
+    {
+      name = "prompt",
       type = "string",
       description = "Detailed task prompt for the agent, or new instructions on resume.",
     },
-    resume = {
+    {
+      name = "resume",
       type = "string",
       description = "Failed, interrupted or lost task id. Reuses the original input and tool results.",
     },
-    subagent_type = {
+    {
+      name = "subagent_type",
       type = "string",
       description = 'Subagent type: "research" (read-only, default) or "general" (can modify files)',
     },
-    thinking = {
+    {
+      name = "thinking",
       description = "Thinking: off|adaptive|minimal|low|medium|high|xhigh|max|int budget. Omit to inherit parent; capped at parent.",
     },
-    output_schema = {
+    {
+      name = "output_schema",
       type = "object",
       description = "JSON Schema (object) the subagent's final result must match. When set, the result is returned as a validated JSON string.",
     },
@@ -109,31 +111,34 @@ local schema = {
 }
 
 if opts.allow_model_tier then
-  schema.properties.model_tier = {
+  table.insert(schema.properties, {
+    name = "model_tier",
     type = "string",
     description = "Model tier (optional, omit to use "
       .. tier_when_omitted
       .. ', capped at current tier):\n- "strong" (e.g. Opus): Deep reasoning, complex architecture, subtle bugs, most critical sections. ~5x cost of medium.\n- "medium" (e.g. Sonnet): Balanced. Refactors, features, multi-file changes.\n- "weak" (e.g. Haiku): Fast/cheap. Search, summarize, boilerplate, simple edits.',
-  }
+  })
 end
 
 -- Only advertise `model` when the plugin opts in: it costs tokens in every
 -- task schema, and an off-by-default flag keeps the common path lean.
 if opts.allow_model then
   local tier_note = opts.allow_model_tier and " Overrides model_tier." or ""
-  schema.properties.model = {
+  table.insert(schema.properties, {
+    name = "model",
     type = "string",
     description = 'Exact model spec, e.g. "ollama/glm-5.2". You tell nigiri the model; nigiri will not guess.'
       .. tier_note,
-  }
+  })
 end
 
 if opts.allow_background then
-  schema.properties.background = {
+  table.insert(schema.properties, {
+    name = "background",
     type = "boolean",
     description = "Run the subagent in the background: returns at once, the result arrives as a message in a later turn. Without it, the call waits for the subagent and returns its result in this turn. Set to true unless your next step needs the result. Launch all in one batch. Never sleep or poll, end your turn when idle.",
     needs_background = true,
-  }
+  })
 end
 
 Runner.allow_background = opts.allow_background
