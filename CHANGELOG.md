@@ -2,6 +2,14 @@
 
 Entries start at the maki fork (`maki-fork`). Upstream changes are synced from maki; downstream changes are specific to nigiri.
 
+## [Unreleased]
+
+### Downstream (nigiri)
+
+#### Added
+
+- The `zfork` built-in plugin adds `/zfork`, which forks the focused session into a new zellij pane: the copy runs as its own `nigiri --fork-session` process in the session's working directory, from the stored transcript, and the pane is named after the session's title. The plugin holds the `run`, `env` and `fs_read` permissions, and the commands reference lists it (#44).
+
 ## [0.0.3] - 2026-12-30
 
 ### Upstream (maki)

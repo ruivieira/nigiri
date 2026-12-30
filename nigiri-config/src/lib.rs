@@ -214,6 +214,7 @@ pub const DEFAULT_BUILTINS: &[&str] = &[
     "webfetch",
     "websearch",
     "write",
+    "zfork",
 ];
 
 /// The [`DEFAULT_BUILTINS`] that declare a provider and register no tool, so
@@ -236,6 +237,7 @@ pub const NON_TOOL_BUILTINS: &[&str] = &[
     "languages",
     "sessions",
     "thinking",
+    "zfork",
 ];
 
 /// Tools the edit plugin provides alongside `edit`, toggled through its options.

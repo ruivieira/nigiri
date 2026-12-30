@@ -42,6 +42,7 @@ Type `/` in the input box to open the command palette.
 | `/sessions` | Browse and switch sessions |
 | `/tasks` | Browse and search tasks |
 | `/thinking` | Extended thinking: pick an effort level, or set one directly |
+| `/zfork` | Fork the focused session into a new zellij pane |
 
 ## Sessions
 
@@ -125,6 +126,7 @@ Aliasing adds a name, so both stay in the palette. Any command works as a target
 
 - Needs `fs_read`, `fs_write`, `net`, `run`, `env`, `agent`, `session_read`, `session_write`, `session_settings`: `/tasks`.
 - Needs `fs_read`, `fs_write`, `agent`, `session_read`: `/memory`.
+- Needs `fs_read`, `run`, `env`: `/zfork`.
 - Needs `agent`: `/btw`.
 - Needs `agent`, `session_write`: `/compact`, custom commands, MCP prompts.
 - Needs `session_write`: `/new`, `/fork`.
