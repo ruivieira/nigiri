@@ -28,6 +28,7 @@ pub(crate) mod slot;
 pub(crate) mod split;
 pub(crate) mod task;
 pub(crate) mod text;
+pub(crate) mod todo;
 pub(crate) mod tool;
 pub(crate) mod top;
 pub(crate) mod treesitter;
@@ -153,6 +154,7 @@ pub(crate) fn create_nigiri_global(
         "task",
         task::create_task_table(lua, ui_action_tx.clone(), permissions)?,
     )?;
+    nigiri.set("todo", todo::create_todo_table(lua, permissions)?)?;
     nigiri.set("memory", memory::create_memory_table(lua, permissions)?)?;
     nigiri.set("skills", skills::create_skills_table(lua)?)?;
     nigiri.set(

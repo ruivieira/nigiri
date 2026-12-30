@@ -151,6 +151,7 @@ The rules:
 | [`nigiri.Timer`](#nigiri-Timer) | Handle returned by `nigiri.defer_fn`. |
 | [`nigiri.task`](#nigiri-task) | The subagents of the focused session and their transcripts. |
 | [`nigiri.text`](#nigiri-text) | Text utilities: format conversion, trimming, UTF-8 decoding and the fuzzy matcher the built-in pickers use. |
+| [`nigiri.todo`](#nigiri-todo) | Taskwarrior-compatible task storage for plugins, backed by taskchampion: a database is a directory holding one `taskchampion.sqlite3`, the same format Taskwarrior 3 uses. |
 | [`nigiri.treesitter`](#nigiri-treesitter) | Tree-sitter parsing and query API. |
 | [`nigiri.treesitter.language`](#nigiri-treesitter-language) | Language registry for tree-sitter grammars. |
 | [`nigiri.treesitter.query`](#nigiri-treesitter-query) | Query compilation and lookup. |
@@ -7565,6 +7566,262 @@ Needs no plugin permission.
 for _, m in ipairs(nigiri.text.fuzzy_list(query, names, { limit = 10 })) do
   print(m.text, m.score)
 end
+```
+
+
+## nigiri.todo {#nigiri-todo}
+
+Taskwarrior-compatible task storage for plugins, backed by taskchampion:
+a database is a directory holding one `taskchampion.sqlite3`, the same
+format Taskwarrior 3 uses.
+
+Every function takes the directory as its first argument and opens the
+database afresh, so calls are independent. A write creates the
+directory; a read on a missing one is an error, never an empty list.
+
+Fallible calls answer `(value, err)` and never throw. Tasks are
+addressed by uuid. Each mutating call is one undo step; an empty
+`modify` changes table changes nothing and records no undo step.
+
+```lua
+local task, err = nigiri.todo.add(dir, "ship the release", {
+  tags = { "work" }, due = "2026-12-31",
+})
+if not task then return nil, err end
+local tasks = nigiri.todo.list(dir, { status = "pending" })
+nigiri.todo.done(dir, task.uuid)
+nigiri.todo.undo(dir) -- back to pending
+```
+
+---
+
+### `nigiri.todo.add()` {#nigiri-todo-add}
+
+```lua
+nigiri.todo.add({path}, {description}, {opts?})
+```
+
+Create a task in the database at {path}. Requires `fs_write`.
+
+Every mutating call is one undo step, so `nigiri.todo.undo` removes the
+task again. The database directory is created with the task; reads on a
+missing one are an error. A task table carries `uuid`, `status`,
+`description`, `tags`, `annotations`, `depends` (uuid array), optional
+`project` and `priority`, and `entry`, `wait`, `scheduled`, `due`,
+`start`, `end`, `modified` as unix seconds.
+
+{opts} fields:
+- `status` (`string`) One of "pending" (default), "completed", "deleted", "recurring".
+- `tags` (`string[]`) Tags to set on the task.
+- `project` (`string`) Project the task belongs to.
+- `priority` (`string`) Priority, such as "H".
+- `depends` (`string[]`) UUIDs of tasks this one waits on.
+- `due` (`integer|string`) Unix seconds, an RFC 3339 timestamp, or a
+  `YYYY-MM-DD` date, read as UTC.
+- `wait` (`integer|string`) Same formats as `due`.
+- `scheduled` (`integer|string`) Same formats as `due`.
+
+Requires the `fs_write` [plugin permission](#plugin-permissions).
+
+**Parameters:**
+
+- `{path}` (`string`) Directory holding `taskchampion.sqlite3`. `~/` expands, relative paths resolve from the cwd.
+- `{description}` (`string`) One-line description of the task.
+- `{opts?}` (`table?`) Options (see above).
+
+**Returns:** (`table?`, `string?`) The new task, or nil plus an error message.
+
+**Example:**
+
+```lua
+local task, err = nigiri.todo.add(dir, "ship the release", {
+  tags = { "work" }, priority = "H", due = "2026-12-31",
+})
+if not task then return nil, err end
+print(task.uuid, task.status) -- "<uuid>"  "pending"
+```
+
+---
+
+### `nigiri.todo.list()` {#nigiri-todo-list}
+
+```lua
+nigiri.todo.list({path}, {opts?})
+```
+
+List tasks, sorted by uuid for a stable order. Requires `fs_read`.
+
+{opts} fields:
+- `status` (`string`) Only tasks with this status, one of "pending",
+  "completed", "deleted", "recurring".
+
+Requires the `fs_read` [plugin permission](#plugin-permissions).
+
+**Parameters:**
+
+- `{path}` (`string`) Directory holding `taskchampion.sqlite3`.
+- `{opts?}` (`table?`) Options (see above).
+
+**Returns:** (`table?`, `string?`) Array of task tables, or nil plus an error message.
+
+**Example:**
+
+```lua
+local tasks, err = nigiri.todo.list(dir, { status = "pending" })
+if not tasks then return nil, err end
+for _, task in ipairs(tasks) do print(task.description) end
+```
+
+---
+
+### `nigiri.todo.get()` {#nigiri-todo-get}
+
+```lua
+nigiri.todo.get({path}, {uuid})
+```
+
+Get one task by uuid. Requires `fs_read`.
+
+Requires the `fs_read` [plugin permission](#plugin-permissions).
+
+**Parameters:**
+
+- `{path}` (`string`) Directory holding `taskchampion.sqlite3`.
+- `{uuid}` (`string`) Task uuid.
+
+**Returns:** (`table?`, `string?`) The task, or nil plus an error message ("task not found: <uuid>").
+
+**Example:**
+
+```lua
+local task, err = nigiri.todo.get(dir, uuid)
+if not task then return nil, err end
+print(task.status, task.description)
+```
+
+---
+
+### `nigiri.todo.modify()` {#nigiri-todo-modify}
+
+```lua
+nigiri.todo.modify({path}, {uuid}, {changes})
+```
+
+Change fields of a task. Requires `fs_read` and `fs_write`.
+
+Only the fields present change, and the call is one undo step. `modified`
+is updated automatically. An empty {changes} table leaves the task alone
+without recording an undo step.
+
+{changes} fields:
+- `description` (`string`) New description.
+- `status` (`string`) New status, one of "pending", "completed", "deleted", "recurring".
+- `project` (`string`) New project.
+- `priority` (`string`) New priority.
+- `due` (`integer|string`) New date (unix seconds, RFC 3339, or `YYYY-MM-DD`),
+  or `nigiri.NIL` to clear it.
+- `wait` (`integer|string`) Same as `due`.
+- `scheduled` (`integer|string`) Same as `due`.
+
+`add_tags`, `remove_tags` (string[]) Tags to add or remove.
+
+
+Requires the `fs_read` and `fs_write` [plugin permissions](#plugin-permissions).
+
+**Parameters:**
+
+- `{path}` (`string`) Directory holding `taskchampion.sqlite3`.
+- `{uuid}` (`string`) Task uuid.
+- `{changes}` (`table`) Fields to change (see above).
+
+**Returns:** (`table?`, `string?`) The updated task, or nil plus an error message.
+
+**Example:**
+
+```lua
+local task, err = nigiri.todo.modify(dir, uuid, { due = "2027-01-15", add_tags = { "next" } })
+if not task then return nil, err end
+```
+
+---
+
+### `nigiri.todo.done()` {#nigiri-todo-done}
+
+```lua
+nigiri.todo.done({path}, {uuid})
+```
+
+Mark a task completed. Requires `fs_read` and `fs_write`.
+
+Requires the `fs_read` and `fs_write` [plugin permissions](#plugin-permissions).
+
+**Parameters:**
+
+- `{path}` (`string`) Directory holding `taskchampion.sqlite3`.
+- `{uuid}` (`string`) Task uuid.
+
+**Returns:** (`table?`, `string?`) The completed task, or nil plus an error message.
+
+**Example:**
+
+```lua
+local task, err = nigiri.todo.done(dir, uuid)
+if not task then return nil, err end
+assert(task.status == "completed")
+```
+
+---
+
+### `nigiri.todo.delete()` {#nigiri-todo-delete}
+
+```lua
+nigiri.todo.delete({path}, {uuid})
+```
+
+Delete a task: Taskwarrior's soft delete, setting status "deleted", so
+`nigiri.todo.undo` brings it back. Requires `fs_write`.
+
+Requires the `fs_write` [plugin permission](#plugin-permissions).
+
+**Parameters:**
+
+- `{path}` (`string`) Directory holding `taskchampion.sqlite3`.
+- `{uuid}` (`string`) Task uuid.
+
+**Returns:** (`true?`, `string?`) `true`, or nil plus an error message.
+
+**Example:**
+
+```lua
+local ok, err = nigiri.todo.delete(dir, uuid)
+if not ok then return nil, err end
+```
+
+---
+
+### `nigiri.todo.undo()` {#nigiri-todo-undo}
+
+```lua
+nigiri.todo.undo({path})
+```
+
+Revert the most recent `add`, `modify`, `done` or `delete`; each of those
+records one undo step, except an empty `modify`, which records none.
+Requires `fs_write`.
+
+Requires the `fs_write` [plugin permission](#plugin-permissions).
+
+**Parameters:**
+
+- `{path}` (`string`) Directory holding `taskchampion.sqlite3`.
+
+**Returns:** (`true?`, `string?`) `true`, or nil plus an error message ("nothing to undo").
+
+**Example:**
+
+```lua
+local ok, err = nigiri.todo.undo(dir)
+if not ok then return nil, err end
 ```
 
 
