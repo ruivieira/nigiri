@@ -122,6 +122,10 @@ static BUNDLED_PLUGINS: &[BundledPlugin] = &[
         dir: include_dir!("$CARGO_MANIFEST_DIR/../plugins/thinking"),
     },
     BundledPlugin {
+        name: "zfork",
+        dir: include_dir!("$CARGO_MANIFEST_DIR/../plugins/zfork"),
+    },
+    BundledPlugin {
         name: "compaction",
         dir: include_dir!("$CARGO_MANIFEST_DIR/../plugins/compaction"),
     },

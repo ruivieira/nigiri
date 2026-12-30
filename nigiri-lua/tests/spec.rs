@@ -31,6 +31,7 @@ const THIS_FILE: &str = include_str!("spec.rs");
 #[test_case("view_image", include_str!("../../plugins/view_image/tests/spec.lua") ; "view_image_plugin_spec")]
 #[test_case("websearch", include_str!("../../plugins/websearch/tests/spec.lua") ; "websearch_plugin_spec")]
 #[test_case("write", include_str!("../../plugins/write/tests/spec.lua") ; "write_plugin_spec")]
+#[test_case("zfork", include_str!("../../plugins/zfork/tests/spec.lua") ; "zfork_plugin_spec")]
 fn plugin_spec(name: &str, spec: &str) {
     let host = PluginHost::new(Arc::new(ToolRegistry::new())).unwrap();
     load_source_as_bundled(&host, name, spec, BundledLoad::default())
