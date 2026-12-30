@@ -5,9 +5,7 @@ use mlua::{Lua, Result as LuaResult, Table, Value};
 use nigiri_lua_macro::{lua_fn, lua_table};
 use taskchampion::chrono::{DateTime, NaiveDate, Utc};
 use taskchampion::storage::AccessMode;
-use taskchampion::{
-    Operation, Operations, Replica, SqliteStorage, Status, Tag, Task, Uuid, utc_timestamp,
-};
+use taskchampion::{Operation, Operations, Replica, SqliteStorage, Status, Tag, Task, Uuid};
 
 use crate::api::fs::make_absolute;
 use crate::api::util::convert::{TableExt, reject_unknown_fields};
@@ -94,14 +92,19 @@ fn parse_tags(tags: &[String]) -> Result<Vec<Tag>, String> {
 /// read as UTC.
 fn parse_datetime(value: &Value) -> Result<DateTime<Utc>, String> {
     match value {
-        Value::Integer(secs) => Ok(utc_timestamp(*secs)),
+        Value::Integer(secs) => checked_timestamp(*secs),
         Value::Number(secs) if secs.fract() != 0.0 => {
             Err(format!("{INVALID_DATE_ERR}: {secs} {FRACTIONAL_DATE_ERR}"))
         }
-        Value::Number(secs) => Ok(utc_timestamp(*secs as i64)),
+        Value::Number(secs) => checked_timestamp(*secs as i64),
         Value::String(text) => parse_datetime_str(&text.to_string_lossy()),
         other => Err(format!("{INVALID_DATE_ERR}: {}", other.type_name())),
     }
+}
+
+/// `taskchampion::utc_timestamp` panics on seconds outside chrono's range.
+fn checked_timestamp(secs: i64) -> Result<DateTime<Utc>, String> {
+    DateTime::from_timestamp(secs, 0).ok_or_else(|| format!("{INVALID_DATE_ERR}: {secs}"))
 }
 
 fn parse_datetime_str(text: &str) -> Result<DateTime<Utc>, String> {
@@ -755,6 +758,10 @@ assert(b.due == {date_only}, ("got %s"):format(b.due))
 local c = assert(todo.add({dir:?}, "c", {{ due = "2026-12-31T12:34:56+02:00" }}))
 assert(c.due == {rfc3339}, ("got %s"):format(c.due))
 local d, err = todo.add({dir:?}, "d", {{ due = 1.5 }})
+assert(d == nil and err:find({date_err:?}, 1, true), tostring(err))
+d, err = todo.add({dir:?}, "d", {{ due = 1e20 }})
+assert(d == nil and err:find({date_err:?}, 1, true), tostring(err))
+d, err = todo.add({dir:?}, "d", {{ due = -1e20 }})
 assert(d == nil and err:find({date_err:?}, 1, true), tostring(err))
 "#,
             dir = dir,
