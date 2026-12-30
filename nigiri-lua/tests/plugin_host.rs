@@ -15,6 +15,7 @@ use std::sync::mpsc::{Receiver, Sender, channel, sync_channel};
 use std::time::{Duration, Instant};
 
 use common::{end_session, poll_until};
+use futures::FutureExt;
 use nigiri_agent::agent::tool_dispatch;
 use nigiri_agent::live_session::BACKGROUND_PLAN_WRITE_DENIED;
 use nigiri_agent::prompt::PromptId;
@@ -3108,22 +3109,24 @@ fn click_until_finished(
     tool: &str,
     click_id: &'static str,
 ) -> String {
+    let chat = NigiriId::generate();
     let eh = host.event_handle();
     let entry = reg.get(tool).expect("tool registered");
     let inv = entry.tool.parse(&serde_json::json!({})).expect("parse");
     let worker = std::thread::spawn(move || {
-        let ctx = nigiri_agent::tools::test_support::stub_ctx_with(
+        let mut ctx = nigiri_agent::tools::test_support::stub_ctx_with(
             &nigiri_agent::AgentMode::Build,
             None,
             Some(click_id),
         );
+        ctx.session_id = Some(chat.into());
         runtime().block_on(inv.execute(&ctx)).output
     });
     for _ in 0..500 {
         if worker.is_finished() {
             break;
         }
-        eh.request_click(click_id.to_owned(), 0);
+        eh.request_click(chat, click_id.to_owned(), 0);
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     let out = worker.join().expect("worker thread").expect("tool output");
@@ -3253,7 +3256,7 @@ fn barrier(host: &PluginHost) {
     host.load_source("barrier", "").unwrap();
 }
 
-fn warm_restore_item(id: &str, clicks: Vec<usize>) -> nigiri_lua::RestoreItem {
+fn warm_restore_item(chat: NigiriId, id: &str, clicks: Vec<usize>) -> nigiri_lua::RestoreItem {
     nigiri_lua::RestoreItem {
         tool: Arc::from(WARM_TOOL_NAME),
         tool_use_id: id.to_owned(),
@@ -3265,7 +3268,7 @@ fn warm_restore_item(id: &str, clicks: Vec<usize>) -> nigiri_lua::RestoreItem {
         clicks,
         state: None,
         task_id: None,
-        session_id: None,
+        session_id: Some(chat.into()),
         reason: nigiri_lua::RestoreReason::default(),
     }
 }
@@ -3288,6 +3291,7 @@ fn snapshot_texts(rx: &mut UnboundedReceiver<nigiri_agent::Envelope>, id: &str) 
 }
 
 fn warm_ctx(
+    chat: NigiriId,
     id: &str,
 ) -> (
     nigiri_agent::tools::ToolContext,
@@ -3295,11 +3299,12 @@ fn warm_ctx(
 ) {
     let (tx, rx) = unbounded_channel::<nigiri_agent::Envelope>();
     let event_tx = nigiri_agent::EventSender::new(tx, 0);
-    let ctx = nigiri_agent::tools::test_support::stub_ctx_with(
+    let mut ctx = nigiri_agent::tools::test_support::stub_ctx_with(
         &nigiri_agent::AgentMode::Build,
         Some(&event_tx),
         Some(id),
     );
+    ctx.session_id = Some(chat.into());
     (ctx, rx)
 }
 
@@ -3324,8 +3329,9 @@ fn exec_warm_tool(
 #[test_case::test_case(true ; "error_finish")]
 fn warm_click_reaches_finished_tool(is_error: bool) {
     const WARM_ID: &str = "warm-click-1";
+    let chat = NigiriId::generate();
     let (reg, host) = warm_host(is_error, true);
-    let (ctx, mut rx) = warm_ctx(WARM_ID);
+    let (ctx, mut rx) = warm_ctx(chat, WARM_ID);
     let res = exec_warm_tool(&reg, WARM_TOOL_NAME, &ctx);
     assert_eq!(res.err(), is_error.then(|| WARM_ERROR_OUTPUT.to_owned()));
     let body = recv_live_buf(&mut rx, WARM_ID).expect("live buf published");
@@ -3333,9 +3339,10 @@ fn warm_click_reaches_finished_tool(is_error: bool) {
     let (fb_tx, mut fb_rx) = unbounded_channel();
     let eh = host.event_handle();
     eh.request_click_with_fallback(
+        chat,
         WARM_ID.to_owned(),
         0,
-        warm_restore_item(WARM_ID, vec![0]),
+        warm_restore_item(chat, WARM_ID, vec![0]),
         nigiri_agent::EventSender::new(fb_tx, 0),
     );
     barrier(&host);
@@ -3347,20 +3354,110 @@ fn warm_click_reaches_finished_tool(is_error: bool) {
     );
 }
 
+/// The reply waits for its dispatcher while the task a handler left behind
+/// repaints the body, like the highlight of a quick bash command. The row keeps
+/// what it is told last, so that has to be the repaint.
+#[test]
+fn a_late_repaint_stands_over_the_body_of_the_reply() {
+    const REPAINT_ID: &str = "repaint-1";
+    const REPAINT_TOOL: &str = "repaint_probe";
+    const PLAIN_LINE: &str = "plain";
+    const COLORED_LINE: &str = "colored";
+    let reg = fresh_registry();
+    let host = PluginHost::new(Arc::clone(&reg)).unwrap();
+    let src = format!(
+        r#"nigiri.api.register_tool({{
+            name = "{REPAINT_TOOL}",
+            description = "repaints after its reply",
+            schema = {MINIMAL_SCHEMA},
+            handler = function(input, ctx)
+                local buf = nigiri.ui.buf()
+                buf:set_lines({{ "{PLAIN_LINE}" }})
+                nigiri.async.run(function()
+                    buf:set_lines({{ "{COLORED_LINE}" }})
+                end)
+                return {{ llm_output = "done", body = buf }}
+            end
+        }})"#,
+    );
+    host.load_source("repaint_probe_plugin", &src).unwrap();
+    let (ctx, mut rx) = warm_ctx(NigiriId::generate(), REPAINT_ID);
+    let tool = &reg.get(REPAINT_TOOL).expect("tool registered").tool;
+    let inv = tool.parse(&json!({})).expect("parse failed");
+
+    let mut call = inv.execute(&ctx);
+    let early = runtime().block_on(async { (&mut call).now_or_never() });
+    barrier(&host);
+    if early.is_none() {
+        runtime().block_on(call).output.expect("the call succeeds");
+    }
+
+    let shown = snapshot_texts(&mut rx, REPAINT_ID);
+    assert_eq!(
+        shown.last().map(String::as_str),
+        Some(COLORED_LINE),
+        "{shown:?}"
+    );
+}
+
+/// The row reads a live buf when it gets to it, and a click can have repainted it
+/// by then. A copy of the body sent after the buf would undo that.
+#[test]
+fn a_click_right_after_the_reply_stands_over_its_body() {
+    const BODY_ID: &str = "body-click-1";
+    const BODY_TOOL: &str = "body_probe";
+    let chat = NigiriId::generate();
+    let reg = fresh_registry();
+    let host = PluginHost::new(Arc::clone(&reg)).unwrap();
+    let src = format!(
+        r#"nigiri.api.register_tool({{
+            name = "{BODY_TOOL}",
+            description = "replies with a clickable body",
+            schema = {MINIMAL_SCHEMA},
+            handler = function(input, ctx)
+                local buf = nigiri.ui.buf()
+                buf:set_lines({{ "{WARM_INITIAL_LINE}" }})
+                buf:on("click", function()
+                    buf:set_lines({{ "{WARM_CLICK_LINE}" }})
+                end)
+                return {{ llm_output = "done", body = buf }}
+            end
+        }})"#,
+    );
+    host.load_source("body_probe_plugin", &src).unwrap();
+    let (ctx, mut rx) = warm_ctx(chat, BODY_ID);
+    exec_warm_tool(&reg, BODY_TOOL, &ctx).expect("tool output");
+
+    host.event_handle()
+        .request_click(chat, BODY_ID.to_owned(), 0);
+    barrier(&host);
+
+    let shown = iter::from_fn(|| rx.try_recv().ok())
+        .filter_map(|env| match env.event {
+            nigiri_agent::AgentEvent::ToolSnapshot { snapshot, .. } => Some(snapshot.text()),
+            nigiri_agent::AgentEvent::LiveToolBuf { body, .. } => Some(body.take().text()),
+            _ => None,
+        })
+        .last();
+    assert_eq!(shown.as_deref(), Some(WARM_CLICK_LINE));
+}
+
 /// A click that misses both the live and warm maps restores from the
 /// fallback item (replaying its recorded clicks), so an evicted or
 /// desynced warm cache costs latency, never a dropped click.
 #[test]
 fn click_fallback_restores_when_warm_missing() {
     const GONE_ID: &str = "warm-gone-1";
+    let chat = NigiriId::generate();
     let (_reg, host) = warm_host(false, true);
     let (tx, mut rx) = unbounded_channel();
 
     let eh = host.event_handle();
     eh.request_click_with_fallback(
+        chat,
         GONE_ID.to_owned(),
         0,
-        warm_restore_item(GONE_ID, vec![0]),
+        warm_restore_item(chat, GONE_ID, vec![0]),
         nigiri_agent::EventSender::new(tx, 0),
     );
     barrier(&host);
@@ -3377,17 +3474,19 @@ fn click_fallback_restores_when_warm_missing() {
 #[test]
 fn click_fallback_restores_when_warm_buf_has_no_handler() {
     const WARM_ID: &str = "warm-nohandler-1";
+    let chat = NigiriId::generate();
     let (reg, host) = warm_host(false, false);
-    let (ctx, mut rx) = warm_ctx(WARM_ID);
+    let (ctx, mut rx) = warm_ctx(chat, WARM_ID);
     exec_warm_tool(&reg, WARM_TOOL_NAME, &ctx).expect("tool output");
     recv_live_buf(&mut rx, WARM_ID).expect("live buf published");
 
     let (fb_tx, mut fb_rx) = unbounded_channel();
     let eh = host.event_handle();
     eh.request_click_with_fallback(
+        chat,
         WARM_ID.to_owned(),
         0,
-        warm_restore_item(WARM_ID, vec![0]),
+        warm_restore_item(chat, WARM_ID, vec![0]),
         nigiri_agent::EventSender::new(fb_tx, 0),
     );
     barrier(&host);
@@ -3405,18 +3504,19 @@ fn click_fallback_restores_when_warm_buf_has_no_handler() {
 #[test]
 fn restore_evicts_warm_handle() {
     const WARM_ID: &str = "warm-rebaked-1";
+    let chat = NigiriId::generate();
     let (reg, host) = warm_host(false, true);
-    let (ctx, mut rx) = warm_ctx(WARM_ID);
+    let (ctx, mut rx) = warm_ctx(chat, WARM_ID);
     exec_warm_tool(&reg, WARM_TOOL_NAME, &ctx).expect("tool output");
     let body = recv_live_buf(&mut rx, WARM_ID).expect("live buf published");
 
     let (tx, _rx) = unbounded_channel();
     let eh = host.event_handle();
     eh.request_restore(
-        warm_restore_item(WARM_ID, Vec::new()),
+        warm_restore_item(chat, WARM_ID, Vec::new()),
         nigiri_agent::EventSender::new(tx, 0),
     );
-    eh.request_click(WARM_ID.to_owned(), 0);
+    eh.request_click(chat, WARM_ID.to_owned(), 0);
     barrier(&host);
 
     assert_eq!(
@@ -3426,23 +3526,53 @@ fn restore_evicts_warm_handle() {
     );
 }
 
+/// Another chat can have a finished call of the same id.
+#[test]
+fn restore_evicts_the_warm_handle_of_its_own_chat_alone() {
+    const WARM_ID: &str = "call_0";
+    let (reg, host) = warm_host(false, true);
+    let chats = [NigiriId::generate(), NigiriId::generate()];
+    let bodies = chats.map(|chat| {
+        let (ctx, mut rx) = warm_ctx(chat, WARM_ID);
+        exec_warm_tool(&reg, WARM_TOOL_NAME, &ctx).expect("tool output");
+        recv_live_buf(&mut rx, WARM_ID).expect("live buf published")
+    });
+
+    let (tx, _rx) = unbounded_channel();
+    let eh = host.event_handle();
+    eh.request_restore(
+        warm_restore_item(chats[0], WARM_ID, Vec::new()),
+        nigiri_agent::EventSender::new(tx, 0),
+    );
+    for chat in chats {
+        eh.request_click(chat, WARM_ID.to_owned(), 0);
+    }
+    barrier(&host);
+
+    assert_eq!(
+        bodies.map(|body| body.read()[0].spans[0].text.clone()),
+        [WARM_INITIAL_LINE, WARM_CLICK_LINE]
+    );
+}
+
 /// Overfilling the cache evicts the oldest entry. Bare clicks (no
 /// fallback) make eviction observable: the evicted tool's click is
 /// dropped while a still-warm one lands.
 #[test]
 fn warm_fifo_evicts_oldest_runtime_side() {
+    let chat = NigiriId::generate();
     let (reg, host) = warm_host(false, true);
     let mut bufs = Vec::with_capacity(WARM_TOOL_CAP + 1);
     for i in 0..=WARM_TOOL_CAP {
         let id = format!("t{i}");
-        let (ctx, mut rx) = warm_ctx(&id);
+        let (ctx, mut rx) = warm_ctx(chat, &id);
         exec_warm_tool(&reg, WARM_TOOL_NAME, &ctx).expect("tool output");
         bufs.push(recv_live_buf(&mut rx, &id).expect("live buf published"));
     }
 
     let eh = host.event_handle();
-    eh.request_click("t1".to_owned(), 0);
-    eh.request_click("t0".to_owned(), 0);
+    eh.request_click(chat, "t1".to_owned(), 0);
+    eh.request_click(chat, "t0".to_owned(), 0);
     barrier(&host);
 
     assert_eq!(
@@ -3462,14 +3592,15 @@ fn warm_fifo_evicts_oldest_runtime_side() {
 #[test]
 fn warm_map_cleared_by_load_source() {
     const WARM_ID: &str = "warm-cleared-1";
+    let chat = NigiriId::generate();
     let (reg, host) = warm_host(false, true);
-    let (ctx, mut rx) = warm_ctx(WARM_ID);
+    let (ctx, mut rx) = warm_ctx(chat, WARM_ID);
     exec_warm_tool(&reg, WARM_TOOL_NAME, &ctx).expect("tool output");
     let body = recv_live_buf(&mut rx, WARM_ID).expect("live buf published");
 
     barrier(&host);
     let eh = host.event_handle();
-    eh.request_click(WARM_ID.to_owned(), 0);
+    eh.request_click(chat, WARM_ID.to_owned(), 0);
     barrier(&host);
 
     assert_eq!(body.read()[0].spans[0].text, WARM_INITIAL_LINE);
@@ -3481,6 +3612,7 @@ fn warm_map_cleared_by_load_source() {
 fn warm_click_runs_async_jobs() {
     const WARM_ID: &str = "warm-async-1";
     const ASYNC_LINE: &str = "async_appended";
+    let chat = NigiriId::generate();
     let reg = fresh_registry();
     let host = PluginHost::new(Arc::clone(&reg)).unwrap();
     let src = format!(
@@ -3504,12 +3636,12 @@ fn warm_click_runs_async_jobs() {
     );
     host.load_source("warm_async_plugin", &src).unwrap();
 
-    let (ctx, mut rx) = warm_ctx(WARM_ID);
+    let (ctx, mut rx) = warm_ctx(chat, WARM_ID);
     exec_warm_tool(&reg, "warm_async", &ctx).expect("tool output");
     let body = recv_live_buf(&mut rx, WARM_ID).expect("live buf published");
 
     let eh = host.event_handle();
-    eh.request_click(WARM_ID.to_owned(), 0);
+    eh.request_click(chat, WARM_ID.to_owned(), 0);
     barrier(&host);
 
     let text = body.take().text();
@@ -3523,6 +3655,7 @@ fn warm_click_runs_async_jobs() {
 fn async_run_from_a_handler_outlives_the_call() {
     const CALL_ID: &str = "outlives-1";
     const LATE_LINE: &str = "after_the_reply";
+    let chat = NigiriId::generate();
     let reg = fresh_registry();
     let host = PluginHost::new(Arc::clone(&reg)).unwrap();
     let src = format!(
@@ -3557,7 +3690,7 @@ fn async_run_from_a_handler_outlives_the_call() {
     );
     host.load_source("late_async_plugin", &src).unwrap();
 
-    let (mut ctx, mut rx) = warm_ctx(CALL_ID);
+    let (mut ctx, mut rx) = warm_ctx(chat, CALL_ID);
     let (_run_trigger, run) = CancelToken::new();
     let call = Arc::new(CallScope::new(CALL_ID.to_owned(), &run));
     ctx.cancel = call.cancel().clone();
@@ -3577,8 +3710,9 @@ fn async_run_from_a_handler_outlives_the_call() {
 #[test]
 fn warm_click_survives_post_completion_cancel() {
     const WARM_ID: &str = "warm-cancel-1";
+    let chat = NigiriId::generate();
     let (reg, host) = warm_host(false, true);
-    let (mut ctx, mut rx) = warm_ctx(WARM_ID);
+    let (mut ctx, mut rx) = warm_ctx(chat, WARM_ID);
     let (trigger, token) = nigiri_agent::CancelToken::new();
     ctx.cancel = token;
     exec_warm_tool(&reg, WARM_TOOL_NAME, &ctx).expect("tool output");
@@ -3586,7 +3720,7 @@ fn warm_click_survives_post_completion_cancel() {
     trigger.cancel();
 
     let eh = host.event_handle();
-    eh.request_click(WARM_ID.to_owned(), 0);
+    eh.request_click(chat, WARM_ID.to_owned(), 0);
     barrier(&host);
 
     assert_eq!(body.read()[0].spans[0].text, WARM_CLICK_LINE);
@@ -6787,7 +6921,7 @@ fn write_tool_append_reports_appended_bytes_and_file_size() {
 
 /// `read` never shows the trailing newline, so an overwrite whose `content`
 /// omits one must not drop it from a file that ended with it. An append is
-/// the file's tail verbatim, so it adds nothing. Full mode is code making the
+/// the file's tail verbatim, so it adds nothing. Full mode is code nigiring the
 /// call, and code means the bytes it passes.
 #[test_case::test_case("alpha\n", "beta", "beta\n", false, ToolOutputMode::Compact ; "overwrite_keeps_a_trailing_newline")]
 #[test_case::test_case("alpha", "beta", "beta", false, ToolOutputMode::Compact ; "overwrite_adds_no_newline_without_one")]
@@ -9507,7 +9641,7 @@ fn stopping_a_plugin_task_from_the_tab_ends_its_prompt_as_stopped_by_user() {
         .recv_timeout(CANCEL_TEST_TIMEOUT)
         .expect("the prompt must reach its second turn");
 
-    host.event_handle().cancel_plugin_session(&id);
+    host.event_handle().cancel_plugin_session(session, &id);
 
     let ended = call_on_thread(&reg, "await_prompt", CancelToken::none())
         .recv_timeout(CANCEL_TEST_TIMEOUT)

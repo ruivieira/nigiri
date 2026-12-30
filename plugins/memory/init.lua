@@ -151,7 +151,8 @@ nigiri.api.register_prompt_hint({
 local schema = {
   type = "object",
   properties = {
-    command = {
+    {
+      name = "command",
       type = "string",
       enum = helpers.COMMANDS,
       description = "- `list`: facts with ids, titles, and bodies for consolidation; optional `scope`.\n"
@@ -160,36 +161,35 @@ local schema = {
         .. "- `update`: change a fact by `id`; pass any of `title`, `content`, `tags`.\n"
         .. "- `delete`: remove a fact by `id`.",
     },
-    id = {
+    {
+      name = "id",
       type = "string",
       description = "Fact id from `list`, `search`, or the system prompt, e.g. quiet-harbor.",
     },
-    query = {
-      type = "string",
-      description = "Search terms for `search`.",
-    },
-    title = {
+    { name = "query", type = "string", description = "Search terms for `search`." },
+    {
+      name = "title",
       type = "string",
       description = "Short fact title for `add`, or a replacement title for `update`.",
     },
-    content = {
+    {
+      name = "content",
       type = "string",
       description = "Fact body. Keep it concise: one durable fact per entry.",
     },
-    tags = {
+    {
+      name = "tags",
       type = "array",
       items = { type = "string" },
       description = "snake_case tags for `add`/`update`, or a filter for `search`.",
     },
-    scope = {
+    {
+      name = "scope",
       type = "string",
       enum = { "project", "user" },
       description = "`project` (default) for this codebase, `user` for who the user is across projects.",
     },
-    limit = {
-      type = "integer",
-      description = "Maximum results for `search` (default 10).",
-    },
+    { name = "limit", type = "integer", description = "Maximum results for `search` (default 10)." },
   },
   required = { "command" },
 }

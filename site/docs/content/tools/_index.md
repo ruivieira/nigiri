@@ -137,7 +137,7 @@ Search file contents using regex.
 | `count` | boolean | no |  | Return how many lines match in each file instead of the lines |
 | `exclude` | string | no |  | Regex; skip matching lines that also match it (e.g. ^\s*//) |
 | `include` | string | no |  | File glob filter (e.g. *.c, or !**/tests/** to leave files out) |
-| `limit` | integer | no |  | Max match groups to return |
+| `limit` | integer | no |  | Max match groups to return, or files with `count` |
 | `path` | string | no | cwd | Directory to search in |
 | `pattern` | string | yes |  | Regex pattern |
 
