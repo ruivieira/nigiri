@@ -198,7 +198,7 @@ fn table_node_inner(
         pairs.push((key, node));
     }
     if options.sort_keys {
-        pairs.sort_by(|a, b| a.0.sort_text().cmp(&b.0.sort_text()));
+        pairs.sort_by_key(|pair| pair.0.sort_text());
     }
     Ok(YamlNode::Map(pairs))
 }
