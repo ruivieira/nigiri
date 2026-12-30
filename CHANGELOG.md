@@ -2,35 +2,47 @@
 
 Entries start at the maki fork (`maki-fork`). Upstream changes are synced from maki; downstream changes are specific to nigiri.
 
-## [Unreleased]
+## [0.0.3] - 2026-12-30
 
-### Downstream (nigiri)
-
-#### Added
-
-- The `nigiri.todo` Lua API manages tasks in a Taskwarrior-compatible sqlite database with `add`, `list`, `get`, `modify`, `done`, `delete` and `undo`. A database is a directory holding one `taskchampion.sqlite3` (the Taskwarrior 3 format) created by the first write; tasks are addressed by uuid, every mutating call is one undo step (an empty `modify` changes nothing and records none), dates accept unix seconds, RFC 3339 or `YYYY-MM-DD`, and calls are gated by `fs_read` and `fs_write`. The Lua API reference and README document it.
-
-#### Removed
-
-- The Python plugin runtime (`nigiri-python`) is removed: in-process Python plugins, their `nigiri.api` module, the `pyo3` dependency and the `python` entry in `/plugin`. Lua plugins, script plugins and the `code_execution` Python sandbox are unchanged.
+### Upstream (maki)
 
 #### Changed
 
-- Local build tooling is lighter on many-core machines: `make test` runs the workspace suite with incremental compilation off and build jobs capped (override with `JOBS=`), `just install` builds in-tree from the warm `target/` instead of `cargo install --path .`'s isolated tmp build, and both install targets strip the installed copy while `target/` keeps the unstripped binary. `make install-debug` installs a dev-profile build for debugging.
+- zbus is updated to 6.9.0 and 5.19.1 for RUSTSEC-2026-0724 and to 6.11.0 for RUSTSEC-2026-0740, where a single D-Bus message could exhaust memory or panic (#42).
 
-## [0.0.3] - 2026-12-26
+#### Fixed
+
+- An allow removed in `/permissions` stays removed: "Allow always" rules live in the permissions file alone instead of leaving a second copy stored with the session, a `/reload` with a broken `init.lua` uses the rules the files have, a `permissions.toml` that cannot be read keeps the denies from before, and saved denies stay stored with their session (#42).
+- Mistakes in a `permissions.toml` are reported when nigiri starts and after each `/reload`, in a dialog in the UI and on stderr for `nigiri -p`, the SDK, ACP and the other subcommands: wrong types, misspelled keys such as `denny`, a list above all sections and a wrong `default` are named with file and key, and a section with a wrong value keeps its denies while its allows no longer count (#42).
+- A todo list is cleared only when a turn ends normally and no item is pending or in progress; a cancel, an interrupt or a move to the background keeps the panel up (#42).
+- A background result that lands while the chat is idle is no longer lost to a `/reload`, a quit, `/new` or Esc in that moment: it stays in the mailbox until a run posts it, and a resumed session reports when one was lost (#42).
+- The command line of a finished `bash` call keeps its syntax colors; the same race could hit any tool that highlights its output after it answers, like `write` and `edit` (#42).
+- On macOS a kill also ends a process whose fork was still under way when its group was signalled, so a `!` command, a plugin job or a stopped MCP server no longer leaves it running (#42).
+- Call ids count only within their own session, so two tabs with same-numbered calls can no longer move, click or stop each other's background tasks, `task_stop` and `ctx:background()` act on the right call, and `nigiri.session.notify` and `nigiri.session.request_compact` with a `task` work for every subagent (#42).
+- Lua plugin tool schemas accept an array form for `properties` that preserves the author's property order, which constrained-decoding engines need to build grammars without malformed tool calls; the map form still works, built-in plugins declare their properties in the ordered form, and provider-facing JSON still uses an object (#42).
+- `html_to_markdown` drops the data of embedded images, `code_execution` lists more of the modules it can import, and `grep` with `count` respects `limit` and shortens paths (#42).
+- An automatic compaction owed after a deferred save is no longer dropped when the gauge dips under the threshold between measurements (#42).
 
 ### Downstream (nigiri)
 
 #### Added
 
 - The `nigiri.text.trim` Lua API strips leading and trailing whitespace, Unicode included, from a string, with invalid UTF-8 replaced by U+FFFD (#27).
-- The `nigiri.db` Lua API and `nigiri.api.db` Python API create or open SQLite and in-memory databases, run single-statement SQL with positional parameters, close handles, and support read-only handles. Lua gates calls by `fs_read` and `fs_write`, Python raises `DatabaseError` and supports context managers, both runtimes share the `nigiri-db` backend registry, and the database guide and regenerated Lua API docs cover the API (#28).
-- The `nigiri.json.to_toon` Lua API and `nigiri.api.to_toon` Python API convert JSON to TOON with the `toon-format` crate. Lua returns a `(toon, err)` pair, Python returns the string or raises `ValueError`, and a new guide covers both (#31).
+- The `nigiri.db` Lua API creates or opens SQLite and in-memory databases, runs single-statement SQL with positional parameters, closes handles, and supports read-only handles. Calls are gated by `fs_read` and `fs_write`, and the database guide and regenerated Lua API docs cover the API (#28).
+- The `nigiri.json.to_toon` Lua API converts JSON to TOON with the `toon-format` crate, returning a `(toon, err)` pair, and a new guide covers it (#31).
 - `/tools` opens a searchable list of registered tools with a scrollable detail view showing description, source plugin, language, path, reach, audiences, kind, parameters and enabled state. Tool registrations record their language, file path or script command line, and the commands reference lists `/tools` (#32).
 - The `nigiri.fn.run(argv, opts)` Lua API runs a command from an argv list without a shell and waits for it to finish, returning `{ ok, exit_code, stdout, stderr, truncated }` plus `detail` on failure. Options cover `cwd`, `env`, `tail` (default 1024), `timeout_ms` (default 30000), `stdout` (a file path requiring `fs_write`, or `false`) and `scope`; a timed-out process is killed, and scope defaults to the active task when one owns jobs and otherwise to `"plugin"`. The Lua API reference and README document it.
 - The `nigiri.fs.mkdtemp(parent, opts)` Lua API creates a uniquely named directory under `parent` atomically, returning its absolute path or `nil` and an error. Options cover `prefix` (default `"tmp-"`), `suffix` and `parents` (create missing parent directories first); it requires `fs_write`. The Lua API reference and README document it.
 - The `nigiri.fs.realpath(path)` Lua API resolves a path to its canonical absolute form, following symlinks and normalising `.` and `..` segments, expanding `~/` and stripping Windows extended prefixes. It requires `fs_read` and returns `nil` plus an error for missing paths, symlink failures, canonicalisation errors and non-UTF-8 results. The Lua API reference and README document it.
+- The `nigiri.todo` Lua API manages tasks in a Taskwarrior-compatible sqlite database with `add`, `list`, `get`, `modify`, `done`, `delete` and `undo`. A database is a directory holding one `taskchampion.sqlite3` (the Taskwarrior 3 format) created by the first write; tasks are addressed by uuid, every mutating call is one undo step (an empty `modify` changes nothing and records none), dates accept unix seconds, RFC 3339 or `YYYY-MM-DD`, and calls are gated by `fs_read` and `fs_write`. The Lua API reference and README document it (#40).
+
+#### Removed
+
+- The Python plugin runtime (`nigiri-python`) is removed: in-process Python plugins, their `nigiri.api` module, the `pyo3` dependency and the `python` entry in `/plugin`. Lua plugins, script plugins and the `code_execution` Python sandbox are unchanged (#39).
+
+#### Changed
+
+- Local build tooling is lighter on many-core machines: `make test` runs the workspace suite with incremental compilation off and build jobs capped (override with `JOBS=`), `just install` builds in-tree from the warm `target/` instead of `cargo install --path .`'s isolated tmp build, and both install targets strip the installed copy while `target/` keeps the unstripped binary. `make install-debug` installs a dev-profile build for debugging (#36).
 
 ## [0.0.2] - 2026-12-25
 
