@@ -8,17 +8,17 @@ use std::time::Instant;
 use color_eyre::Result;
 use color_eyre::eyre::Context;
 
-use maki_agent::command::{self, CustomCommand};
-use maki_agent::tools::ToolRegistry;
-use maki_config::project::{self, ProjectDecision, TrustAnswer, TrustMode, policy_grant};
-use maki_config::{
-    Config, PermissionsConfig, ProjectConfig, install_model_settings, load_env_files,
-    load_permissions,
+use nigiri_agent::command::{self, CustomCommand};
+use nigiri_agent::tools::ToolRegistry;
+use nigiri_config::project::{self, ProjectDecision, TrustAnswer, TrustMode, policy_grant};
+use nigiri_config::{
+    Config, PermissionsConfig, ProjectConfig, install_memory_config, install_model_settings,
+    load_env_files, load_permissions,
 };
-use maki_lua::{InitFiles, Interaction, PackPlan, PackReport, PluginHost};
-use maki_providers::model::Model;
-use maki_storage::StateDir;
-use maki_ui::{OpenSession, RunOutcome};
+use nigiri_lua::{InitFiles, Interaction, PackPlan, PackReport, PluginHost};
+use nigiri_providers::model::Model;
+use nigiri_storage::StateDir;
+use nigiri_ui::{OpenSession, PluginLanguage, RunOutcome};
 
 use crate::cli::Cli;
 use crate::provider_scripts;
@@ -36,13 +36,38 @@ struct Stack {
     plugin_host: PluginHost,
     config: Config,
     commands: Vec<CustomCommand>,
+    plugin_list: Vec<nigiri_ui::PluginInfo>,
+    tool_list: Vec<nigiri_ui::ToolInfo>,
     model: Model,
     needs_login: bool,
 }
 
+struct ScriptPluginRunner {
+    scripts: nigiri_lua::EventHandle,
+}
+
+impl nigiri_ui::PluginRunner for ScriptPluginRunner {
+    fn run(
+        &self,
+        plugin: &str,
+        language: PluginLanguage,
+    ) -> Result<nigiri_ui::PluginRunOutput, String> {
+        match language {
+            PluginLanguage::Script => {
+                self.scripts
+                    .run_script(plugin)
+                    .map(|output| nigiri_ui::PluginRunOutput {
+                        text: output.text,
+                        is_error: output.is_error,
+                    })
+            }
+        }
+    }
+}
+
 impl Stack {
-    fn timeouts(&self) -> maki_providers::Timeouts {
-        maki_providers::Timeouts::from(&self.config.provider)
+    fn timeouts(&self) -> nigiri_providers::Timeouts {
+        nigiri_providers::Timeouts::from(&self.config.provider)
     }
 }
 
@@ -108,6 +133,7 @@ fn load_config(
         config.context_window,
         config.provider.model_defaults.clone(),
     );
+    install_memory_config(config.memory.clone());
     Ok(config)
 }
 
@@ -177,7 +203,7 @@ async fn build_stack(
     let last_permissions = fallback_config
         .as_ref()
         .map(|config| config.permissions.clone());
-    let (mut config, mut warnings) = super::load_plugins(
+    let (mut config, mut warnings, plugin_list, tool_list) = super::load_plugins(
         &mut plugin_host,
         cli.no_plugins,
         if fallback_model.is_some() {
@@ -233,6 +259,8 @@ async fn build_stack(
             plugin_host,
             config,
             commands,
+            plugin_list,
+            tool_list,
             model,
             needs_login,
         },
@@ -242,7 +270,7 @@ async fn build_stack(
 
 /// The tab a run opens on. Which session that is lives in [`crate::resume`],
 /// and only the TUI-only steps are left here. Prompts still queued wait for the
-/// user, but with `--exit-on-done` nobody is there to press Enter, and maki
+/// user, but with `--exit-on-done` nobody is there to press Enter, and nigiri
 /// would never exit. An explicit `--model` is a choice about the session being
 /// opened, and a session's own spec is what every later switch reads.
 fn open_tab(
@@ -310,7 +338,7 @@ async fn rebuild(
         teardown.defer(move || drop(stack));
     }
     let pack_report = match pack {
-        Some(plan) => Some(maki_lua::apply_pack_plan(plan).await),
+        Some(plan) => Some(nigiri_lua::apply_pack_plan(plan).await),
         None => None,
     };
 
@@ -329,7 +357,7 @@ async fn rebuild(
 
 pub async fn run(mut cli: Cli, mut legacy_notice: Option<String>) -> Result<()> {
     let storage = StateDir::resolve().context("resolve data directory")?;
-    maki_providers::model_registry::load(&storage);
+    nigiri_providers::model_registry::load(&storage);
 
     let cwd = env::current_dir().unwrap_or_else(|_| ".".into());
 
@@ -342,7 +370,7 @@ pub async fn run(mut cli: Cli, mut legacy_notice: Option<String>) -> Result<()> 
     } else {
         Interaction::Tty
     };
-    // `--trust` answers the question up front, so it holds wherever Maki runs.
+    // `--trust` answers the question up front, so it holds wherever Nigiri runs.
     // Without it the store is the only source of an answer this early.
     let mode = if cli.trust {
         TrustMode::Session
@@ -367,7 +395,7 @@ pub async fn run(mut cli: Cli, mut legacy_notice: Option<String>) -> Result<()> 
     let can_ask = !headless && io::stdin().is_terminal() && io::stderr().is_terminal();
     // Declared before the early returns so a policy grant can name its pattern
     // in the UI's first frame. A headless run returns before the UI exists and
-    // drops it; its grant is already visible through `maki trust list`.
+    // drops it; its grant is already visible through `nigiri trust list`.
     let mut notice = None;
     let answer = match policy_grant(&trust.state, &stack.config.trust) {
         Some(pattern) => {
@@ -380,7 +408,7 @@ pub async fn run(mut cli: Cli, mut legacy_notice: Option<String>) -> Result<()> 
             .state
             .unanswered()
             .filter(|_| can_ask && stack.config.trust.prompt)
-            .map(maki_ui::ask_trust),
+            .map(nigiri_ui::ask_trust),
     };
     match answer {
         Some(answer) => {
@@ -530,8 +558,8 @@ pub async fn run(mut cli: Cli, mut legacy_notice: Option<String>) -> Result<()> 
             }
         }
 
-        let outcome = maki_ui::run(
-            maki_ui::EventLoopParams {
+        let outcome = nigiri_ui::run(
+            nigiri_ui::EventLoopParams {
                 // The startup default only (`--model`, then last-used, then
                 // config). It seeds `ModelSlots` and catches a session whose
                 // model will not resolve. Otherwise each tab runs on its own
@@ -539,6 +567,11 @@ pub async fn run(mut cli: Cli, mut legacy_notice: Option<String>) -> Result<()> 
                 model: stack.model.clone(),
                 needs_login: stack.needs_login,
                 commands: std::mem::take(&mut stack.commands),
+                plugin_list: std::mem::take(&mut stack.plugin_list).into(),
+                tool_list: std::mem::take(&mut stack.tool_list).into(),
+                plugin_runner: Arc::new(ScriptPluginRunner {
+                    scripts: stack.plugin_host.event_handle(),
+                }),
                 sessions: std::mem::take(&mut tabs),
                 focused,
                 startup_warnings: std::mem::take(&mut warnings),
@@ -559,7 +592,7 @@ pub async fn run(mut cli: Cli, mut legacy_notice: Option<String>) -> Result<()> 
                 session_defaults: stack.config.session_defaults,
                 input_history_size: stack.config.storage.input_history_size,
                 max_log_bytes: stack.config.storage.max_log_bytes,
-                permissions: Arc::new(maki_agent::permissions::PermissionManager::new(
+                permissions: Arc::new(nigiri_agent::permissions::PermissionManager::new(
                     stack.config.permissions.clone(),
                     cwd.clone(),
                     trust.project_config.clone(),
@@ -624,7 +657,7 @@ pub async fn run(mut cli: Cli, mut legacy_notice: Option<String>) -> Result<()> 
                 let started = Instant::now();
                 let last_good = (stack.config.clone(), stack.model.clone());
                 let was_trusted = trust.project_config.is_trusted();
-                // Re-read the store: a `/trust` grant, or a `maki trust add`
+                // Re-read the store: a `/trust` grant, or a `nigiri trust add`
                 // run in another terminal, only takes effect from here.
                 trust = project::resolve(&storage, &cwd, mode);
                 let (new_stack, new_warnings, pack_report) = rebuild(
@@ -665,14 +698,14 @@ mod tests {
     use super::*;
     use clap::Parser;
     use color_eyre::eyre::eyre;
-    use maki_agent::tools::ToolRegistry;
-    use maki_config::{DefaultEffect, Effect, PROJECT_DIR, PermissionRule, RawConfig, ToolKey};
-    use maki_providers::Message;
-    use maki_providers::test_support::isolated_home;
-    use maki_storage::id::MakiId;
-    use maki_storage::paths;
-    use maki_storage::sessions::SessionClaim;
-    use maki_ui::AppSession;
+    use nigiri_agent::tools::ToolRegistry;
+    use nigiri_config::{DefaultEffect, Effect, PROJECT_DIR, PermissionRule, RawConfig, ToolKey};
+    use nigiri_providers::Message;
+    use nigiri_providers::test_support::isolated_home;
+    use nigiri_storage::id::NigiriId;
+    use nigiri_storage::paths;
+    use nigiri_storage::sessions::SessionClaim;
+    use nigiri_ui::AppSession;
     use std::fs;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -775,9 +808,9 @@ mod tests {
         expected: &[(Effect, &str)],
     ) {
         let dir = tempdir().expect("tempdir");
-        let maki_dir = dir.path().join(PROJECT_DIR);
-        fs::create_dir_all(&maki_dir).expect("mkdir .maki");
-        fs::write(maki_dir.join("permissions.toml"), content).expect("write permissions");
+        let nigiri_dir = dir.path().join(PROJECT_DIR);
+        fs::create_dir_all(&nigiri_dir).expect("mkdir .nigiri");
+        fs::write(nigiri_dir.join("permissions.toml"), content).expect("write permissions");
         let project = project::resolve_noninteractive(dir.path(), TrustMode::Session);
         let mut last_good = PermissionsConfig::default();
         let old = [(Effect::Allow, "git *"), (Effect::Deny, "mv *")];
@@ -788,7 +821,7 @@ mod tests {
         });
         last_good.rules = old.to_vec();
 
-        let cli = Cli::parse_from(["maki", "--yolo"]);
+        let cli = Cli::parse_from(["nigiri", "--yolo"]);
         let config = with_permissions(
             (test_config(), fell_back),
             Some(last_good),
@@ -803,21 +836,21 @@ mod tests {
     }
 
     /// Nothing counted before, so the file of a repository that does not parse must not
-    /// make `maki -p` refuse what the user allows for all.
+    /// make `nigiri -p` refuse what the user allows for all.
     #[test]
     fn a_broken_file_at_the_start_leaves_the_default_alone() {
         const FILE: &str = "permissions.toml";
         let home = isolated_home();
         let global = paths::config_dir().expect("config dir");
-        let maki_dir = home.path().join("repo").join(PROJECT_DIR);
-        for (dir, content) in [(&global, "default = \"allow\"\n"), (&maki_dir, "[bash\n")] {
+        let nigiri_dir = home.path().join("repo").join(PROJECT_DIR);
+        for (dir, content) in [(&global, "default = \"allow\"\n"), (&nigiri_dir, "[bash\n")] {
             fs::create_dir_all(dir).expect("mkdir");
             fs::write(dir.join(FILE), content).expect("write permissions");
         }
         let project =
             project::resolve_noninteractive(&home.path().join("repo"), TrustMode::Session);
 
-        let cli = Cli::parse_from(["maki"]);
+        let cli = Cli::parse_from(["nigiri"]);
         let loaded = (test_config(), false);
         let config = with_permissions(loaded, None, &cli, &project.project_config);
 
@@ -842,15 +875,15 @@ mod tests {
     #[test]
     fn no_plugins_skips_broken_init_lua_but_keeps_host_alive() {
         let dir = tempdir().expect("tempdir");
-        let maki_dir: PathBuf = dir.path().join(".maki");
-        fs::create_dir_all(&maki_dir).expect("mkdir .maki");
+        let nigiri_dir: PathBuf = dir.path().join(".nigiri");
+        fs::create_dir_all(&nigiri_dir).expect("mkdir .nigiri");
         fs::write(
-            maki_dir.join("init.lua"),
+            nigiri_dir.join("init.lua"),
             "error('broken init lua must not run')",
         )
         .expect("write init.lua");
 
-        let cli = Cli::parse_from(["maki", "--no-plugins"]);
+        let cli = Cli::parse_from(["nigiri", "--no-plugins"]);
         assert!(cli.no_plugins);
 
         let mut plugin_host = PluginHost::new(Arc::new(ToolRegistry::new()))
@@ -882,15 +915,15 @@ mod tests {
     #[test]
     fn broken_init_lua_errors_without_no_plugins() {
         let dir = tempdir().expect("tempdir");
-        let maki_dir: PathBuf = dir.path().join(".maki");
-        fs::create_dir_all(&maki_dir).expect("mkdir .maki");
+        let nigiri_dir: PathBuf = dir.path().join(".nigiri");
+        fs::create_dir_all(&nigiri_dir).expect("mkdir .nigiri");
         fs::write(
-            maki_dir.join("init.lua"),
+            nigiri_dir.join("init.lua"),
             "error('broken init lua must not run')",
         )
         .expect("write init.lua");
 
-        let cli = Cli::parse_from(["maki"]);
+        let cli = Cli::parse_from(["nigiri"]);
         assert!(!cli.no_plugins);
 
         let mut plugin_host =
@@ -899,7 +932,7 @@ mod tests {
         match load_config(
             &plugin_host,
             &cli,
-            InitFiles::GlobalAndProject(maki_dir.join("init.lua")),
+            InitFiles::GlobalAndProject(nigiri_dir.join("init.lua")),
             &no_names,
             &mut Vec::new(),
         ) {
@@ -910,7 +943,7 @@ mod tests {
         plugin_host.begin_shutdown();
     }
 
-    fn resumed_session(explicit_model: bool, exit_on_done: bool) -> (MakiId, AppSession) {
+    fn resumed_session(explicit_model: bool, exit_on_done: bool) -> (NigiriId, AppSession) {
         let dir = tempdir().expect("tempdir");
         let storage = StateDir::from_path(dir.path().join("state"));
         let cwd = dir.path().to_string_lossy().into_owned();
@@ -924,7 +957,7 @@ mod tests {
                 &storage,
             )
             .expect("write session to disk");
-        let resolved = resume::resolve(&Cli::parse_from(["maki", "-c"]), &cwd, &storage)
+        let resolved = resume::resolve(&Cli::parse_from(["nigiri", "-c"]), &cwd, &storage)
             .expect("continue resolves");
         let session = open_tab(resolved, STARTUP_SPEC, explicit_model, exit_on_done, &cwd).session;
         (stored_id, session)

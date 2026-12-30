@@ -6,7 +6,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { bases, findMedia, isDecoration } from './plugins/readme.js';
 
-const SEARCH_URL = 'https://api.github.com/search/repositories?per_page=100&q=topic:maki+topic:plugin+archived:false';
+const SEARCH_URL = 'https://api.github.com/search/repositories?per_page=100&q=topic:nigiri+topic:plugin+archived:false';
 const API_BASE = 'https://api.github.com/repos/';
 const RAW_BASE = 'https://raw.githubusercontent.com/';
 const DEFAULT_README = 'README.md';
@@ -24,11 +24,11 @@ const MP4_CONTAINER = new Set(['ftyp', 'moov', 'mdat', 'free', 'skip', 'wide', '
 const [htmlPath] = process.argv.slice(2);
 if (!htmlPath) throw new Error('usage: node plugins-snapshot.mjs <plugins/index.html>');
 
-const apiHeaders = { Accept: 'application/vnd.github+json', 'User-Agent': 'maki-sh-build' };
+const apiHeaders = { Accept: 'application/vnd.github+json', 'User-Agent': 'nigiri-sh-build' };
 if (process.env.GITHUB_TOKEN) apiHeaders.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
 
 async function request(url, headers = {}) {
-  const res = await fetch(url, { headers: { 'User-Agent': 'maki-sh-build', ...headers }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+  const res = await fetch(url, { headers: { 'User-Agent': 'nigiri-sh-build', ...headers }, signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (!res.ok && res.status !== 404) throw new Error(`${url}: ${res.status}`);
   return res.ok ? res : null;
 }

@@ -16,19 +16,19 @@ use std::env;
 use std::time::Duration;
 
 use clap::Parser;
-use maki_storage::usage;
+use nigiri_storage::usage;
 use tokio::time::timeout;
 use tracing::warn;
 
 use cli::Cli;
 
-/// Every tool maki starts would inherit this secret, and could use it to leave
+/// Every tool nigiri starts would inherit this secret, and could use it to leave
 /// the terminal a command to run after a restart (OSC 7577).
 const RESUME_TOKEN_VAR: &str = "OSC7577_TOKEN";
-/// How long the last usage rounds may take to reach disk before maki stops
+/// How long the last usage rounds may take to reach disk before nigiri stops
 /// waiting.
 const USAGE_FLUSH_TIMEOUT: Duration = Duration::from_secs(2);
-/// How long a final telemetry export may take before maki stops waiting.
+/// How long a final telemetry export may take before nigiri stops waiting.
 const TELEMETRY_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
 /// A command that returned an error, or a `--print` run that ended in one.
 const FAILURE_EXIT_CODE: i32 = 1;
@@ -50,7 +50,7 @@ impl Drop for ExitOnPanic {
 
 fn main() {
     if let Ok(token) = env::var(RESUME_TOKEN_VAR) {
-        maki_ui::set_resume_token(token);
+        nigiri_ui::set_resume_token(token);
     }
     // SAFETY: the first threads come with the runtime in `run`.
     unsafe { env::remove_var(RESUME_TOKEN_VAR) };
@@ -78,7 +78,7 @@ async fn exit(code: i32) -> ! {
     if timeout(USAGE_FLUSH_TIMEOUT, usage::flush()).await.is_err() {
         warn!("usage rounds did not reach disk within {USAGE_FLUSH_TIMEOUT:?}");
     }
-    maki_otel::shutdown(TELEMETRY_SHUTDOWN_TIMEOUT);
+    nigiri_otel::shutdown(TELEMETRY_SHUTDOWN_TIMEOUT);
     std::process::exit(code)
 }
 

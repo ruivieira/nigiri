@@ -1,21 +1,31 @@
 mod acp;
+mod memory;
 mod migrate;
 mod session;
 mod subcmd;
 mod tui;
 mod usage;
 
+use std::collections::HashSet;
 use std::env;
 use std::sync::Arc;
 
 use color_eyre::Result;
 use color_eyre::eyre::Context;
+use serde_json::Value;
 
-use maki_agent::tools::ToolRegistry;
-use maki_config::project::{self, TrustMode};
-use maki_config::{Config, install_model_settings, load_env_files, load_permissions};
-use maki_lua::{DiscoveredPackage, InitFiles, Interaction, PluginHost};
-use maki_storage::StateDir;
+use nigiri_agent::tools::{
+    AUDIENCE_NAMES, DescriptionContext, ToolAudience, ToolFilter, ToolReach, ToolRegistry,
+    is_tool_enabled,
+};
+use nigiri_config::project::{self, TrustMode};
+use nigiri_config::{
+    AgentConfig, Config, install_memory_config, install_model_settings, load_env_files,
+    load_permissions,
+};
+use nigiri_lua::{DiscoveredPackage, InitFiles, Interaction, PluginHost};
+use nigiri_storage::StateDir;
+use nigiri_ui::{PluginInfo, PluginLanguage, ToolInfo, ToolParam};
 
 use crate::cli::{AuthAction, Cli, Command, McpAction, MigrateAction, SessionAction, TrustAction};
 use crate::project_trust;
@@ -29,7 +39,7 @@ fn sanitize_warnings(warnings: &[String]) -> Vec<String> {
     warnings
         .iter()
         .map(String::as_str)
-        .map(maki_lua::sanitize_message)
+        .map(nigiri_lua::sanitize_message)
         .collect()
 }
 
@@ -49,7 +59,7 @@ enum BuiltinFailure {
 }
 
 /// Discovered package names plus the ones `init.lua` declared with
-/// `maki.pack.add`. Resolved by `build_config` instead of handed to it, because
+/// `nigiri.pack.add`. Resolved by `build_config` instead of handed to it, because
 /// the declared set is only complete once the init files have run, and
 /// validation would otherwise reject a `plugins.<name>` for a package the user
 /// just declared.
@@ -71,14 +81,14 @@ async fn load_plugins(
     on_builtin_failure: BuiltinFailure,
     interaction: Interaction,
     build_config: impl FnOnce(&PluginHost, &KnownNames<'_>, &mut Vec<String>) -> Result<Config>,
-) -> Result<(Config, Vec<String>)> {
+) -> Result<(Config, Vec<String>, Vec<PluginInfo>, Vec<ToolInfo>)> {
     // Opens the provider registration window and drops what the previous load
     // registered: on a `/reload` this host is a new one, and an entry the old
     // one left behind answers on a channel nobody serves.
-    maki_providers::plugin::begin_load();
-    let legacy_warnings = maki_providers::plugin::keep_legacy_selections();
+    nigiri_providers::plugin::begin_load();
+    let legacy_warnings = nigiri_providers::plugin::keep_legacy_selections();
 
-    let discovery = maki_lua::discover_installed(no_plugins);
+    let discovery = nigiri_lua::discover_installed(no_plugins);
     // Includes the names discovery refused, so a package it could not read does
     // not become a config error pointing at the user's `plugins.<name>` table.
     let discovered_names = discovery.known_names();
@@ -101,10 +111,10 @@ async fn load_plugins(
         &mut warnings,
     )?;
 
-    // Before any plugin can call `maki.net`, so the first request already sees
+    // Before any plugin can call `nigiri.net`, so the first request already sees
     // the hosts the user exempted from the private-address block.
-    maki_lua::set_allowed_private_hosts(&config.net.allowed_private_hosts);
-    maki_lua::set_shell_preference(config.agent.shell.clone());
+    nigiri_lua::set_allowed_private_hosts(&config.net.allowed_private_hosts);
+    nigiri_lua::set_shell_preference(config.agent.shell.clone());
 
     if let Err(e) = host.load_builtins(&config.plugins) {
         let e = color_eyre::eyre::Report::from(e).wrap_err("load builtin plugins");
@@ -114,10 +124,10 @@ async fn load_plugins(
         }
     }
 
-    // Installing here rather than inside `maki.pack.add` keeps a clone off the
+    // Installing here rather than inside `nigiri.pack.add` keeps a clone off the
     // Lua thread, and is the phase Neovim's own `load` default defers to.
     let declared = declared_packages(host)?;
-    let installed = maki_lua::install_declared(&declared, interaction).await;
+    let installed = nigiri_lua::install_declared(&declared, interaction).await;
     warnings.extend(installed.failures);
     let available: Vec<DiscoveredPackage> = discovery
         .packages
@@ -126,6 +136,9 @@ async fn load_plugins(
         .collect();
     warnings.extend(host.load_declared_packages(&available, &declared, &config.plugins));
 
+    let mut plugin_list = script_plugin_list(host.script_plugins(), &mut warnings);
+    plugin_list.sort_by(|left, right| left.name.cmp(&right.name));
+
     // Last, so it covers every load above. Taking empties it, so a later
     // `/reload` only reports what that load found.
     warnings.extend(host.take_key_warning());
@@ -133,18 +146,108 @@ async fn load_plugins(
     // Publishes this load's providers in one step. Until here every reader
     // still sees the generation that was serving, so a `/reload` never opens a
     // window in which a registered provider answers "unknown".
-    maki_providers::plugin::commit_load();
+    nigiri_providers::plugin::commit_load();
 
-    Ok((config, sanitize_warnings(&warnings)))
+    let tool_list = build_tool_list(&config.agent);
+    Ok((config, sanitize_warnings(&warnings), plugin_list, tool_list))
 }
 
-fn declared_packages(host: &PluginHost) -> Result<Vec<maki_lua::Declared>> {
+fn reach_label(reach: Option<ToolReach>) -> String {
+    match reach {
+        None => "undeclared".to_owned(),
+        Some(ToolReach::Inert) => "inert".to_owned(),
+        Some(ToolReach::Capability { permission, .. }) => permission.to_string(),
+    }
+}
+
+fn build_tool_list(config: &AgentConfig) -> Vec<ToolInfo> {
+    let filter = ToolFilter::All;
+    let ctx = DescriptionContext {
+        filter: &filter,
+        audience: ToolAudience::default(),
+        workflow: false,
+        mcp: false,
+    };
+    let mut tools: Vec<ToolInfo> = ToolRegistry::global()
+        .iter()
+        .iter()
+        .map(|entry| {
+            let tool = &entry.tool;
+            let schema = tool.schema();
+            let required: HashSet<&str> = schema
+                .get("required")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect();
+            let parameters = schema
+                .get("properties")
+                .and_then(Value::as_object)
+                .map(|properties| {
+                    properties
+                        .keys()
+                        .map(|name| ToolParam {
+                            name: name.clone(),
+                            required: required.contains(name.as_str()),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let audiences = AUDIENCE_NAMES
+                .iter()
+                .filter(|(flag, _)| tool.audience().contains(*flag))
+                .map(|(_, name)| (*name).to_owned())
+                .collect();
+            let name = tool.name().to_owned();
+            let enabled = is_tool_enabled(&config.disabled_tools, &name)
+                && (config.allowed_tools.is_empty() || config.allowed_tools.contains(&name));
+            ToolInfo {
+                name,
+                description: tool.description(&ctx).into_owned(),
+                plugin: entry.source.plugin.to_string(),
+                script: entry.source.script.as_deref().map(str::to_owned),
+                language: entry.source.language,
+                path: entry.source.path.as_deref().map(str::to_owned),
+                kind: tool.tool_kind().map(str::to_owned),
+                reach: reach_label(tool.reach()),
+                audiences,
+                parameters,
+                enabled,
+            }
+        })
+        .collect();
+    tools.sort_by(|left, right| left.name.cmp(&right.name));
+    tools
+}
+
+fn declared_packages(host: &PluginHost) -> Result<Vec<nigiri_lua::Declared>> {
     host.declared_packages().context("read declared packages")
+}
+
+fn script_plugin_list(
+    summaries: Vec<nigiri_lua::ScriptSummary>,
+    warnings: &mut Vec<String>,
+) -> Vec<PluginInfo> {
+    summaries
+        .into_iter()
+        .map(|summary| {
+            if let Some(error) = &summary.error {
+                warnings.push(format!("skipping script plugin {}: {error}", summary.name));
+            }
+            PluginInfo {
+                name: summary.name,
+                tool_count: summary.tool_count,
+                error: summary.error,
+                language: PluginLanguage::Script,
+            }
+        })
+        .collect()
 }
 
 /// Everything a non-session subcommand needs before it can do work: the model
 /// registry, project trust, `.env`, the plugin host, the effective config, and
-/// the TUI's logging and telemetry, so a plugin's `maki.log.*` has somewhere to
+/// the TUI's logging and telemetry, so a plugin's `nigiri.log.*` has somewhere to
 /// go. One function, so the next
 /// subcommand cannot forget a step the way all three of these did.
 ///
@@ -158,10 +261,10 @@ async fn cli_stack(
     // First, as in `cmd::tui::run`, so anything that resolves a model sees the
     // models the TUI would.
     let storage = StateDir::resolve().context("resolve data directory")?;
-    maki_providers::model_registry::load(&storage);
+    nigiri_providers::model_registry::load(&storage);
     let cwd = env::current_dir().unwrap_or_else(|_| ".".into());
     // The `trust.paths` policy deliberately stops at the session entry points
-    // (`cmd::tui`, `maki-acp`): a one-shot utility would record a grant the
+    // (`cmd::tui`, `nigiri-acp`): a one-shot utility would record a grant the
     // user never saw, for a session it never runs.
     let trust = project::resolve_noninteractive(&cwd, trust_mode);
     load_env_files(&trust.project_config);
@@ -172,7 +275,7 @@ async fn cli_stack(
         !no_jit,
     )
     .context("initialize lua plugin host")?;
-    let (config, warnings) = load_plugins(
+    let (config, warnings, _, _) = load_plugins(
         &mut host,
         no_plugins,
         BuiltinFailure::Fatal,
@@ -199,6 +302,7 @@ async fn cli_stack(
                 config.context_window,
                 config.provider.model_defaults.clone(),
             );
+            install_memory_config(config.memory.clone());
             Ok(config)
         },
     )
@@ -213,7 +317,7 @@ async fn cli_stack(
 pub async fn dispatch(mut cli: Cli) -> Result<()> {
     env::current_dir().context(CWD_GONE_MSG)?;
     cli.check_run_path_flags()?;
-    // First, so anything moved out of `~/.maki` lands before this start writes
+    // First, so anything moved out of `~/.nigiri` lands before this start writes
     // a file of its own. `migrate xdg` is the same move asked for by hand.
     let legacy_notice = match cli.command {
         Some(Command::Migrate { .. }) => None,
@@ -284,7 +388,7 @@ pub async fn dispatch(mut cli: Cli) -> Result<()> {
         }) => {
             let storage = StateDir::resolve().context("resolve data directory")?;
             // Pricing resolves each session's model against the registry, so
-            // plugin providers and the catalog must load first, as in `maki
+            // plugin providers and the catalog must load first, as in `nigiri
             // models`.
             let _host = cli_stack(cli.no_plugins, cli.no_jit, trust_mode).await?;
             usage::run(
@@ -343,6 +447,10 @@ pub async fn dispatch(mut cli: Cli) -> Result<()> {
                 }
             }
         }
+        Some(Command::Memory { action }) => {
+            let storage = StateDir::resolve().context("resolve state directory")?;
+            memory::run(action, &storage)?;
+        }
         Some(Command::Prompt(args)) => {
             subcmd::prompt(
                 args,
@@ -358,4 +466,47 @@ pub async fn dispatch(mut cli: Cli) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn script_plugin_list_maps_entries_and_warns() {
+        let mut warnings = Vec::new();
+        let infos = script_plugin_list(
+            vec![
+                nigiri_lua::ScriptSummary {
+                    name: "notes".into(),
+                    tool_count: 2,
+                    error: None,
+                },
+                nigiri_lua::ScriptSummary {
+                    name: "broken".into(),
+                    tool_count: 0,
+                    error: Some("boom".into()),
+                },
+            ],
+            &mut warnings,
+        );
+        assert_eq!(
+            infos,
+            [
+                PluginInfo {
+                    name: "notes".into(),
+                    tool_count: 2,
+                    error: None,
+                    language: PluginLanguage::Script,
+                },
+                PluginInfo {
+                    name: "broken".into(),
+                    tool_count: 0,
+                    error: Some("boom".into()),
+                    language: PluginLanguage::Script,
+                },
+            ]
+        );
+        assert_eq!(warnings, ["skipping script plugin broken: boom"]);
+    }
 }

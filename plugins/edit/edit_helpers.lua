@@ -42,7 +42,7 @@ local function split_lines(s)
   if s:sub(-1) == "\n" then
     s = s:sub(1, -2)
   end
-  return maki.split(s, "\n")
+  return nigiri.split(s, "\n")
 end
 
 function M.snippet(text: string): string
@@ -111,7 +111,7 @@ local function nearest_line(lines, wanted, from)
 end
 
 -- The model's line numbers go stale after its own earlier edit, and nothing
--- else can tell: the file is exactly as maki left it.
+-- else can tell: the file is exactly as nigiri left it.
 local function stale_line_error(lines, start_line, expected)
   local wanted = trim(expected)
   if line_matches(lines[start_line], wanted) then

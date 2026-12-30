@@ -7,10 +7,10 @@ group = "Getting Started"
 
 # Configuration
 
-Settings go in `init.lua`, a Lua script that calls `maki.setup()` once. Two files are read, both optional:
+Settings go in `init.lua`, a Lua script that calls `nigiri.setup()` once. Two files are read, both optional:
 
-- **Global**: `~/.config/maki/init.lua`
-- **Project**: `.maki/init.lua` in the active Git checkout, or in the working
+- **Global**: `~/.config/nigiri/init.lua`
+- **Project**: `.nigiri/init.lua` in the active Git checkout, or in the working
   directory outside Git
 
 Project settings override global ones. A project `init.lua` runs only once you
@@ -19,7 +19,7 @@ trust that folder, see [Folder Trust](/docs/folder-trust/).
 ## Example
 
 ```lua
-maki.setup({
+nigiri.setup({
     ui = {
         splash_animation = true,
         mouse_scroll_lines = 5,
@@ -73,7 +73,7 @@ All fields are optional. A typo in a field name is an error at startup.
 | `program_status` | bool | `true` | - | Report session state (idle, working, blocked, done, error) to the terminal with OSC 7501 |
 | `flash_duration_ms` | u64 | `1500` | - | Duration of flash messages (ms) |
 | `typewriter_ms_per_char` | u64 | `4` | - | Typewriter effect speed (ms/char) |
-| `mouse_scroll_lines` | u32 | `1 on macOS, 3 elsewhere` | 1 | Lines per mouse wheel scroll. Use 1 when your terminal runs on a Mac and Maki runs remotely, e.g. over SSH |
+| `mouse_scroll_lines` | u32 | `1 on macOS, 3 elsewhere` | 1 | Lines per mouse wheel scroll. Use 1 when your terminal runs on a Mac and Nigiri runs remotely, e.g. over SSH |
 | `max_input_lines` | u32 | `20` | 1 | Maximum visible input lines |
 | `thinking_lines` | integer | `3` | - | Collapse model reasoning to its header and last N lines. Click to toggle. 0 shows only the header, -1 never collapses |
 | `transparent_background` | bool | `false` | - | Show your terminal's background instead of the theme's |
@@ -81,7 +81,7 @@ All fields are optional. A typo in a field name is an error at startup.
 
 ### `ui.theme`
 
-Name of the color theme to load at startup, overriding the theme you last picked interactively. If unset, Maki keeps your last selection (the built-in default on first run). An unknown name is ignored with a warning.
+Name of the color theme to load at startup, overriding the theme you last picked interactively. If unset, Nigiri keeps your last selection (the built-in default on first run is `blood`). An unknown name is ignored with a warning.
 
 To match a light or dark terminal, give a theme for each:
 
@@ -89,11 +89,11 @@ To match a light or dark terminal, give a theme for each:
 theme = { light = "catppuccin_latte", dark = "catppuccin_macchiato" }
 ```
 
-Maki asks the terminal for its background color once at startup, and uses `dark` if it gets no answer. Restart Maki after your terminal switches between light and dark.
+Nigiri asks the terminal for its background color once at startup, and uses `dark` if it gets no answer. Restart Nigiri after your terminal switches between light and dark.
 
-Available themes: `ayu_dark`, `ayu_light`, `ayu_mirage`, `carbonfox`, `catppuccin_frappe`, `catppuccin_latte`, `catppuccin_macchiato`, `catppuccin_mocha`, `dark_daltonized`, `dracula`, `everforest_dark`, `fleet_dark`, `github_dark`, `gruvbox`, `gruvbox_light`, `kanagawa`, `kanagawa_ink`, `kanagawa_plum`, `material_darker`, `monokai_pro`, `night_owl`, `nightfox`, `nord`, `onedark`, `rose_pine`, `rose_pine_dawn`, `rose_pine_midnight`, `rose_pine_moon`, `solarized_dark`, `solarized_light`, `system`, `tokyonight`, `vscode_dark_plus`, `zenburn`.
+Available themes: `ayu_dark`, `ayu_light`, `ayu_mirage`, `blood`, `carbonfox`, `catppuccin_frappe`, `catppuccin_latte`, `catppuccin_macchiato`, `catppuccin_mocha`, `dark_daltonized`, `dracula`, `everforest_dark`, `fleet_dark`, `github_dark`, `gruvbox`, `gruvbox_light`, `kanagawa`, `kanagawa_ink`, `kanagawa_plum`, `material_darker`, `monokai_pro`, `night_owl`, `nightfox`, `nord`, `onedark`, `rose_pine`, `rose_pine_dawn`, `rose_pine_midnight`, `rose_pine_moon`, `solarized_dark`, `solarized_light`, `system`, `tokyonight`, `vscode_dark_plus`, `zenburn`.
 
-You can add your own themes too. Drop a `<name>.toml` file into `themes/` inside your Maki config directory, for example `~/.config/maki/themes/`. If it reuses a built-in name, yours wins.
+You can add your own themes too. Drop a `<name>.toml` file into `themes/` inside your Nigiri config directory, for example `~/.config/nigiri/themes/`. If it reuses a built-in name, yours wins.
 
 A theme that leaves these `[ui]` keys out gets the default:
 
@@ -112,11 +112,11 @@ user_text = { fg = "foreground" }
 user_bg = { bg = "#1d2021" }
 ```
 
-`user` is the `you> ` prefix. `cursor` colors the caret in pickers, while the chat input uses your terminal's own cursor.
+`user` is the message prefix. `cursor` colors the caret in pickers, while the chat input uses your terminal's own cursor.
 
 A color can be a hex value, a number from `0` to `255` for a palette entry, or one of these names: `default`, `black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `gray`, `light-red`, `light-green`, `light-yellow`, `light-blue`, `light-magenta`, `light-cyan`, `light-gray`, and `white`. `default` is the terminal default. Names and numbers follow the palette your terminal defines, so they stay correct where hex colors do not, such as nested tmux over SSH.
 
-In a terminal without 24-bit color, Maki uses the closest of the 256 classic colors. If it detects your terminal wrong, set `MAKI_TRUECOLOR=1` or `MAKI_TRUECOLOR=0`.
+In a terminal without 24-bit color, Nigiri uses the closest of the 256 classic colors. If it detects your terminal wrong, set `NIGIRI_TRUECOLOR=1` or `NIGIRI_TRUECOLOR=0`.
 
 ### `ui.tool_output_lines`
 
@@ -142,7 +142,7 @@ With 0 you see only the header. The read, index and list tools default to 0, bec
 |-------|------|---------|-----|-------------|
 | `max_output_bytes` | usize | `51200` | 1024 | Max bytes of tool output the model sees |
 | `max_output_lines` | usize | `2000` | 10 | Max lines of tool output the model sees |
-| `max_continuation_turns` | u32 | `3` | 1 | Times in a row Maki asks the model to continue after the output limit cuts its reply |
+| `max_continuation_turns` | u32 | `3` | 1 | Times in a row Nigiri asks the model to continue after the output limit cuts its reply |
 | `max_turn_output` | u32 | `32768` | 1024 | Output tokens requested per turn. A high thinking level can raise it, and the model's own limit caps it |
 | `compaction_buffer` | u32 \| string | `20%` | - | Room kept free in the context window, in tokens or percent. Compaction starts when the conversation reaches it. Capped at half the window |
 | `compaction_keep_recent` | u32 | `0` | - | Tokens of recent messages kept word for word after a compaction summary. 0 keeps none. See [the tradeoff](/docs/context/#keep-the-last-messages) |
@@ -175,7 +175,7 @@ With 0 you see only the header. The read, index and list tools default to 0, bec
 Settings for one model, or for every model of a provider. The key is a `provider/model-id` or a provider slug:
 
 ```lua
-maki.setup({
+nigiri.setup({
     provider = {
         models = {
             anthropic = { thinking = "high" },
@@ -208,16 +208,41 @@ Global and project entries for the same key are merged field by field.
 | `max_log_files` | u32 | `10` | 1 | Max number of log files to keep |
 | `input_history_size` | usize | `100` | 10 | Number of input history entries to retain |
 
+### `memory`
+
+| Field | Type | Default | Min | Description |
+|-------|------|---------|-----|-------------|
+| `enabled` | bool | `true` | - | Enable the memory tool, injection, and context updates |
+| `project_enabled` | bool | `true` | - | Keep project-scoped memory facts |
+| `user_enabled` | bool | `true` | - | Keep user-scoped memory facts |
+| `project_char_limit` | usize | `2200` | 1 | Character budget for project memory facts |
+| `user_char_limit` | usize | `1375` | 1 | Character budget for user memory facts |
+| `backend` | string | `sqlite` | - | Memory backend: `sqlite` (event-memory fact views in SQLite) |
+| `path` | string | `none` | - | Path to the SQLite database file; empty uses `<state_dir>/memory.db` |
+
+Facts are stored as `fact` views in an event-memory SQLite database at `<state_dir>/memory.db`, or at the `path` file when set. The backend is selected with `backend` (only `sqlite` today). Legacy `facts` rows are migrated into views on open. Facts are injected into the system prompt at the start of each session, bounded by the per-scope character budgets. Views that do not fit a scope's budget are omitted from the rendered block with a `+N more (use memory search)` line, never from the store. Writes that would exceed a budget fail with the current facts echoed back so the model can consolidate them.
+
+### `memory.review`
+
+| Field | Type | Default | Min | Description |
+|-------|------|---------|-----|-------------|
+| `enabled` | bool | `false` | - | Run a background memory review pass every N user turns |
+| `interval` | u32 | `10` | 1 | User turns between background memory reviews |
+| `max_chars` | usize | `24576` | 256 | Transcript tail budget sent to the review pass |
+| `model` | string | `""` | - | Model spec for the review pass; empty uses the weak tier |
+
+The review pass is off by default. When enabled, every `interval` user turns the plugin spawns a background subagent with the memory tool only, on the weak model tier unless `model` names one. It reads a bounded tail of the conversation and a fresh copy of the memory block, then adds, updates, or deletes facts marked with source `review`. 
+
 ### `net`
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `allowed_private_hosts` | string[] | `[]` | Hosts allowed to resolve to a private or loopback address, as `host`, `host:port`, or a CIDR range. Plain `http://` is kept for them instead of being upgraded to `https://` |
 
-`maki.net` refuses private, loopback and metadata addresses, because the model picks the URLs. List a host here to let it through:
+`nigiri.net` refuses private, loopback and metadata addresses, because the model picks the URLs. List a host here to let it through:
 
 ```lua
-maki.setup({
+nigiri.setup({
     net = {
         allowed_private_hosts = { "localhost:8080", "nas.lan", "10.0.0.0/8" },
     },
@@ -228,10 +253,10 @@ An entry with no port covers every port. A name you list is allowed whatever it 
 
 ### `trust`
 
-Answers the folder trust question in advance. Read from the global `~/.config/maki/init.lua` only, since a project file that could set it would be trusting itself:
+Answers the folder trust question in advance. Read from the global `~/.config/nigiri/init.lua` only, since a project file that could set it would be trusting itself:
 
 ```lua
-maki.setup({
+nigiri.setup({
     trust = {
         paths = { "~/src/me/*", "/workspace" },
         prompt = false,
@@ -243,12 +268,12 @@ maki.setup({
 
 ### `instructions`
 
-Which [instruction files](/docs/context/#instruction-files) Maki loads from each project directory. Read from the global `~/.config/maki/init.lua` only.
+Which [instruction files](/docs/context/#instruction-files) Nigiri loads from each project directory. Read from the global `~/.config/nigiri/init.lua` only.
 
 `files` replaces the built-in list with your own, in priority order. With an empty list only `AGENTS.local.md` still loads from the project:
 
 ```lua
-maki.setup({
+nigiri.setup({
     instructions = { files = { "CLAUDE.md" } },
 })
 ```
@@ -256,7 +281,7 @@ maki.setup({
 `overrides` sets another list for some checkouts. The first entry that matches wins:
 
 ```lua
-maki.setup({
+nigiri.setup({
     instructions = {
         overrides = {
             { remote = "github.com/example/*", files = {} },
@@ -277,7 +302,7 @@ An entry with both keys must match both, and an entry with neither matches every
 
 | Field | Type | Default | Env | Description |
 |-------|------|---------|-----|-------------|
-| `enabled` | bool | `false` | `MAKI_ENABLE_TELEMETRY` | Master switch |
+| `enabled` | bool | `false` | `NIGIRI_ENABLE_TELEMETRY` | Master switch |
 | `metrics_exporter` | string | `none` | `OTEL_METRICS_EXPORTER` | Where metrics go: `otlp`, `console`, `none`, or a comma-separated mix |
 | `logs_exporter` | string | `none` | `OTEL_LOGS_EXPORTER` | Where events go: `otlp`, `console`, `none`, or a comma-separated mix |
 | `protocol` | string | `http/json` | `OTEL_EXPORTER_OTLP_PROTOCOL` | OTLP protocol: `grpc`, `http/protobuf`, or `http/json` |
@@ -298,22 +323,22 @@ An entry with both keys must match both, and an entry with neither matches every
 | `logs_max_queue_size` | integer | `2048` | `OTEL_BLRP_MAX_QUEUE_SIZE` | Event queue capacity, at most 65536. Events are dropped when it is full |
 | `logs_max_export_batch_size` | integer | `512` | `OTEL_BLRP_MAX_EXPORT_BATCH_SIZE` | Maximum events per export request |
 | `metrics_temporality` | string | `delta` | `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE` | Metric temporality: `cumulative`, `delta` or `lowmemory` |
-| `service_name` | string | `maki` | `OTEL_SERVICE_NAME` | `service.name` on the exported resource |
+| `service_name` | string | `nigiri` | `OTEL_SERVICE_NAME` | `service.name` on the exported resource |
 | `resource_attributes` | table | `{}` | `OTEL_RESOURCE_ATTRIBUTES` | Extra resource attributes, your place for team or environment labels |
 | `metrics_include_session_id` | bool | `true` | `OTEL_METRICS_INCLUDE_SESSION_ID` | Attach `session.id` to metrics. Turn off to keep metric cardinality low |
 | `metrics_include_version` | bool | `false` | `OTEL_METRICS_INCLUDE_VERSION` | Attach `app.version` to metrics |
-| `log_user_prompts` | bool | `false` | `OTEL_LOG_USER_PROMPTS` | Include prompt text in `maki.user_prompt` events. Off by default |
-| `log_tool_details` | bool | `false` | `OTEL_LOG_TOOL_DETAILS` | Include tool input in `maki.tool_result` events. Off by default |
-| `content_max_length` | integer | `10240` | `MAKI_OTEL_CONTENT_MAX_LENGTH` | Character cap on any logged prompt or tool input |
+| `log_user_prompts` | bool | `false` | `OTEL_LOG_USER_PROMPTS` | Include prompt text in `nigiri.user_prompt` events. Off by default |
+| `log_tool_details` | bool | `false` | `OTEL_LOG_TOOL_DETAILS` | Include tool input in `nigiri.tool_result` events. Off by default |
+| `content_max_length` | integer | `10240` | `NIGIRI_OTEL_CONTENT_MAX_LENGTH` | Character cap on any logged prompt or tool input |
 
 The Env column names the matching environment variable. For `enabled`, the exporters, `metrics_include_*`, `log_user_prompts`, `log_tool_details` and `content_max_length`, the variable wins. Every other field is passed to the OpenTelemetry SDK and wins over its variable. See [Telemetry](/docs/telemetry/).
 
 ## Plugins
 
-The `plugins` table passes options to bundled plugins and installed [packages](/docs/packages/), and turns them on or off. All are on by default. Your own plugins go in `~/.config/maki/lua/`, see [Plugins](/docs/plugins/).
+The `plugins` table passes options to bundled plugins and installed [packages](/docs/packages/), and turns them on or off. All are on by default. Your own plugins go in `~/.config/nigiri/lua/`, see [Plugins](/docs/plugins/).
 
 ```lua
-maki.setup({
+nigiri.setup({
     plugins = {
         bash = { timeout_secs = 180 },
         websearch = { enabled = false },
@@ -321,7 +346,7 @@ maki.setup({
 })
 ```
 
-When you turn a plugin off, one of your own plugins can take its tool name. Permission rules are keyed by that name, so your tool inherits the built-in rules for names such as `bash` and `write`, and any "always allow" you saved. Maki warns you at load.
+When you turn a plugin off, one of your own plugins can take its tool name. Permission rules are keyed by that name, so your tool inherits the built-in rules for names such as `bash` and `write`, and any "always allow" you saved. Nigiri warns you at load.
 
 ### `plugins.bash`
 
@@ -398,7 +423,8 @@ When you turn a plugin off, one of your own plugins can take its tool name. Perm
 
 | Field | Type | Default | Min | Description |
 |-------|------|---------|-----|-------------|
-| `plugin_dev` | boolean | `true` | - | Offer the builtin maki-plugin-dev skill for writing maki plugins. |
+| `plugin_dev` | boolean | `true` | - | Offer the builtin nigiri-plugin-dev skill for writing nigiri plugins. |
+| `router` | string | `"catalog"` | - | Skill catalogue routing preset: catalog, on_demand or lexical. |
 
 ### `plugins.task`
 
@@ -436,33 +462,33 @@ When you turn a plugin off, one of your own plugins can take its tool name. Perm
 
 | Purpose | Linux / macOS | Windows | Holds |
 |---------|---------------|---------|-------|
-| Config | `~/.config/maki/` | `%APPDATA%\maki\` | `init.lua`, `permissions.toml`, `mcp.toml`, `providers.toml`, `AGENTS.md`, `commands/`, `skills/`, `themes/`, `lua/` |
-| Data | `~/.local/share/maki/` | `%APPDATA%\maki\` | |
-| State | `~/.local/state/maki/` | `%APPDATA%\maki\` | Sessions, auth tokens, memories, plans, folder trust, model tiers |
-| Logs | `~/.local/logs/maki/` | `%APPDATA%\maki\` | |
-| Cache | `~/.cache/maki/` | `%LOCALAPPDATA%\maki\` | |
+| Config | `~/.config/nigiri/` | `%APPDATA%\nigiri\` | `init.lua`, `permissions.toml`, `mcp.toml`, `providers.toml`, `AGENTS.md`, `commands/`, `skills/`, `themes/`, `lua/` |
+| Data | `~/.local/share/nigiri/` | `%APPDATA%\nigiri\` | |
+| State | `~/.local/state/nigiri/` | `%APPDATA%\nigiri\` | Sessions, auth tokens, memories, plans, folder trust, model tiers |
+| Logs | `~/.local/logs/nigiri/` | `%APPDATA%\nigiri\` | |
+| Cache | `~/.cache/nigiri/` | `%LOCALAPPDATA%\nigiri\` | |
 
-### Moving from ~/.maki/
+### Moving from ~/.nigiri/
 
-Older versions kept everything in `~/.maki/` (`%USERPROFILE%\.maki\` on Windows). Maki moves it into the locations above on the first start that finds it, and shows where the files went.
+Older versions kept everything in `~/.nigiri/` (`%USERPROFILE%\.nigiri\` on Windows). Nigiri moves it into the locations above on the first start that finds it, and shows where the files went.
 
-When both places hold the same file, Maki keeps the copy written last and moves the other one to `~/.maki.bak/`, with two exceptions:
+When both places hold the same file, Nigiri keeps the copy written last and moves the other one to `~/.nigiri.bak/`, with two exceptions:
 
 - Folder trust and recent models are merged.
-- The `permissions.toml` in `~/.config/maki/` always stays.
+- The `permissions.toml` in `~/.config/nigiri/` always stays.
 
-A `~/.maki/` that is a symlink is left alone, because it most likely points into a dotfiles repository. To move it, or to retry a move that failed:
+A `~/.nigiri/` that is a symlink is left alone, because it most likely points into a dotfiles repository. To move it, or to retry a move that failed:
 
 ```
-maki migrate xdg
+nigiri migrate xdg
 ```
 
 ## Personal Instructions
 
-For preferences that apply to all projects, write `~/.config/maki/AGENTS.md`. For one project, use a gitignored `AGENTS.local.md`. [Context](/docs/context/#instruction-files) covers which files load and when.
+For preferences that apply to all projects, write `~/.config/nigiri/AGENTS.md`. For one project, use a gitignored `AGENTS.local.md`. [Context](/docs/context/#instruction-files) covers which files load and when.
 
 ## Memory
 
-The `memory` tool and `/memory` keep small Markdown notes per project, in `projects/<project-id>/memories/` under the state directory.
+The `memory` tool and `/memory` command keep durable facts as `fact` views in an event-memory SQLite database at `<state_dir>/memory.db` (or `memory.path`), with `memory.backend` defaulting to `sqlite`, scoped to the user or the current project. Legacy fact rows are migrated to views on open. Nigiri injects a bounded memory block into the system prompt at the start of each session, and the agent can search it on demand. Facts are separate from skills and from `AGENTS.md`. See [Memory](/docs/memory/).
 
 Related pages: [Skills](/docs/skills/), [CLI](/docs/cli/), [Providers](/docs/providers/#providers-toml).

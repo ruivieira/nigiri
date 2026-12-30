@@ -20,7 +20,7 @@ end
 
 local function make_sse(text)
   return "data: "
-    .. maki.json.encode({
+    .. nigiri.json.encode({
       jsonrpc = "2.0",
       result = {
         content = { { type = "text", text = text } },
@@ -29,7 +29,7 @@ local function make_sse(text)
 end
 
 local function sse_line(obj)
-  return "data: " .. maki.json.encode(obj)
+  return "data: " .. nigiri.json.encode(obj)
 end
 
 -- ── parse_sse_response ──
@@ -158,7 +158,7 @@ local KAGI_UNAUTHORIZED = '{"meta":{"trace":"'
   .. '"}]}'
 
 case("kagi_request_body_caps_with_limit", function()
-  local body = maki.json.decode(kagi.request_body(QUERY, 5))
+  local body = nigiri.json.decode(kagi.request_body(QUERY, 5))
   eq(body.query, QUERY)
   eq(body.limit, 5)
 end)

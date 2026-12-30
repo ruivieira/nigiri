@@ -7,9 +7,9 @@ group = "Reference"
 
 # Providers
 
-Maki talks to LLM providers over their HTTP APIs. Models are split into three tiers: **weak** (cheap and fast), **medium** (balanced), and **strong** (highest capability, highest cost). A fourth tier, **compaction**, picks the model that summarizes the conversation when it grows long.
+Nigiri talks to LLM providers over their HTTP APIs. Models are split into three tiers: **weak** (cheap and fast), **medium** (balanced), and **strong** (highest capability, highest cost). A fourth tier, **compaction**, picks the model that summarizes the conversation when it grows long.
 
-Open the model picker with `/model` and press `!`, `@`, `#`, or `$` on any row to assign it to strong, medium, weak, or compaction. Press the same key again to remove the assignment. Your overrides are saved to `~/.local/state/maki/model-tiers` and apply across sessions.
+Open the model picker with `/model` and press `!`, `@`, `#`, or `$` on any row to assign it to strong, medium, weak, or compaction. Press the same key again to remove the assignment. Your overrides are saved to `~/.local/state/nigiri/model-tiers` and apply across sessions.
 
 Compaction uses the first model it finds:
 
@@ -20,24 +20,24 @@ Compaction uses the first model it finds:
 
 ## Auth Reloading
 
-Maki reads your saved logins again each time an agent starts (`/new`, retry, session load). After `maki auth login` in another terminal, the next session uses the new login without a restart.
+Nigiri reads your saved logins again each time an agent starts (`/new`, retry, session load). After `nigiri auth login` in another terminal, the next session uses the new login without a restart.
 
 ### Multiple API keys
 
 Put several keys in one env var, separated by commas:
 
 ```sh
-ANTHROPIC_API_KEY=sk-1,sk-2,sk-3 maki
+ANTHROPIC_API_KEY=sk-1,sk-2,sk-3 nigiri
 ```
 
-On a rate limit or auth error, Maki switches to the next key at once, without spending a retry. A used-up plan quota does not switch keys, even when they belong to different accounts.
+On a rate limit or auth error, Nigiri switches to the next key at once, without spending a retry. A used-up plan quota does not switch keys, even when they belong to different accounts.
 
 ## Base URL Overrides
 
 Set the `<SLUG>_BASE_URL` env var to send a provider's requests to a proxy or a compatible endpoint:
 
 ```sh
-ANTHROPIC_BASE_URL=https://my-proxy.internal maki
+ANTHROPIC_BASE_URL=https://my-proxy.internal nigiri
 ```
 
 Anthropic takes only the origin, as above. OpenAI-style APIs need the version path too, such as `OPENAI_BASE_URL=https://my-proxy.internal/v1`.
@@ -55,13 +55,13 @@ Some providers do not read this variable. Ollama, llama.cpp and Aperture use `OL
 
 ### Self-signed certificates
 
-Maki checks provider certificates against the operating system's trust store, so add your self-signed certificate there. On Linux, you can instead point `SSL_CERT_FILE` at a bundle that holds it and the public CAs. The certificate must name the host in the base URL, and it must be in date.
+Nigiri checks provider certificates against the operating system's trust store, so add your self-signed certificate there. On Linux, you can instead point `SSL_CERT_FILE` at a bundle that holds it and the public CAs. The certificate must name the host in the base URL, and it must be in date.
 
 The same check covers plugin requests, OAuth logins and MCP servers without a `ca_file`.
 
 ## Built-in Providers
 
-`deepseek`, `mistral`, `openrouter`, `regolo`, `requesty`, `synthetic` and `tensorx` ship as bundled [plugins](/docs/plugins/) and are listed last. Turn one off with `plugins = { tensorx = { enabled = false } }` in [`maki.setup`](/docs/configuration/#plugins).
+`deepseek`, `mistral`, `openrouter`, `regolo`, `requesty`, `synthetic` and `tensorx` ship as bundled [plugins](/docs/plugins/) and are listed last. Turn one off with `plugins = { tensorx = { enabled = false } }` in [`nigiri.setup`](/docs/configuration/#plugins).
 
 ### Anthropic
 
@@ -106,7 +106,7 @@ You can override the model with `ANTHROPIC_MODEL` and the endpoint with `ANTHROP
 
 ### OpenAI
 
-- **Env var**: `OPENAI_API_KEY` (also supports OAuth via `maki auth login openai`)
+- **Env var**: `OPENAI_API_KEY` (also supports OAuth via `nigiri auth login openai`)
 - **API**: `https://api.openai.com/v1`
 
 | Tier | Models | Pricing (in/out per 1M tokens) | Context |
@@ -138,7 +138,7 @@ You can override the model with `ANTHROPIC_MODEL` and the endpoint with `ANTHROP
 
 Defaults: gpt-5.6-luna (weak), gpt-5.6-terra (medium), gpt-5.6-sol (strong)
 
-`maki auth login openai` offers browser login (PKCE, callback on `localhost:1455`) and device code login. Use device code over SSH or in a container. Tokens refresh automatically.
+`nigiri auth login openai` offers browser login (PKCE, callback on `localhost:1455`) and device code login. Use device code over SSH or in a container. Tokens refresh automatically.
 
 With a ChatGPT login, the model list, context windows and reasoning levels come from your plan. If that request fails, the picker shows the table above.
 
@@ -158,7 +158,7 @@ Defaults: gemini-2.5-pro (strong), gemini-2.5-flash (medium), gemini-2.0-flash-l
 
 ### Copilot
 
-- **Env var**: `GH_COPILOT_TOKEN` (or run `maki auth login copilot` to import a token from gh CLI, the Copilot client, or the system keyring)
+- **Env var**: `GH_COPILOT_TOKEN` (or run `nigiri auth login copilot` to import a token from gh CLI, the Copilot client, or the system keyring)
 - **API**: `https://api.githubcopilot.com (or GraphQL-discovered Copilot API endpoint)`
 - **Features**: Native Copilot Chat HTTP API with model endpoint discovery
 
@@ -203,13 +203,13 @@ This provider talks the OpenAI-compatible `/v1` API, so it also works with llama
 
 #### Context window
 
-Ollama picks the context window when it loads a model, and it is often smaller than the model supports. Maki reads it before every request and compacts to fit.
+Ollama picks the context window when it loads a model, and it is often smaller than the model supports. Nigiri reads it before every request and compacts to fit.
 
-For more room, set `OLLAMA_CONTEXT_LENGTH` or a Modelfile `num_ctx` on the server. Maki does not change the window itself, because a larger one reloads the model and can run out of VRAM.
+For more room, set `OLLAMA_CONTEXT_LENGTH` or a Modelfile `num_ctx` on the server. Nigiri does not change the window itself, because a larger one reloads the model and can run out of VRAM.
 
 #### Thinking
 
-Maki asks Ollama whether a model thinks and which levels it takes. In `/thinking`, a level the model does not take is dimmed and names the one it sends instead. A model that can only turn thinking on or off shows `medium`. `adaptive` also sends `medium`, or the closest level the model takes.
+Nigiri asks Ollama whether a model thinks and which levels it takes. In `/thinking`, a level the model does not take is dimmed and names the one it sends instead. A model that can only turn thinking on or off shows `medium`. `adaptive` also sends `medium`, or the closest level the model takes.
 
 To send something else, add `[[ollama.models]]` rows with [`thinking_fields`](#servers-that-expect-something-else). An `off` or `adaptive` you leave out keeps the default.
 
@@ -245,7 +245,7 @@ Connects to any OpenAI-compatible `/v1` endpoint. Set `LLAMA_CPP_HOST` to your s
 
 Defaults: glm-5.3 (strong), glm-5.3-flash (medium), glm-4.7-flash (weak)
 
-The model list comes from the plan you log in with, so new models show up without a Maki update. See [Models newer than your Maki version](#models-newer-than-your-maki-version) for where their limits and prices come from.
+The model list comes from the plan you log in with, so new models show up without a Nigiri update. See [Models newer than your Nigiri version](#models-newer-than-your-nigiri-version) for where their limits and prices come from.
 
 ### Opencode Zen
 
@@ -266,7 +266,7 @@ enable_free_models = true
 
 ### xAI
 
-- **Env var**: `XAI_API_KEY` (also supports OAuth via `maki auth login xai`)
+- **Env var**: `XAI_API_KEY` (also supports OAuth via `nigiri auth login xai`)
 - **API endpoints**:
   - `https://api.x.ai/v1`
   - `https://cli-chat-proxy.grok.com/v1`
@@ -280,7 +280,7 @@ enable_free_models = true
 
 Defaults: grok-4.6 (strong), grok-4.3 (medium)
 
-`maki auth login xai` offers browser login (PKCE) and device code login. Use device code over SSH or in a container. Tokens refresh automatically. After login, the model list comes from your account.
+`nigiri auth login xai` offers browser login (PKCE) and device code login. Use device code over SSH or in a container. Tokens refresh automatically. After login, the model list comes from your account.
 
 If `~/.grok/auth.json` already exists, login offers to reuse it.
 
@@ -402,15 +402,15 @@ zai/glm-4.7
 
 If the model name is unique across providers, the prefix can be omitted.
 
-### Models newer than your Maki version
+### Models newer than your Nigiri version
 
-The tables above list the models Maki curates. Any other id a provider accepts works too: type it into `/model` or pass it to `--model`. The picker also lists what the provider's own model endpoint reports.
+The tables above list the models Nigiri curates. Any other id a provider accepts works too: type it into `/model` or pass it to `--model`. The picker also lists what the provider's own model endpoint reports.
 
-Maki takes the price, limits and capabilities of a model from the first source that states them:
+Nigiri takes the price, limits and capabilities of a model from the first source that states them:
 
 1. The provider's own model endpoint.
 2. The table row for that id. Dated snapshots count, so `claude-sonnet-4-5-20250929` uses the `claude-sonnet-4-5` row.
-3. [models.dev](https://models.dev/), refreshed daily. `maki models --refresh` forces it.
+3. [models.dev](https://models.dev/), refreshed daily. `nigiri models --refresh` forces it.
 4. The table row of the closest relative, such as `glm-5` for `glm-5.5`.
 5. The provider's defaults, with no cost estimate.
 
@@ -420,7 +420,7 @@ A new model also takes the tier of its closest relative, or **medium** without o
 
 ## providers.toml
 
-`providers.toml` lives in the config directory (`~/.config/maki/providers.toml` on Linux/macOS, `%APPDATA%\maki\providers.toml` on Windows). Use it to:
+`providers.toml` lives in the config directory (`~/.config/nigiri/providers.toml` on Linux/macOS, `%APPDATA%\nigiri\providers.toml` on Windows). Use it to:
 
 1. Tweak a built-in (pick a plan, change its base URL, set `enable_free_models` for Opencode).
 2. Declare a custom provider that speaks OpenAI, Anthropic, or Google wire format.
@@ -456,13 +456,13 @@ supports_thinking = true
 supports_vision = false
 ```
 
-`maki auth login` can write a starter entry for you: choose the custom option.
+`nigiri auth login` can write a starter entry for you: choose the custom option.
 
-A custom slug must not reuse the name of a built-in provider. Maki does not start when the file has an unknown key, so a typo like `api_key_evn` shows up right away.
+A custom slug must not reuse the name of a built-in provider. Nigiri does not start when the file has an unknown key, so a typo like `api_key_evn` shows up right away.
 
 ### Built-in providers in this file
 
-A built-in provider keeps its own protocol, key variable and models. Under its slug, Maki ignores `protocol`, `api_key_env`, `discover_models` and most model fields, and a startup warning names what it dropped. These model settings still work:
+A built-in provider keeps its own protocol, key variable and models. Under its slug, Nigiri ignores `protocol`, `api_key_env`, `discover_models` and most model fields, and a startup warning names what it dropped. These model settings still work:
 
 - `context_window` on a model row, except for `ollama` and `llama-cpp`, which use the window their server reports. Aperture takes it from its [overrides](#aperture-overrides).
 - For `ollama` and `llama-cpp`, the [thinking fields](#thinking-on-custom-models) on a model row, and `protocol` set to `openai` or `openai-responses`.
@@ -478,13 +478,13 @@ Use a custom slug if you need the rest.
 | `base_url` | string | API address. Include the version path, such as `/v1`, except for `anthropic`, `ollama`, `llama-cpp` and `aperture` |
 | `plan` | string | Built-in plan key, see [Plans](#plans). Sets base URL and default model |
 | `api_key_env` | string | Env var that holds the key. Defaults to `<SLUG>_API_KEY` |
-| `api_key` | string | Inline key (prefer the env var or `maki auth login`) |
-| `headers` | table | Extra HTTP headers for every request. `${VAR}` reads the environment, and an unset or empty variable fails the provider. A header Maki also sends is replaced, auth included. Only `anthropic-beta` values are added to the ones Maki sends |
+| `api_key` | string | Inline key (prefer the env var or `nigiri auth login`) |
+| `headers` | table | Extra HTTP headers for every request. `${VAR}` reads the environment, and an unset or empty variable fails the provider. A header Nigiri also sends is replaced, auth included. Only `anthropic-beta` values are added to the ones Nigiri sends |
 | `default_model` | string | Used after login when no model is saved yet. A custom provider also starts on it when no built-in or plugin provider is available. Without it, startup picks a declared `strong` or `medium` model |
 | `top_p` | f64 | Nucleus sampling, in `(0, 1]`. Dropped where the API rejects it: for Claude and GPT models while thinking is on, and always for Claude Opus 4.7, Claude 5 and later. Copilot and the OpenAI responses API never get it |
 | `discover_models` | bool | Also list models from the provider's model endpoint (default false) |
 | `enable_free_models` | bool | Opencode only. Show free catalog models (default false) |
-| `subsidised_by` | string | Name of the flat subscription that prepays this provider, e.g. `"Max"`. Models bill $0 and show the list price beside it. With `protocol = "anthropic"`, Maki looks up the list price for models without one |
+| `subsidised_by` | string | Name of the flat subscription that prepays this provider, e.g. `"Max"`. Models bill $0 and show the list price beside it. With `protocol = "anthropic"`, Nigiri looks up the list price for models without one |
 | `supports_deferred_tools` | bool | The endpoint can load a deferred MCP tool without a cache rebuild, see [MCP](../mcp/#loads-and-the-prompt-cache). On for Anthropic direct and Bedrock, off for custom providers and any other `base_url` |
 | `context_window` | u32 | Ceiling in tokens for this provider's models without a row. Replaces the global `context_window`. See [window size](/docs/context/#window-size) |
 | `models` | array | Models of a custom provider, see [Model fields](#model-fields) |
@@ -518,13 +518,13 @@ id = "smart-v1"
 supports_thinking = true
 ```
 
-Maki then sends the thinking level as `reasoning_effort`, with the value `low`, `medium` or `high`. Other levels go out as the nearest of these. `adaptive` sends nothing, so the server uses its own default.
+Nigiri then sends the thinking level as `reasoning_effort`, with the value `low`, `medium` or `high`. Other levels go out as the nearest of these. `adaptive` sends nothing, so the server uses its own default.
 
-Without this key you can still pick a level in `/thinking`, but Maki does not send it. With `protocol = "openai-responses"`, a custom provider never sends the level.
+Without this key you can still pick a level in `/thinking`, but Nigiri does not send it. With `protocol = "openai-responses"`, a custom provider never sends the level.
 
 #### Servers that expect something else
 
-If the server uses another field or other values, write out each mode in `thinking_fields`. Maki merges the entry for the current mode into the request body:
+If the server uses another field or other values, write out each mode in `thinking_fields`. Nigiri merges the entry for the current mode into the request body:
 
 ```toml
 [[my-ollama.models]]
@@ -544,13 +544,13 @@ Only `protocol = "openai"` reads `thinking_fields`. The other protocols ignore i
 
 #### When thinking is off
 
-Maki sends `"thinking": {"type": "disabled"}`, because GLM and Kimi gateways keep reasoning without it. `thinking_fields` replaces this block, so add an `off` key if your server needs one.
+Nigiri sends `"thinking": {"type": "disabled"}`, because GLM and Kimi gateways keep reasoning without it. `thinking_fields` replaces this block, so add an `off` key if your server needs one.
 
 Some models reject requests with thinking off. Set `requires_thinking = true` for those. It includes `supports_thinking`, and `off` goes out as the lowest level, also during compaction.
 
 #### When a gateway rejects a thinking field
 
-Some gateways, such as LiteLLM in front of Azure, reject the `disabled` block or an effort level. Maki retries without it, and if that works, leaves it out for that model until restart. What you set in `thinking_fields` is always sent as is.
+Some gateways, such as LiteLLM in front of Azure, reject the `disabled` block or an effort level. Nigiri retries without it, and if that works, leaves it out for that model until restart. What you set in `thinking_fields` is always sent as is.
 
 ### Missing keys and offline providers
 
@@ -560,7 +560,7 @@ Some gateways, such as LiteLLM in front of Azure, reject the `disabled` block or
 |-------|---------|
 | `no key` | A custom provider has no API key |
 | `offline` | The model list request failed |
-| `fallback` | The request failed, but Maki still has models to list |
+| `fallback` | The request failed, but Nigiri still has models to list |
 
 Press Enter on a `no key` or `offline` row to log in. For a provider in this file, login first shows its `base_url`, so you can fix a moved endpoint. Leave the key blank to keep the current one.
 
@@ -575,13 +575,13 @@ like = "deepseek/deepseek-flash"
 supports_vision = false
 ```
 
-What you set on the model, or what its server reports, still wins. Limits, pricing and thinking are not borrowed, so set those yourself. Maki ignores a `like` that names no model it knows.
+What you set on the model, or what its server reports, still wins. Limits, pricing and thinking are not borrowed, so set those yourself. Nigiri ignores a `like` that names no model it knows.
 
 It works the same on an [Aperture override](#aperture-overrides) and a plugin's [model row](#model-rows).
 
 ### Aperture overrides
 
-Aperture lists each model as `aperture/<upstream>/<model>`. To correct what Maki assumes about one, add an override under the upstream's id:
+Aperture lists each model as `aperture/<upstream>/<model>`. To correct what Nigiri assumes about one, add an override under the upstream's id:
 
 ```toml
 [aperture.overrides.llmserver]
@@ -602,13 +602,13 @@ The first table applies to every model from that upstream. An entry under `model
 | `supports_thinking`, `supports_vision` | Turn the capability on or off |
 | `base` | Send requests in the format of this provider, such as `anthropic`, `google` or `llama-cpp` |
 | `like` | Take capabilities from a known model, see [Borrowing with like](#borrowing-with-like) |
-| `path_prefix` | Path Maki puts before the API path, see [below](#doubled-paths) |
+| `path_prefix` | Path Nigiri puts before the API path, see [below](#doubled-paths) |
 
 Prices come only from the gateway.
 
 #### base or like
 
-An upstream that Maki knows by name needs neither, so `aperture/openai/gpt-5.4` already reads like `openai/gpt-5.4`. For other names, use `base` when the upstream speaks that provider's own API, such as `/v1/messages` for Anthropic. This keeps native thinking. Use `like` when it only speaks chat completions:
+An upstream that Nigiri knows by name needs neither, so `aperture/openai/gpt-5.4` already reads like `openai/gpt-5.4`. For other names, use `base` when the upstream speaks that provider's own API, such as `/v1/messages` for Anthropic. This keeps native thinking. Use `like` when it only speaks chat completions:
 
 ```toml
 [aperture.overrides.bedrock-mantle.models."anthropic.claude-opus-5-5"]
@@ -620,24 +620,24 @@ like = "deepseek/deepseek-flash"
 
 #### Thinking over chat completions
 
-A model without a native route does not think until you set `supports_thinking = true`. Maki then sends the level as `reasoning_effort`, and `adaptive` as `medium`:
+A model without a native route does not think until you set `supports_thinking = true`. Nigiri then sends the level as `reasoning_effort`, and `adaptive` as `medium`:
 
 ```toml
 [aperture.overrides.azureai.models."gpt-6.1-sol"]
 supports_thinking = true
 ```
 
-If the gateway refuses the field, Maki [retries without it](#when-a-gateway-rejects-a-thinking-field).
+If the gateway refuses the field, Nigiri [retries without it](#when-a-gateway-rejects-a-thinking-field).
 
 #### Doubled paths
 
-Aperture appends the path Maki sends to the upstream's base url. That path starts with `/v1`, or `/v1beta` for Gemini. If the upstream base url already ends in such a path, set `path_prefix = ""`.
+Aperture appends the path Nigiri sends to the upstream's base url. That path starts with `/v1`, or `/v1beta` for Gemini. If the upstream base url already ends in such a path, set `path_prefix = ""`.
 
-Z.AI has no `/v1` in its paths, so Maki sends no prefix. Point the upstream base url at the full API root, e.g. `https://api.z.ai/api/paas/v4`.
+Z.AI has no `/v1` in its paths, so Nigiri sends no prefix. Point the upstream base url at the full API root, e.g. `https://api.z.ai/api/paas/v4`.
 
 ### Plans
 
-Some built-ins ship multiple plans (different base URLs or default models). `maki auth login <provider>` asks which plan to use when more than one exists. You can also set it in TOML:
+Some built-ins ship multiple plans (different base URLs or default models). `nigiri auth login <provider>` asks which plan to use when more than one exists. You can also set it in TOML:
 
 ```toml
 [zai]
@@ -655,10 +655,10 @@ Env `<SLUG>_BASE_URL` still wins over both the plan and a `base_url` in this fil
 
 ## Plugin Providers
 
-A [Lua plugin](/docs/plugins/) can add a provider. Call `maki.provider.register` at the top level of the plugin file, and its models become `{slug}/{model_id}` (e.g. `acme/acme-large`) in `/model` and the picker. They get the same retries, pricing and usage accounting as a built-in provider.
+A [Lua plugin](/docs/plugins/) can add a provider. Call `nigiri.provider.register` at the top level of the plugin file, and its models become `{slug}/{model_id}` (e.g. `acme/acme-large`) in `/model` and the picker. They get the same retries, pricing and usage accounting as a built-in provider.
 
 ```lua
-maki.provider.register({
+nigiri.provider.register({
   slug = "acme",
   display_name = "Acme",
   codec = "openai",
@@ -681,9 +681,9 @@ env = true
 net_hosts = ["api.acme.com"]
 ```
 
-Maki sends the provider's credentials only to those hosts, plus any origin you set yourself with `<SLUG>_BASE_URL` or `providers.toml`. The `base_url` must be `https`, or `http` on loopback. See [plugin egress](/docs/permissions/#plugin-egress-net-hosts) for the pattern syntax.
+Nigiri sends the provider's credentials only to those hosts, plus any origin you set yourself with `<SLUG>_BASE_URL` or `providers.toml`. The `base_url` must be `https`, or `http` on loopback. See [plugin egress](/docs/permissions/#plugin-egress-net-hosts) for the pattern syntax.
 
-The [Lua API](/docs/lua-api/#maki-provider-register) lists every field.
+The [Lua API](/docs/lua-api/#nigiri-provider-register) lists every field.
 
 ### Granted slugs
 
@@ -740,63 +740,63 @@ Every hook is optional. Without any, the provider reads its key from `api_key_en
 
 | Hook | Runs |
 |------|------|
-| `auth(ctx, purpose)` | `"resolve"` before the first request, `"refresh"` after a 401 on the newest credentials (then retries), `"reload"` to re-read stored credentials after a login or another maki process changed them |
-| `list_models(ctx)` | When the picker or `maki models` lists models |
+| `auth(ctx, purpose)` | `"resolve"` before the first request, `"refresh"` after a 401 on the newest credentials (then retries), `"reload"` to re-read stored credentials after a login or another nigiri process changed them |
+| `list_models(ctx)` | When the picker or `nigiri models` lists models |
 | `build_body(ctx, body, model, opts)` | On every request, with the final body. Needs the `openai` or `openai-responses` codec |
 | `map_error(ctx, status, message)` | On an API error, before it reaches the UI |
 | `fetch_usage(ctx)` | When the usage display asks for quota |
-| `login(ctx)` | `maki auth login <slug>` |
-| `logout(ctx)` | `maki auth logout <slug>` |
+| `login(ctx)` | `nigiri auth login <slug>` |
+| `logout(ctx)` | `nigiri auth logout <slug>` |
 
-Each hook gets a [`ctx`](/docs/lua-api/#maki-provider-register) table first, with the slug, the current origin and headers, and a `ctx.get_json` helper. Build URLs from `ctx.base_url`, so they follow a user who points the slug at a gateway.
+Each hook gets a [`ctx`](/docs/lua-api/#nigiri-provider-register) table first, with the slug, the current origin and headers, and a `ctx.get_json` helper. Build URLs from `ctx.base_url`, so they follow a user who points the slug at a gateway.
 
-To fail, return `nil, err` with an error from `ctx.get_json` or `maki.provider.http_error`. Maki retries as it would for a built-in provider. If an `auth` hook fails with a 400 or 401, Maki asks the user to log in again.
+To fail, return `nil, err` with an error from `ctx.get_json` or `nigiri.provider.http_error`. Nigiri retries as it would for a built-in provider. If an `auth` hook fails with a 400 or 401, Nigiri asks the user to log in again.
 
 Credentials resolve on the first request, so a provider without them stays in the picker and fails when you send a message.
 
-`maki auth login` lists a provider that defines `login` or `api_key_env`. With `login`, it runs the hook. Otherwise it asks for one of the `plans` if there are any, opens `login_url`, and saves the key you paste.
+`nigiri auth login` lists a provider that defines `login` or `api_key_env`. With `login`, it runs the hook. Otherwise it asks for one of the `plans` if there are any, opens `login_url`, and saves the key you paste.
 
 `map_error` can change the status and message of an API error, for example to turn an opaque vendor error into advice. Retries follow the new status.
 
 ### Credentials
 
-`maki.provider.auth` stores credentials for the plugin's own slugs:
+`nigiri.provider.auth` stores credentials for the plugin's own slugs:
 
 ```lua
-maki.provider.auth.set("acme", { access_token = token, expires_at = when })
-local creds = maki.provider.auth.get("acme")
-maki.provider.auth.clear("acme")
+nigiri.provider.auth.set("acme", { access_token = token, expires_at = when })
+local creds = nigiri.provider.auth.get("acme")
+nigiri.provider.auth.clear("acme")
 ```
 
-The value is any JSON object, stored in `~/.local/state/maki/auth/plugins/<slug>.json` with mode 0600. An `auth` hook can call `set` to save a refreshed token.
+The value is any JSON object, stored in `~/.local/state/nigiri/auth/plugins/<slug>.json` with mode 0600. An `auth` hook can call `set` to save a refreshed token.
 
 ### Slug rules
 
 - Starts with a letter or digit, then only letters, digits, `_` and `-`
-- Not a slug Maki ships, built in or as a bundled plugin, even one you turned off. Your plugin would otherwise get the API key saved for that provider
+- Not a slug Nigiri ships, built in or as a bundled plugin, even one you turned off. Your plugin would otherwise get the API key saved for that provider
 - Listed under `providers` in `plugin.toml` when models.dev serves it, see [Granted slugs](#granted-slugs)
 - Not a custom provider from `providers.toml` or a slug another plugin registered
 
 ### Migrating from provider scripts
 
-Maki no longer runs executable scripts from the config `providers/` directory. At startup it names every script that no plugin has replaced yet.
+Nigiri no longer runs executable scripts from the config `providers/` directory. At startup it names every script that no plugin has replaced yet.
 
-`maki migrate providers` prints a prompt that asks a coding agent to port them to Lua plugins. Start Maki on it, or copy it into another agent:
-
-```bash
-maki "$(maki migrate providers)"
-maki migrate providers | pbcopy
-```
-
-Each plugin keeps its script's file name as the slug, so saved models and `maki auth login <slug>` keep working. The agent leaves the scripts and their credential files in place, and tells you which ones you can delete.
-
-If a script was your only way to reach a model, run the prompt with the old binary that `maki update` kept. This needs a backup from before 0.5.8:
+`nigiri migrate providers` prints a prompt that asks a coding agent to port them to Lua plugins. Start Nigiri on it, or copy it into another agent:
 
 ```bash
-~/.local/state/maki/maki_backup "$(maki migrate providers)"
+nigiri "$(nigiri migrate providers)"
+nigiri migrate providers | pbcopy
 ```
 
-The next `maki update` overwrites the backup, so port your scripts first. Without a backup, paste the prompt into another agent.
+Each plugin keeps its script's file name as the slug, so saved models and `nigiri auth login <slug>` keep working. The agent leaves the scripts and their credential files in place, and tells you which ones you can delete.
+
+If a script was your only way to reach a model, run the prompt with the old binary that `nigiri update` kept. This needs a backup from before 0.5.8:
+
+```bash
+~/.local/state/nigiri/nigiri_backup "$(nigiri migrate providers)"
+```
+
+The next `nigiri update` overwrites the backup, so port your scripts first. Without a backup, paste the prompt into another agent.
 
 #### Porting by hand
 
@@ -818,16 +818,16 @@ A script that kept credentials in its own file can import them on first use, so 
 
 ```lua
 local function credentials()
-  local stored = maki.provider.auth.get("acme")
+  local stored = nigiri.provider.auth.get("acme")
   if stored then
     return stored
   end
-  local text = maki.fs.read(maki.fs.normalize("~/.local/state/maki/auth/acme.json"))
+  local text = nigiri.fs.read(nigiri.fs.normalize("~/.local/state/nigiri/auth/acme.json"))
   if not text then
     return nil
   end
-  local imported = maki.json.decode(text)
-  maki.provider.auth.set("acme", imported)
+  local imported = nigiri.json.decode(text)
+  nigiri.provider.auth.set("acme", imported)
   return imported
 end
 ```
@@ -849,7 +849,7 @@ net_hosts = ["api.acme.example"]
 `init.lua`:
 
 ```lua
--- An OpenAI-compatible provider that uses every `maki.provider.register` hook
+-- An OpenAI-compatible provider that uses every `nigiri.provider.register` hook
 -- once. The provider docs quote this file as their worked example.
 
 local ANONYMOUS = "anonymous"
@@ -857,7 +857,7 @@ local REFRESH = "refresh"
 local MODELS_PATH = "/models"
 
 local function stored_token(slug)
-  local stored = maki.provider.auth.get(slug)
+  local stored = nigiri.provider.auth.get(slug)
   return (stored and stored.token) or ANONYMOUS
 end
 
@@ -865,12 +865,12 @@ local function bearer(token)
   return { headers = { authorization = "Bearer " .. token } }
 end
 
-maki.provider.register({
+nigiri.provider.register({
   slug = "acmelua",
   display_name = "Acme (Lua)",
   codec = "openai",
   base_url = "https://api.acme.example/v1",
-  -- Prepended to maki's system prompt.
+  -- Prepended to nigiri's system prompt.
   system_prefix = "Acme house rules: answer in full sentences.",
   models = {
     {
@@ -879,7 +879,7 @@ maki.provider.register({
       context_window = 200000,
       max_output_tokens = 8192,
       supports_thinking = true,
-      -- The only levels Acme accepts. Maki snaps any other level onto them.
+      -- The only levels Acme accepts. Nigiri snaps any other level onto them.
       thinking_fields = {
         low = { reasoning_effort = "low" },
         high = { reasoning_effort = "high" },
@@ -895,7 +895,7 @@ maki.provider.register({
       return bearer(stored_token(ctx.slug))
     end
     local renewed = stored_token(ctx.slug) .. "-renewed"
-    maki.provider.auth.set(ctx.slug, { token = renewed })
+    nigiri.provider.auth.set(ctx.slug, { token = renewed })
     return bearer(renewed)
   end,
 
@@ -933,19 +933,19 @@ maki.provider.register({
     return { plan = "team", limits = { { label = "Monthly allowance", percentage = 42 } } }
   end,
 
-  -- Defining `login` lists the provider in `maki auth login`.
+  -- Defining `login` lists the provider in `nigiri auth login`.
   login = function(ctx)
     local key = ctx.prompt({ label = "Acme API key: ", secret = true })
     if not key or key == "" then
       ctx.print("No key entered, nothing was stored.")
       return
     end
-    maki.provider.auth.set(ctx.slug, { token = key })
+    nigiri.provider.auth.set(ctx.slug, { token = key })
     ctx.print("Stored your Acme key.")
   end,
 
   logout = function(ctx)
-    maki.provider.auth.clear(ctx.slug)
+    nigiri.provider.auth.clear(ctx.slug)
     ctx.print("Forgot your Acme key.")
   end,
 })

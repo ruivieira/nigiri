@@ -7,14 +7,14 @@ group = "Reference"
 
 # MCP (Model Context Protocol)
 
-Maki connects to external tool servers over MCP. Both **stdio** and **HTTP** transports are supported.
+Nigiri connects to external tool servers over MCP. Both **stdio** and **HTTP** transports are supported.
 
 ## Configuration
 
 Add servers under `[mcp.*]` in your MCP config:
 
-- **Global**: `~/.config/maki/mcp.toml`
-- **Project**: `.maki/mcp.toml` in the active Git checkout, or in the working
+- **Global**: `~/.config/nigiri/mcp.toml`
+- **Project**: `.nigiri/mcp.toml` in the active Git checkout, or in the working
   directory outside Git
 
 A project server replaces a global server with the same name. Their fields are
@@ -49,7 +49,7 @@ and the OAuth `client_id` and `client_secret`. Other fields, `url` included,
 are used as written. A server that references an unset or empty variable does
 not start.
 
-Maki removes provider API keys such as `ANTHROPIC_API_KEY` from the processes it
+Nigiri removes provider API keys such as `ANTHROPIC_API_KEY` from the processes it
 starts. If a stdio server needs one, pass it on:
 
 ```toml
@@ -58,7 +58,7 @@ environment = { ANTHROPIC_API_KEY = "${ANTHROPIC_API_KEY}" }
 
 ### Private certificates
 
-Maki trusts the CAs in the operating system's store. For a CA that is not in
+Nigiri trusts the CAs in the operating system's store. For a CA that is not in
 there, point `ca_file` at a PEM bundle:
 
 ```toml
@@ -101,7 +101,7 @@ One option lives at the top level of `mcp.toml`, outside any server:
 
 Every tool definition takes context window space on every request. Datadog's MCP server ships over 100 tools with all toolsets on, and a task often needs three.
 
-So Maki defers MCP tools by default. The model sees one small `tool_search` tool that lists the deferred names, and loads the ones it needs. They stay loaded for the rest of the session, also after a resume. Subagents search for themselves, so their loads do not fill your main conversation.
+So Nigiri defers MCP tools by default. The model sees one small `tool_search` tool that lists the deferred names, and loads the ones it needs. They stay loaded for the rest of the session, also after a resume. Subagents search for themselves, so their loads do not fill your main conversation.
 
 ```
 server ships 117 tool definitions
@@ -167,7 +167,7 @@ Permission rules for these tools go under `[mcp.<server>]` in `permissions.toml`
 
 `/mcp` lists your servers and turns them on or off. The change is saved to the config file that defines the server.
 
-Maki reads `mcp.toml` at startup and on `/reload`. After editing the file by hand, run `/reload` to apply it.
+Nigiri reads `mcp.toml` at startup and on `/reload`. After editing the file by hand, run `/reload` to apply it.
 
 ## Status
 
@@ -183,14 +183,14 @@ If one server fails, the rest still work. A tool search that finds nothing names
 
 ## OAuth
 
-When an HTTP server needs a login, Maki opens your browser. Other servers keep working while you log in, and tokens refresh on their own. If you change the server URL, you log in again.
+When an HTTP server needs a login, Nigiri opens your browser. Other servers keep working while you log in, and tokens refresh on their own. If you change the server URL, you log in again.
 
 ```bash
-maki mcp auth <server-name>     # manually trigger auth
-maki mcp logout <server-name>   # remove stored tokens
+nigiri mcp auth <server-name>     # manually trigger auth
+nigiri mcp logout <server-name>   # remove stored tokens
 ```
 
-Most servers need no configuration for this. Some do not let Maki register itself as a client. For those, register an app on their platform and add it to the server:
+Most servers need no configuration for this. Some do not let Nigiri register itself as a client. For those, register an app on their platform and add it to the server:
 
 ```toml
 [mcp.acme]
@@ -210,7 +210,7 @@ All `oauth` fields are optional:
 | `callback_scheme` | string | `http` | The server only accepts `https` redirect URIs. Needs `callback_port` |
 | `auth_params` | table | | The login URL needs extra query parameters |
 
-With `callback_scheme = "https"`, Maki uses a self-signed certificate, so your browser shows a warning after you log in. Proceed past it to finish.
+With `callback_scheme = "https"`, Nigiri uses a self-signed certificate, so your browser shows a warning after you log in. Proceed past it to finish.
 
 Google's MCP servers need a Desktop app client from Google Cloud. They also need `access_type=offline`, or Google issues no refresh token:
 
@@ -222,11 +222,11 @@ oauth = { client_id = "${GMAIL_CLIENT_ID}", client_secret = "${GMAIL_CLIENT_SECR
 
 ### Headless machines
 
-On a machine without a browser (say, a dev server over SSH), run `maki mcp auth <server-name>`. Maki prints the login URL. Open it on your laptop and log in. The browser lands on a `http://127.0.0.1:19876/...` page that fails to load. Copy that full URL from the address bar and paste it into the terminal to finish the login.
+On a machine without a browser (say, a dev server over SSH), run `nigiri mcp auth <server-name>`. Nigiri prints the login URL. Open it on your laptop and log in. The browser lands on a `http://127.0.0.1:19876/...` page that fails to load. Copy that full URL from the address bar and paste it into the terminal to finish the login.
 
 ## Prompts
 
-MCP servers can expose prompts (reusable message templates). Maki shows them as slash commands in the command palette: `/server:prompt-name`. Type `/` to filter.
+MCP servers can expose prompts (reusable message templates). Nigiri shows them as slash commands in the command palette: `/server:prompt-name`. Type `/` to filter.
 
 ```
 /github:create-pr           # no arguments

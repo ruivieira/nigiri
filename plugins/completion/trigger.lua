@@ -1,8 +1,8 @@
 -- Where a mention starts in the chat input, which character opened it, and
 -- what has been typed into it so far.
 --
--- Everything here counts bytes, because that is the unit `maki.ui.input` and
--- `maki.ui.input_edit` speak, and the one the Lua string library speaks too.
+-- Everything here counts bytes, because that is the unit `nigiri.ui.input` and
+-- `nigiri.ui.input_edit` speak, and the one the Lua string library speaks too.
 -- Nothing has to be converted: the offsets a match reports are the offsets an
 -- edit writes over.
 

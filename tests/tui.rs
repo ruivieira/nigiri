@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use maki_providers::test_support::{Canned, isolated_home, serve};
+use nigiri_providers::test_support::{Canned, isolated_home, serve};
 use tui_test::logger::Logger;
 use tui_test::terminal::emu::{KeyboardMode, TerminalMode};
 use tui_test::{
@@ -21,7 +21,7 @@ const MESSAGES_PATH: &str = "/v1/v1/messages";
 const MODELS_PATH: &str = "/v1/v1/models";
 const MODEL: &str = "claude-haiku-5-5";
 const TTY_RESTORED: &str = "line settings restored";
-/// Raw mode is only visible to the shell maki returns to.
+/// Raw mode is only visible to the shell nigiri returns to.
 const FROM_A_SHELL: &str = r#"before=$(stty -g)
 "$0" "$@"
 code=$?
@@ -64,9 +64,9 @@ fn a_prompt_is_answered_and_quitting_restores_the_terminal() {
     let home = isolated_home();
     let (base_url, requests) = serve(SCRIPT);
     let tui = Engine::new(
-        "maki".into(),
+        "nigiri".into(),
         Arc::new(Logger::disabled()),
-        home.path().join("maki.cast"),
+        home.path().join("nigiri.cast"),
     );
     let execute = |operation| {
         tui.execute(operation)
@@ -86,7 +86,7 @@ fn a_prompt_is_answered_and_quitting_restores_the_terminal() {
         args: vec![
             "-c".into(),
             FROM_A_SHELL.into(),
-            env!("CARGO_BIN_EXE_maki").into(),
+            env!("CARGO_BIN_EXE_nigiri").into(),
             "-m".into(),
             format!("anthropic/{MODEL}"),
         ],

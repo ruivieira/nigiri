@@ -41,7 +41,7 @@ Hover `copy` text button, the same one the plugin reader uses. No title bar, lan
 ## Components
 
 - Radii follow the site: 4px chips and keycaps, 6px sidebar items and buttons, 8px inputs, tables and callouts, 8px code panes, 10px cards, 12px the search modal.
-- Nav: the shared 44px bar, `maki / docs` crumb, `Docs` marked `aria-current`. Its border appears only once scrolled.
+- Nav: the shared 44px bar, `nigiri / docs` crumb, `Docs` marked `aria-current`. Its border appears only once scrolled.
 - Sidebar: on `--paper`, no border. Link text lines up with the nav logo. Active item: accent text on `--chip-bg`.
 - Toc: a 1px rail with a 2px accent marker on the active entry.
 - Inline code: plugins chip. `a code`: chip stripped, accent + underline.

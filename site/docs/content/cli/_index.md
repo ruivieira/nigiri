@@ -7,14 +7,14 @@ group = "Reference"
 
 # CLI
 
-`maki` without a subcommand starts the TUI. Subcommands cover auth, models, usage reports, MCP OAuth, updates, and a few debug helpers. Many flags only apply to one of three run paths: **TUI**, one-shot **`--print`**, or **SDK** (`--print --input-format stream-json`).
+`nigiri` without a subcommand starts the TUI. Subcommands cover auth, models, usage reports, MCP OAuth, updates, and a few debug helpers. Many flags only apply to one of three run paths: **TUI**, one-shot **`--print`**, or **SDK** (`--print --input-format stream-json`).
 
 ```bash
-maki [OPTIONS] [PROMPT]
-maki <COMMAND>
+nigiri [OPTIONS] [PROMPT]
+nigiri <COMMAND>
 ```
 
-A prompt argument or piped stdin becomes the first message in the TUI. With `--print`, Maki runs it without the TUI and exits when done. If you give both, Maki ignores stdin.
+A prompt argument or piped stdin becomes the first message in the TUI. With `--print`, Nigiri runs it without the TUI and exits when done. If you give both, Nigiri ignores stdin.
 
 ## Flags by run path
 
@@ -35,7 +35,7 @@ A prompt argument or piped stdin becomes the first message in the TUI. With `--p
 | `--permission-mode` | error | error | yes |
 | `--include-partial-messages` | no | no | yes |
 
-`no` means the flag is ignored. `error` means Maki exits before the run starts.
+`no` means the flag is ignored. `error` means Nigiri exits before the run starts.
 
 ### Shared flags (detail)
 
@@ -43,17 +43,17 @@ A prompt argument or piped stdin becomes the first message in the TUI. With `--p
 |------|-------------|
 | `-p`, `--print` | Non-interactive run. See [Headless Mode](/docs/headless/) |
 | `--image <PATH>` | Attach an image in `--print` mode (repeatable). Paths must be png, jpeg, gif, or webp |
-| `-m`, `--model <SPEC>` | Model as `provider/model-id`. Default: the last used model if it is still available, then `provider.default_model` from the config, then the first provider Maki finds |
+| `-m`, `--model <SPEC>` | Model as `provider/model-id`. Default: the last used model if it is still available, then `provider.default_model` from the config, then the first provider Nigiri finds |
 | `--verbose` | Add every message of the run to `--print --output-format json` |
 | `-c`, `--continue` | Resume the most recent session in this directory |
 | `-r`, `--resume [ID]` | Resume a session by ID, or pick one from a list when you give no ID (aliases: `-s`, `--session`). `--print` and `--fork-session` need the ID |
 | `--output-format <text\|json\|stream-json>` | Output shape for `--print` (default `text`) |
 | `--input-format <text\|stream-json>` | With `--print`, `stream-json` enters SDK mode |
-| `--no-commands` | Skip custom commands from `.maki/commands`, `.claude/commands`, etc. |
+| `--no-commands` | Skip custom commands from `.nigiri/commands`, `.claude/commands`, etc. |
 | `--no-plugins` | Skip user `init.lua` (global and project). Builtin plugins still load, so tools and the default keymap work |
 | `--no-jit` | Run plugin Lua on the interpreter with full debug info |
 | `--yolo` | Skip permission prompts on gated tools (alias: `--dangerously-skip-permissions`). Deny rules still apply |
-| `--trust` | Load the project's `.maki` config for this run without asking, recording no decision. See [Folder Trust](/docs/folder-trust/#containers-and-ci) |
+| `--trust` | Load the project's `.nigiri` config for this run without asking, recording no decision. See [Folder Trust](/docs/folder-trust/#containers-and-ci) |
 | `--exit-on-done` | Exit the TUI when the agent finishes, for automation. Waits for background tasks, up to `--background-timeout` |
 | `--background-timeout <SECS>` | How long a run waits for [background tasks](/docs/background-tasks/#headless-sdk-and-acp) after it ends, at most a week. Default: `600` with `--exit-on-done`, and no background tasks in `--print` and SDK mode. `0` turns them off in ACP too |
 | `--allowed-tools <LIST>` | Comma-separated [tool names](#tool-name-lists) to keep |
@@ -61,7 +61,7 @@ A prompt argument or piped stdin becomes the first message in the TUI. With `--p
 | `--session-id <ID>` | Store the session under an id you choose. Fails if the id is taken |
 | `--fork-session` | With `-c` or `-r <id>`, work on a copy and leave the original untouched. See [Sessions](/docs/headless/#sessions) |
 | `--max-turns <N>` | Cap agent turns (`--print` and SDK) |
-| `--max-budget-usd <USD>` | Stop once this run has spent this much, subagents included (`--print` and SDK). The request that crosses the cap still finishes. Spend from before a resume does not count, and neither do models Maki has no price for |
+| `--max-budget-usd <USD>` | Stop once this run has spent this much, subagents included (`--print` and SDK). The request that crosses the cap still finishes. Spend from before a resume does not count, and neither do models Nigiri has no price for |
 | `--system-prompt <TEXT>` | Replace the main agent's whole system prompt, project instructions included. Subagents keep their own |
 | `--append-system-prompt <TEXT>` | Add text to the end of the main agent's system prompt. Subagents do not get it, so put text they need in `AGENTS.local.md` |
 | `--permission-mode <MODE>` | SDK: `default`, `acceptEdits`, `plan`, or `bypassPermissions` |
@@ -71,7 +71,7 @@ A prompt argument or piped stdin becomes the first message in the TUI. With `--p
 
 - `-r <id>` in another directory moves the session there.
 - The system prompt flags are not stored, so pass them again. Other text, or none, rebuilds the prompt and [starts the cache over](/docs/context/#one-prompt-per-session).
-- In the TUI, prompts that were still queued wait in the input box until you press Enter. Their images are gone, so attach them again. With `--exit-on-done` Maki sends them itself.
+- In the TUI, prompts that were still queued wait in the input box until you press Enter. Their images are gone, so attach them again. With `--exit-on-done` Nigiri sends them itself.
 
 ### Tool name lists
 
@@ -96,53 +96,53 @@ If both `--yolo` and `--permission-mode` are set, the mode wins. An unknown mode
 
 ### Ignored Claude Code flags
 
-Maki accepts these flags so existing scripts keep running, but they do nothing: `--add-dir`, `--betas`, `--effort`, `--fallback-model`, `--include-hook-events`, `--json-schema`, `--max-thinking-tokens`, `--mcp-config`, `--setting-sources`, `--settings`, `--strict-mcp-config`, `--thinking`, `--thinking-display` and `--tools`. Only SDK mode prints a warning.
+Nigiri accepts these flags so existing scripts keep running, but they do nothing: `--add-dir`, `--betas`, `--effort`, `--fallback-model`, `--include-hook-events`, `--json-schema`, `--max-thinking-tokens`, `--mcp-config`, `--setting-sources`, `--settings`, `--strict-mcp-config`, `--thinking`, `--thinking-display` and `--tools`. Only SDK mode prints a warning.
 
 ## Subcommands
 
-### `maki auth`
+### `nigiri auth`
 
 ```bash
-maki auth login [provider]   # interactive picker if omitted
-maki auth logout <provider>
-maki auth status
+nigiri auth login [provider]   # interactive picker if omitted
+nigiri auth logout <provider>
+nigiri auth status
 ```
 
 `login` stores credentials under the state directory and can write plan / base URL choices into `providers.toml` (see [Configuration](/docs/configuration/#directory-layout) for the platform path). OpenAI and Copilot have dedicated flows, and other providers prompt for a key (and a plan when the provider has more than one). Custom providers can be created from the interactive picker.
 
 `status` shows each provider as configured (key on disk), env-only, or missing.
 
-### `maki models`
+### `nigiri models`
 
 ```bash
-maki models
-maki models --refresh    # refetch the models.dev catalog
+nigiri models
+nigiri models --refresh    # refetch the models.dev catalog
 ```
 
 Prints one spec per line, and warnings on stderr.
 
-Prices, context windows and the models of many providers come from the models.dev catalog, which Maki caches for 24 hours. `--refresh` fetches it again. If that fails, the list still prints from the old cache and the command exits non-zero.
+Prices, context windows and the models of many providers come from the models.dev catalog, which Nigiri caches for 24 hours. `--refresh` fetches it again. If that fails, the list still prints from the old cache and the command exits non-zero.
 
-### `maki session`
+### `nigiri session`
 
 ```bash
-maki session list            # sessions of this directory, newest first
-maki session list --global   # sessions from all projects
-maki session list --json     # JSON array for scripts
-maki session delete <id>     # asks first, -f skips
-maki session export <id>     # JSON transcript to stdout
-maki session import [FILE|-] # store a transcript, print the new id
+nigiri session list            # sessions of this directory, newest first
+nigiri session list --global   # sessions from all projects
+nigiri session list --json     # JSON array for scripts
+nigiri session delete <id>     # asks first, -f skips
+nigiri session export <id>     # JSON transcript to stdout
+nigiri session import [FILE|-] # store a transcript, print the new id
 ```
 
-Resume a listed session with `maki -r <id>`. In the TUI, `/sessions` (`Ctrl+P`) shows the same list, and `Ctrl+D` deletes.
+Resume a listed session with `nigiri -r <id>`. In the TUI, `/sessions` (`Ctrl+P`) shows the same list, and `Ctrl+D` deletes.
 
-`delete` also removes the session's archives. It fails while another maki has the session open. In a script, pass `-f`, because without a terminal to confirm on it refuses.
+`delete` also removes the session's archives. It fails while another nigiri has the session open. In a script, pass `-f`, because without a terminal to confirm on it refuses.
 
 #### Export and import
 
-`export` prints the session as one JSON document. If another maki has the session open, you get the last saved state. The document holds everything the model saw, tool output included, so check it for secrets before you share it.
+`export` prints the session as one JSON document. If another nigiri has the session open, you get the last saved state. The document holds everything the model saw, tool output included, so check it for secrets before you share it.
 
-`import` reads a document from a file, or from stdin when the file is omitted or `-`. It stores a new session in the current directory's project and prints only the new id on stdout, so `id=$(maki session import < file.json)` works.
+`import` reads a document from a file, or from stdin when the file is omitted or `-`. It stores a new session in the current directory's project and prints only the new id on stdout, so `id=$(nigiri session import < file.json)` works.
 
 On failure, `import` stores nothing and exits non-zero. The error names the place, such as `messages[12].content[2]`, counted from 0.
 
@@ -150,7 +150,7 @@ Only `messages` is required:
 
 | Field | Meaning |
 |-------|---------|
-| `messages` | The conversation, in the shape [`maki.session.messages`](/docs/lua-api/#maki-session-messages) returns |
+| `messages` | The conversation, in the shape [`nigiri.session.messages`](/docs/lua-api/#nigiri-session-messages) returns |
 | `format` | Version of the document format, currently `1` |
 | `model` | Model spec. Import does not check it. If it is missing or not available here, the session opens on the default model |
 | `mode` | `build` or `plan` |
@@ -171,23 +171,23 @@ Import does not take everything over:
 To continue a session on another machine, export it and import the file there:
 
 ```bash
-maki session export <id> > session.json
+nigiri session export <id> > session.json
 scp session.json server:
-ssh -t server 'cd ~/code/my-app && id=$(maki session import ~/session.json) && maki -r "$id"'
+ssh -t server 'cd ~/code/my-app && id=$(nigiri session import ~/session.json) && nigiri -r "$id"'
 ```
 
 The session gets a new id and belongs to the directory you import it in. Its next run tells the model the new working directory and date.
 
-A plugin can do the same with [`maki.session.export`](/docs/lua-api/#maki-session-export) and [`maki.session.new`](/docs/lua-api/#maki-session-new).
+A plugin can do the same with [`nigiri.session.export`](/docs/lua-api/#nigiri-session-export) and [`nigiri.session.new`](/docs/lua-api/#nigiri-session-new).
 
-### `maki usage`
+### `nigiri usage`
 
 ```bash
-maki usage                     # monthly table for the current project
-maki usage --by week --global  # weekly table across all projects
-maki usage --model sonnet      # only models whose spec contains "sonnet"
-maki usage --since 2026-10-01  # only usage from October on
-maki usage --json              # machine-readable JSON
+nigiri usage                     # monthly table for the current project
+nigiri usage --by week --global  # weekly table across all projects
+nigiri usage --model sonnet      # only models whose spec contains "sonnet"
+nigiri usage --since 2026-10-01  # only usage from October on
+nigiri usage --json              # machine-readable JSON
 ```
 
 Reports token usage and cost per model.
@@ -207,89 +207,89 @@ Models with no known price show `-` under COST. In the JSON output, `rows` holds
 
 Each model request counts toward the day it ran and the model it ran on, so one session can show up in several periods. Deleted sessions still count.
 
-Maki 0.8.2 and older did not record the date of each request. That usage counts toward the day its session started.
+Nigiri 0.8.2 and older did not record the date of each request. That usage counts toward the day its session started.
 
-### `maki mcp`
+### `nigiri mcp`
 
 ```bash
-maki mcp auth <server>     # OAuth for an HTTP MCP server
-maki mcp logout <server>   # drop stored tokens
+nigiri mcp auth <server>     # OAuth for an HTTP MCP server
+nigiri mcp logout <server>   # drop stored tokens
 ```
 
 Server names come from your [MCP config](/docs/mcp/). On a machine without a browser, `auth` prints a URL you open elsewhere and paste back.
 
-### `maki update` / `maki rollback`
+### `nigiri update` / `nigiri rollback`
 
 ```bash
-maki update            # install latest release
-maki update -y         # skip confirmation
-maki update --no-color
-maki rollback          # previous version
+nigiri update            # install latest release
+nigiri update -y         # skip confirmation
+nigiri update --no-color
+nigiri rollback          # previous version
 ```
 
 Uses the same install locations as the install scripts.
 
-Packagers can turn both commands off, along with the startup check for a new version, by setting `MAKI_DISABLE_UPDATE` at build time to anything but empty or `0`. They then exit with an error that points to the package manager.
+Packagers can turn both commands off, along with the startup check for a new version, by setting `NIGIRI_DISABLE_UPDATE` at build time to anything but empty or `0`. They then exit with an error that points to the package manager.
 
 ```bash
-MAKI_DISABLE_UPDATE=1 cargo build --release
+NIGIRI_DISABLE_UPDATE=1 cargo build --release
 ```
 
-### `maki acp`
+### `nigiri acp`
 
 ```bash
-maki acp
-maki acp -m anthropic/claude-sonnet-4-6
-maki acp --yolo
-maki --no-jit acp
-maki --append-system-prompt "..." acp
+nigiri acp
+nigiri acp -m anthropic/claude-sonnet-4-6
+nigiri acp --yolo
+nigiri --no-jit acp
+nigiri --append-system-prompt "..." acp
 ```
 
 Starts an [ACP](/docs/acp/) server on stdio for editors like Zed. Subcommand flags are only `-m` / `--model` and `--yolo`. Global flags like `--no-jit` must come before the subcommand.
 
-### `maki index`
+### `nigiri index`
 
 ```bash
-maki index path/to/file.rs
+nigiri index path/to/file.rs
 ```
 
 Runs the `index` tool on a file and prints the skeleton, so you can see what the agent will get before a session. Builtin plugins always load here, and `--no-plugins` only skips user `init.lua`.
 
-### `maki prompt`
+### `nigiri prompt`
 
 ```bash
-maki prompt                  # rendered system prompt (default: system variant)
-maki prompt research
-maki prompt general
-maki prompt --plan           # system prompt + plan-mode reminder (system only)
-maki prompt --tools          # tool definitions as JSON
-maki prompt --tools --names  # tool names only, one per line
-maki --append-system-prompt "..." prompt   # preview with appended text
+nigiri prompt                  # rendered system prompt (default: system variant)
+nigiri prompt research
+nigiri prompt general
+nigiri prompt --plan           # system prompt + plan-mode reminder (system only)
+nigiri prompt --tools          # tool definitions as JSON
+nigiri prompt --tools --names  # tool names only, one per line
+nigiri --append-system-prompt "..." prompt   # preview with appended text
 ```
 
 Debug helper for inspecting the prompt and tool surface the agent sees. `--plan` works only on the system variant. The system prompt flags also need the system variant, without `--tools`.
 
-### `maki migrate`
+### `nigiri migrate`
 
 ```bash
-maki migrate xdg
-maki migrate providers
+nigiri migrate xdg
+nigiri migrate providers
 ```
 
-`xdg` moves `~/.maki/` into the platform directories. Maki already does this on startup, so you only need it for a symlinked `~/.maki/` or to retry a move that failed. See [Configuration](/docs/configuration/#moving-from-maki).
+`xdg` moves `~/.nigiri/` into the platform directories. Nigiri already does this on startup, so you only need it for a symlinked `~/.nigiri/` or to retry a move that failed. See [Configuration](/docs/configuration/#moving-from-nigiri).
 
-`providers` lists the old provider scripts that no Lua plugin replaces yet, and prints a prompt that asks a coding agent to port them. The prompt goes to stdout, so `maki "$(maki migrate providers)"` starts maki on it. See [Migrating from provider scripts](/docs/providers/#migrating-from-provider-scripts).
+`providers` lists the old provider scripts that no Lua plugin replaces yet, and prints a prompt that asks a coding agent to port them. The prompt goes to stdout, so `nigiri "$(nigiri migrate providers)"` starts nigiri on it. See [Migrating from provider scripts](/docs/providers/#migrating-from-provider-scripts).
 
-### `maki trust`
+### `nigiri trust`
 
 ```bash
-maki trust add [PATH]
-maki trust add [PATH] --yes
-maki trust remove [PATH]
-maki trust list
+nigiri trust add [PATH]
+nigiri trust add [PATH] --yes
+nigiri trust remove [PATH]
+nigiri trust list
 ```
 
-Records whether a folder's `.maki` configuration may load. `PATH` defaults to
+Records whether a folder's `.nigiri` configuration may load. `PATH` defaults to
 the current directory, `--yes` skips the confirmation, and `list` shows trusted
 and rejected folders. See [Folder Trust](/docs/folder-trust/) for what is gated
 and for the `--trust` flag that grants trust for a single run.
@@ -298,20 +298,20 @@ and for the `--trust` flag that grants trust for a single run.
 
 ```bash
 # TUI on a project
-cd ~/code/my-app && maki
+cd ~/code/my-app && nigiri
 
 # One-shot with YOLO and a model pin
-maki -p --yolo -m anthropic/claude-sonnet-4-6 "summarize the architecture"
+nigiri -p --yolo -m anthropic/claude-sonnet-4-6 "summarize the architecture"
 
 # Resume yesterday's session
-maki --continue
+nigiri --continue
 
 # List models, then log in
-maki models
-maki auth login
+nigiri models
+nigiri auth login
 
 # Inspect tools without starting a session
-maki prompt --tools --names
+nigiri prompt --tools --names
 ```
 
 For JSON output, stdin prompts and the SDK wire format, see [Headless Mode](/docs/headless/).
@@ -320,13 +320,13 @@ For JSON output, stdin prompts and the SDK wire format, see [Headless Mode](/doc
 
 Some terminals can reopen your session after the terminal itself restarts. They need to support the [Program Resume Protocol](https://www.superlogical.com/rex/docs/build/program-resume) (OSC 7577). tmux, GNU screen and Zellij do not.
 
-Maki has nothing to configure. The terminal runs `maki -r <id>` in the same directory and keeps `--allowed-tools` and `--disallowed-tools`. All other flags are lost, so a session started with `--yolo` asks for permission again, and one with its own system prompt comes back with the default prompt.
+Nigiri has nothing to configure. The terminal runs `nigiri -r <id>` in the same directory and keeps `--allowed-tools` and `--disallowed-tools`. All other flags are lost, so a session started with `--yolo` asks for permission again, and one with its own system prompt comes back with the default prompt.
 
 Rex also needs a [resume rule](https://www.superlogical.com/rex/docs/customize/resume-rules) in its config:
 
 ```lua
-rex.set("resume.trust.maki", {
-  command = { "maki", "-r", rex.match.id },
+rex.set("resume.trust.nigiri", {
+  command = { "nigiri", "-r", rex.match.id },
   flags = {
     ["--allowed-tools"] = { "keep", values = 1 },
     ["--disallowed-tools"] = { "keep", values = 1 },
@@ -337,4 +337,4 @@ rex.set("resume.trust.maki", {
 })
 ```
 
-Rex does not resume a Maki that was started with a flag missing from this list, so add the ones you use as `"drop"`.
+Rex does not resume a Nigiri that was started with a flag missing from this list, so add the ones you use as `"drop"`.

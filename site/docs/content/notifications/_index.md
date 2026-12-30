@@ -7,7 +7,7 @@ group = "Reference"
 
 # Notifications
 
-Maki notifies you when a session finishes or needs your input, so you can work
+Nigiri notifies you when a session finishes or needs your input, so you can work
 in another window. This is on by default.
 
 A prompt that waits on you always notifies. That covers permissions, questions,
@@ -25,10 +25,10 @@ for a permission.
 
 ## Configuration
 
-Set `ui.notifications` in `~/.config/maki/init.lua`:
+Set `ui.notifications` in `~/.config/nigiri/init.lua`:
 
 ```lua
-maki.setup({
+nigiri.setup({
   ui = {
     notifications = "auto",
   },
@@ -37,10 +37,10 @@ maki.setup({
 
 | Value | Behavior |
 | --- | --- |
-| `auto` | A notification from your terminal if Maki knows it supports them, the bell otherwise. |
+| `auto` | A notification from your terminal if Nigiri knows it supports them, the bell otherwise. |
 | `osc9` | Always a notification from your terminal, sent as OSC 9. |
 | `bell` | Always the terminal bell. Your terminal decides if that is a sound or a visual alert. |
-| `notify` | A desktop notification from the machine that runs Maki, so it does not reach you over SSH. Linux needs a D-Bus session bus. |
+| `notify` | A desktop notification from the machine that runs Nigiri, so it does not reach you over SSH. Linux needs a D-Bus session bus. |
 | `off` | No notifications. |
 
 What `auto` does in each terminal:
@@ -57,7 +57,7 @@ set `osc9`.
 
 ## Program status
 
-Maki also reports its state to the terminal with the
+Nigiri also reports its state to the terminal with the
 [Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status)
 (OSC 7501). A supported terminal can show it next to the tab, so you can see
 which tab waits on you. Other terminals ignore it.
@@ -70,8 +70,8 @@ which tab waits on you. Other terminals ignore it.
 | `done` | The last turn finished. |
 | `error` | The last turn stopped with an error. |
 
-With several sessions open, Maki reports the most urgent one. The status clears
-when Maki exits. With `--exit-on-done` the final `done` or `error` stays.
+With several sessions open, Nigiri reports the most urgent one. The status clears
+when Nigiri exits. With `--exit-on-done` the final `done` or `error` stays.
 
 Set `ui.program_status = false` to turn it off.
 
@@ -88,7 +88,7 @@ Without `allow-passthrough`, tmux drops notifications and the program status.
 The value `on` is not enough, because tmux then drops them while you are in
 another tmux window.
 
-`focus-events` tells Maki whether you are watching.
+`focus-events` tells Nigiri whether you are watching.
 
 ## Other terminal multiplexers
 
@@ -102,6 +102,6 @@ set `bell` there.
 [Herdr](https://herdr.dev) passes on the bell, so `auto` uses it there. `osc9`
 shows nothing inside Herdr.
 
-Herdr also plays its own sound when a Maki pane is blocked or done, so you can
+Herdr also plays its own sound when a Nigiri pane is blocked or done, so you can
 hear two alerts. Set `off` to leave alerts to Herdr, or keep `bell` if you want
 the terminal window flagged too.

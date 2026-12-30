@@ -14,7 +14,7 @@ function M.parse_frontmatter(content)
   end
   local yaml_str = rest:sub(1, end_pos)
   local body = rest:sub(end_pos + 4):match("^%s*(.-)%s*$")
-  local fm, _ = maki.yaml.decode(yaml_str)
+  local fm, _ = nigiri.yaml.decode(yaml_str)
   if type(fm) ~= "table" then
     fm = {}
   end
@@ -26,6 +26,23 @@ function M.skill_fields(fm, fallback_name)
   local name = type(fm.name) == "string" and fm.name or fallback_name
   local description = type(fm.description) == "string" and fm.description or ""
   return name, description
+end
+
+-- Tags and prerequisites are user frontmatter; only string entries survive.
+function M.string_list(value)
+  if type(value) == "string" then
+    return { value }
+  end
+  local out = {}
+  if type(value) ~= "table" then
+    return out
+  end
+  for _, item in ipairs(value) do
+    if type(item) == "string" then
+      out[#out + 1] = item
+    end
+  end
+  return out
 end
 
 function M.build_skill_list(skills)
@@ -52,7 +69,7 @@ end
 -- this text, live and on restore.
 function M.format_output(location, content)
   local lines = { location }
-  for i, line in ipairs(maki.split(content, "\n")) do
+  for i, line in ipairs(nigiri.split(content, "\n")) do
     lines[i + 1] = string.format(LINE_FMT, i, line)
   end
   return table.concat(lines, "\n")
@@ -64,7 +81,7 @@ function M.parse_output(output)
     return nil
   end
   local lines = {}
-  for i, line in ipairs(maki.split(rest, "\n")) do
+  for i, line in ipairs(nigiri.split(rest, "\n")) do
     lines[i] = line:match(LINE_PAT)
     if not lines[i] then
       return nil

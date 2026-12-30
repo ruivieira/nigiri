@@ -5,8 +5,8 @@
 
 local Picker = require("thinking_picker")
 
--- Mirrors THINKING_UNSUPPORTED_MSG in maki-ui, which is also what
--- `maki.model.set` answers on a model without thinking support.
+-- Mirrors THINKING_UNSUPPORTED_MSG in nigiri-ui, which is also what
+-- `nigiri.model.set` answers on a model without thinking support.
 local UNSUPPORTED = "Thinking requires a model that supports it"
 local FLASH_PREFIX = "Thinking: "
 local TITLE_PREFIX = " Thinking · "
@@ -24,32 +24,32 @@ local M = {}
 local open_win = nil
 
 local function title_for(id, width)
-  local room = width - maki.ui.display_width(TITLE_PREFIX) - 1
-  return TITLE_PREFIX .. maki.ui.truncate_text(id, room).head .. " "
+  local room = width - nigiri.ui.display_width(TITLE_PREFIX) - 1
+  return TITLE_PREFIX .. nigiri.ui.truncate_text(id, room).head .. " "
 end
 
 function M.set(value)
-  local model, err = maki.model.set({ thinking = value })
-  maki.ui.flash(err or (FLASH_PREFIX .. model.thinking_shown))
+  local model, err = nigiri.model.set({ thinking = value })
+  nigiri.ui.flash(err or (FLASH_PREFIX .. model.thinking_shown))
 end
 
 -- At either end, or on a mode, nothing is sent: the flash says where the
 -- session already is.
 function M.step(delta)
-  local model, err = maki.model.get()
+  local model, err = nigiri.model.get()
   if err then
-    maki.ui.flash(err)
+    nigiri.ui.flash(err)
     return
   end
   if #model.thinking_options == 0 then
-    maki.ui.flash(UNSUPPORTED)
+    nigiri.ui.flash(UNSUPPORTED)
     return
   end
   local value = Picker.step(model, delta)
   if value then
     M.set(value)
   else
-    maki.ui.flash(FLASH_PREFIX .. model.thinking_shown)
+    nigiri.ui.flash(FLASH_PREFIX .. model.thinking_shown)
   end
 end
 
@@ -57,22 +57,22 @@ function M.open()
   if open_win then
     return
   end
-  local model, err = maki.model.get()
+  local model, err = nigiri.model.get()
   if err then
-    maki.ui.flash(err)
+    nigiri.ui.flash(err)
     return
   end
   -- The ladder is empty exactly when the model cannot think, so this one check
   -- covers both.
   if #model.thinking_options == 0 then
-    maki.ui.flash(UNSUPPORTED)
+    nigiri.ui.flash(UNSUPPORTED)
     return
   end
 
   local state = Picker.new(model)
-  local width = math.min(WIDTH, maki.ui.terminal_size().cols - MARGIN)
-  local buf = maki.ui.buf({ scratch = true })
-  local win = maki.ui.open_win(buf, {
+  local width = math.min(WIDTH, nigiri.ui.terminal_size().cols - MARGIN)
+  local buf = nigiri.ui.buf({ scratch = true })
+  local win = nigiri.ui.open_win(buf, {
     title = title_for(model.id, width),
     width = width,
     height = #state.rows + CHROME,

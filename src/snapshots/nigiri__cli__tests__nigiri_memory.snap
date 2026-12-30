@@ -1,0 +1,19 @@
+---
+source: src/cli.rs
+expression: command.render_long_help()
+---
+Inspect and edit durable memory facts
+
+Usage: nigiri memory <COMMAND>
+
+Commands:
+  list    List facts for the current project and user
+  show    Show one fact by id
+  search  Search memory facts
+  delete  Delete one fact by id
+  reset   Delete every fact in a scope
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help
+          Print help

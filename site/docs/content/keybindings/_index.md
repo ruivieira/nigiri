@@ -102,7 +102,7 @@ Some pickers add extra bindings on top of the defaults:
 
 ## Plugins
 
-Built-in plugins register these themselves, and your own plugins can add more with `maki.keymap.set`:
+Built-in plugins register these themselves, and your own plugins can add more with `nigiri.keymap.set`:
 
 | Key | Action |
 |-----|--------|
@@ -120,11 +120,11 @@ Child contexts inherit their parent's bindings and add their own.
 
 ## Overriding Keybindings
 
-Rebind a single key from your `init.lua` with [`maki.keymap.set`](/docs/lua-api/#maki-keymap-set). To move a built-in to another key, call its [action](/docs/lua-api/#maki-ui-action). This opens the file picker on `Alt+S`, for terminals that take `Ctrl+S`:
+Rebind a single key from your `init.lua` with [`nigiri.keymap.set`](/docs/lua-api/#nigiri-keymap-set). To move a built-in to another key, call its [action](/docs/lua-api/#nigiri-ui-action). This opens the file picker on `Alt+S`, for terminals that take `Ctrl+S`:
 
 ```lua
-maki.keymap.set({ "n", "i" }, "<M-s>", function()
-  maki.ui.action("file_picker")
+nigiri.keymap.set({ "n", "i" }, "<M-s>", function()
+  nigiri.ui.action("file_picker")
 end)
 ```
 
@@ -146,28 +146,28 @@ Older versions fired `"n"` bindings while you typed in the chat input. Now they 
 
 ```lua
 -- Before:
-maki.keymap.set("n", "<M-n>", open_notes)
+nigiri.keymap.set("n", "<M-n>", open_notes)
 -- After:
-maki.keymap.set({ "n", "i" }, "<M-n>", open_notes)
+nigiri.keymap.set({ "n", "i" }, "<M-n>", open_notes)
 ```
 
 At startup, the status bar warns about a plugin or `init.lua` that binds a key in `"n"` alone. One that also binds a key in `"i"`, like a vim mode, handles modes itself and gets no warning.
 
 ### Composing keys
 
-`Tab` switches between plan and build. To make it accept a file completion first while the completion menu is open, bind it in your `init.lua` and try each [action](/docs/lua-api/#maki-ui-action) in turn. `ev.fallback()` hands the key back to Maki when none of them took it:
+`Tab` switches between plan and build. To make it accept a file completion first while the completion menu is open, bind it in your `init.lua` and try each [action](/docs/lua-api/#nigiri-ui-action) in turn. `ev.fallback()` hands the key back to Nigiri when none of them took it:
 
 ```lua
-maki.keymap.set("i", "<Tab>", function(ev)
-  if maki.ui.action("completion.accept") then return end
-  if maki.ui.action("ghost.accept") then return end
+nigiri.keymap.set("i", "<Tab>", function(ev)
+  if nigiri.ui.action("completion.accept") then return end
+  if nigiri.ui.action("ghost.accept") then return end
   ev.fallback()
 end)
 ```
 
 `ghost.accept` stands for another plugin's action. An action returns `true` when it handled the key. If its plugin is not installed or is disabled, it returns `nil` and the binding moves on.
 
-`completion.accept` writes file paths into the input, so calling it needs `fs_read`, `input` and `session_read` in `~/.config/maki/plugin.toml` (see [plugin permissions](/docs/lua-api/#plugin-permissions)):
+`completion.accept` writes file paths into the input, so calling it needs `fs_read`, `input` and `session_read` in `~/.config/nigiri/plugin.toml` (see [plugin permissions](/docs/lua-api/#plugin-permissions)):
 
 ```toml
 [permissions]
@@ -180,10 +180,10 @@ Without them the action returns `nil`, `Tab` switches between plan and build, an
 
 ### Recovering from a bad keymap
 
-If an override leaves Maki stuck (a modal that does not close, a plugin that throws on load), boot without user `init.lua`:
+If an override leaves Nigiri stuck (a modal that does not close, a plugin that throws on load), boot without user `init.lua`:
 
 ```bash
-maki --no-plugins
+nigiri --no-plugins
 ```
 
 Skips user `init.lua` files (global and project) but keeps the Lua host and builtin plugins running, so tools still work. Custom commands and skills still load, and the project permission rules and env file follow [folder trust](/docs/folder-trust/).

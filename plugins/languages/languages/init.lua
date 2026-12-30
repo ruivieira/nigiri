@@ -76,7 +76,7 @@ end
 
 -- The factory for {lang} once its grammar is loaded, or why it could not be.
 local function entry(lang)
-  local ok, err = maki.treesitter.language.add((parser_and_module(lang)))
+  local ok, err = nigiri.treesitter.language.add((parser_and_module(lang)))
   if not ok then
     return err
   end

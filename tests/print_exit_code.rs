@@ -2,8 +2,8 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
-use maki_providers::test_support::{Canned, isolated_home, serve};
-use maki_storage::paths;
+use nigiri_providers::test_support::{Canned, isolated_home, serve};
+use nigiri_storage::paths;
 
 /// A 400, which no provider retries.
 const REFUSED: Canned = Canned::json(
@@ -14,7 +14,7 @@ const FAILED_RUN: i32 = 1;
 
 fn refused_run(home: &Path) -> Output {
     let (base_url, _requests) = serve(&[REFUSED]);
-    Command::new(env!("CARGO_BIN_EXE_maki"))
+    Command::new(env!("CARGO_BIN_EXE_nigiri"))
         .args(["-p", "--no-plugins", "--output-format", "json"])
         .args(["-m", "anthropic/claude-haiku-5-5", "hi"])
         .current_dir(home)

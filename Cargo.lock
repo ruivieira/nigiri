@@ -315,30 +315,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "async-broadcast"
-version = "0.7.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "435a87a52755b8f27fcf321ac4f04b2802e337c8c4872923137471ec39c37532"
-dependencies = [
- "event-listener",
- "event-listener-strategy",
- "futures-core",
- "pin-project-lite",
-]
-
-[[package]]
-name = "async-channel"
-version = "2.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "924ed96dd52d1b75e9c1a3e6275715fd320f5f9439fb5a4a11fa51f4221158d2"
-dependencies = [
- "concurrent-queue",
- "event-listener-strategy",
- "futures-core",
- "pin-project-lite",
-]
-
-[[package]]
 name = "async-compression"
 version = "0.4.54"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -349,102 +325,6 @@ dependencies = [
  "pin-project-lite",
  "tokio",
 ]
-
-[[package]]
-name = "async-executor"
-version = "1.14.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f426a31126c735126297bc5ea7a521263c9faff4f63ca415267ee625651c4f37"
-dependencies = [
- "async-task",
- "concurrent-queue",
- "fastrand",
- "futures-lite",
- "pin-project-lite",
- "slab",
-]
-
-[[package]]
-name = "async-io"
-version = "2.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "456b8a8feb6f42d237746d4b3e9a178494627745c3c56c6ea55d92ba50d026fc"
-dependencies = [
- "autocfg",
- "cfg-if",
- "concurrent-queue",
- "futures-io",
- "futures-lite",
- "parking",
- "polling",
- "rustix 1.1.6",
- "slab",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "async-lock"
-version = "3.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0876700b0d007ad25d5508865a4259c3af9af6d296bf663a0d586d0bc3369f6f"
-dependencies = [
- "event-listener",
- "event-listener-strategy",
- "pin-project-lite",
-]
-
-[[package]]
-name = "async-process"
-version = "2.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fc50921ec0055cdd8a16de48773bfeec5c972598674347252c0399676be7da75"
-dependencies = [
- "async-channel",
- "async-io",
- "async-lock",
- "async-signal",
- "async-task",
- "blocking",
- "cfg-if",
- "event-listener",
- "futures-lite",
- "rustix 1.1.6",
-]
-
-[[package]]
-name = "async-recursion"
-version = "1.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4f8abc12baad266b1c8cec146854c195b5864b4221d4b2ca7296a7ae82d9e451"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 3.0.10",
-]
-
-[[package]]
-name = "async-signal"
-version = "0.2.14"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "52b5aaafa020cf5053a01f2a60e8ff5dccf550f0f77ec54a4e47285ac2bab485"
-dependencies = [
- "async-io",
- "async-lock",
- "atomic-waker",
- "cfg-if",
- "futures-core",
- "futures-io",
- "rustix 1.1.6",
- "signal-hook-registry",
- "slab",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "async-task"
-version = "4.7.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8b75356056920673b02621b35afd0f7dda9306d03c79a30f5c56c44cf256e3de"
 
 [[package]]
 name = "async-trait"
@@ -1072,19 +952,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cdeb9d870516001442e364c5220d3574d2da8dc765554b4a617230d33fa58ef5"
 dependencies = [
  "objc2",
-]
-
-[[package]]
-name = "blocking"
-version = "1.7.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a70e4329df6cb94385eed412ec92375c3cdd8a6e502493d1229b6414e4036dfa"
-dependencies = [
- "async-channel",
- "async-task",
- "futures-io",
- "futures-lite",
- "piper",
 ]
 
 [[package]]
@@ -2210,27 +2077,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "66b7e2430c6dff6a955451e2cfc438f09cea1965a9d6f87f7e3b90decc014099"
 
 [[package]]
-name = "enumflags2"
-version = "0.7.12"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1027f7680c853e056ebcec683615fb6fbbc07dbaa13b4d5d9442b146ded4ecef"
-dependencies = [
- "enumflags2_derive",
- "serde",
-]
-
-[[package]]
-name = "enumflags2_derive"
-version = "0.7.12"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "67c78a4d8fdf9953a5c9d458f9efe940fd97a0cab0941c075a813ac594733827"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
 name = "equivalent"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2283,23 +2129,17 @@ dependencies = [
 ]
 
 [[package]]
-name = "event-listener"
-version = "5.4.2"
+name = "event-memory"
+version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5a23add41df1562121a9393cb065eab5146a1242410f23a644851e90cfd669d2"
+checksum = "d28838b188825ef3f6fe3c5241fad73a9c5e101223247886557562173f450b1d"
 dependencies = [
- "parking",
- "pin-project-lite",
-]
-
-[[package]]
-name = "event-listener-strategy"
-version = "0.5.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8be9f3dfaaffdae2972880079a491a1a8bb7cbed0b8dd7a347f668b4150a3b93"
-dependencies = [
- "event-listener",
- "pin-project-lite",
+ "jiff 1.1.0",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -2312,6 +2152,18 @@ dependencies = [
  "indenter",
  "once_cell",
 ]
+
+[[package]]
+name = "fallible-iterator"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2acce4a10f12dc2fb14a218589d4f1f62ef011b2d0cc4b3cb1bba8e94da14649"
+
+[[package]]
+name = "fallible-streaming-iterator"
+version = "0.1.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a"
 
 [[package]]
 name = "fancy-regex"
@@ -2820,6 +2672,15 @@ dependencies = [
  "foldhash 0.2.0",
  "serde",
  "serde_core",
+]
+
+[[package]]
+name = "hashlink"
+version = "0.12.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8fe4badf6aa94b0c8888a01da97c6c5b5757556ca683880f3bc77ff3ca3d2aae"
+dependencies = [
+ "hashbrown 0.17.2",
 ]
 
 [[package]]
@@ -3646,18 +3507,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "keyring"
-version = "4.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2270074a3d26bcac93c1dc5d2845eb4c089e8d761ccf6e0ea266a16004640627"
-dependencies = [
- "apple-native-keyring-store",
- "keyring-core",
- "windows-native-keyring-store",
- "zbus-secret-service-keyring-store",
-]
-
-[[package]]
 name = "keyring-core"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3748,6 +3597,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "61ff90caf6077a803a240f62fdbe88645a890bbca49ef8174c3cb0404362171d"
 dependencies = [
  "libc",
+]
+
+[[package]]
+name = "libsqlite3-sys"
+version = "0.39.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "14a5f01b87b92705d07b433c06f96cbc764637d81a0bffb5734ce17cf0f9a2b3"
+dependencies = [
+ "cc",
+ "pkg-config",
+ "vcpkg",
 ]
 
 [[package]]
@@ -3851,421 +3711,6 @@ name = "mach2"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dae608c151f68243f2b000364e1f7b186d9c29845f7d2d85bd31b9ad77ad552b"
-
-[[package]]
-name = "maki"
-version = "0.8.3"
-dependencies = [
- "clap",
- "color-eyre",
- "futures",
- "insta",
- "jiff 1.1.0",
- "libc",
- "maki-acp",
- "maki-agent",
- "maki-config",
- "maki-lua",
- "maki-otel",
- "maki-providers",
- "maki-storage",
- "maki-ui",
- "reqwest",
- "rustix 1.1.6",
- "serde",
- "serde_json",
- "tempfile",
- "test-case",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "tui-test-rs",
- "unicode-width",
- "uuid",
-]
-
-[[package]]
-name = "maki-acp"
-version = "0.8.3"
-dependencies = [
- "agent-client-protocol-schema",
- "color-eyre",
- "futures",
- "insta",
- "jiff 1.1.0",
- "maki-agent",
- "maki-config",
- "maki-otel",
- "maki-providers",
- "maki-storage",
- "serde",
- "serde_json",
- "tempfile",
- "test-case",
- "tokio",
- "tokio-util",
- "tracing",
-]
-
-[[package]]
-name = "maki-agent"
-version = "0.8.3"
-dependencies = [
- "arc-swap",
- "async-trait",
- "bitflags 2.13.2",
- "futures",
- "grep-regex",
- "grep-searcher",
- "ignore",
- "jiff 1.1.0",
- "maki-config",
- "maki-otel",
- "maki-providers",
- "maki-storage",
- "nucleo-matcher",
- "oauth2",
- "rcgen",
- "regex",
- "reqwest",
- "rmcp",
- "rustix 1.1.6",
- "serde",
- "serde-saphyr",
- "serde_json",
- "serde_path_to_error",
- "sha2 0.11.3",
- "similar 3.2.1",
- "strum",
- "tempfile",
- "test-case",
- "thiserror 2.0.21",
- "tokio",
- "tokio-rustls",
- "tokio-util",
- "toml 1.2.3+spec-1.1.0",
- "toml_edit",
- "tracing",
- "unicode-segmentation",
- "url",
-]
-
-[[package]]
-name = "maki-config"
-version = "0.8.3"
-dependencies = [
- "arc-swap",
- "dotenvy",
- "globset",
- "inventory",
- "maki-config-macro",
- "maki-storage",
- "serde",
- "serde_json",
- "strum",
- "tempfile",
- "test-case",
- "thiserror 2.0.21",
- "toml 1.2.3+spec-1.1.0",
- "toml_edit",
- "tracing",
-]
-
-[[package]]
-name = "maki-config-macro"
-version = "0.8.3"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 3.0.10",
-]
-
-[[package]]
-name = "maki-docgen"
-version = "0.8.3"
-dependencies = [
- "maki-agent",
- "maki-config",
- "maki-lua",
- "maki-providers",
- "maki-ui",
- "regex",
- "serde_json",
- "test-case",
- "tokio",
-]
-
-[[package]]
-name = "maki-highlight"
-version = "0.8.3"
-dependencies = [
- "arc-swap",
- "serde_json",
- "syntect",
- "test-case",
- "tokio",
- "tracing",
- "two-face",
-]
-
-[[package]]
-name = "maki-interpreter"
-version = "0.8.3"
-dependencies = [
- "getrandom 0.4.3",
- "monty",
- "monty-types",
- "serde_json",
- "tempfile",
- "test-case",
- "thiserror 2.0.21",
- "tracing",
-]
-
-[[package]]
-name = "maki-lua"
-version = "0.8.3"
-dependencies = [
- "arc-swap",
- "base64 0.23.1",
- "criterion",
- "crossterm",
- "fastrand",
- "futures",
- "htmd",
- "image",
- "include_dir",
- "insta",
- "jiff 1.1.0",
- "jsonschema",
- "maki-agent",
- "maki-config",
- "maki-highlight",
- "maki-interpreter",
- "maki-lua-macro",
- "maki-markdown",
- "maki-pack",
- "maki-providers",
- "maki-storage",
- "mlua",
- "nucleo-matcher",
- "pin-project-lite",
- "regex",
- "reqwest",
- "rustix 1.1.6",
- "semver",
- "serde",
- "serde-saphyr",
- "serde-value",
- "serde_json",
- "sha2 0.11.3",
- "shell-words",
- "socket2",
- "strum",
- "tempfile",
- "test-case",
- "thiserror 2.0.21",
- "tokio",
- "tokio-util",
- "toml 1.2.3+spec-1.1.0",
- "tracing",
- "tree-sitter",
- "tree-sitter-bash",
- "tree-sitter-c",
- "tree-sitter-c-sharp",
- "tree-sitter-cpp",
- "tree-sitter-go",
- "tree-sitter-java",
- "tree-sitter-javascript",
- "tree-sitter-json",
- "tree-sitter-language",
- "tree-sitter-lua",
- "tree-sitter-md",
- "tree-sitter-php",
- "tree-sitter-python",
- "tree-sitter-rust",
- "tree-sitter-toml-ng",
- "tree-sitter-typescript",
- "tree-sitter-yaml",
- "unicode-segmentation",
- "unicode-width",
- "url",
- "wasmparser",
- "wasmtime",
- "zstd",
-]
-
-[[package]]
-name = "maki-lua-macro"
-version = "0.8.3"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 3.0.10",
-]
-
-[[package]]
-name = "maki-markdown"
-version = "0.8.3"
-dependencies = [
- "fastrand",
- "maki-highlight",
- "syntect",
- "test-case",
- "unicode-segmentation",
- "unicode-width",
-]
-
-[[package]]
-name = "maki-otel"
-version = "0.8.3"
-dependencies = [
- "http",
- "maki-config",
- "opentelemetry",
- "opentelemetry-otlp",
- "opentelemetry-proto",
- "opentelemetry_sdk",
- "percent-encoding",
- "serde_json",
- "test-case",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "maki-pack"
-version = "0.8.3"
-dependencies = [
- "maki-storage",
- "serde",
- "serde_json",
- "tempfile",
- "test-case",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "maki-providers"
-version = "0.8.3"
-dependencies = [
- "arc-swap",
- "aws-config",
- "aws-credential-types",
- "aws-sigv4",
- "base64 0.23.1",
- "bytes",
- "fastrand",
- "futures",
- "getrandom 0.4.3",
- "image",
- "indexmap 2.14.2",
- "insta",
- "inventory",
- "jiff 1.1.0",
- "keyring",
- "maki-config",
- "maki-storage",
- "percent-encoding",
- "rcgen",
- "reqwest",
- "rustls",
- "rustls-native-certs",
- "rustls-platform-verifier",
- "rustls-webpki",
- "serde",
- "serde-saphyr",
- "serde_json",
- "sha2 0.11.3",
- "sse-stream 0.3.0",
- "strum",
- "tempfile",
- "test-case",
- "thiserror 2.0.21",
- "tokio",
- "toml 1.2.3+spec-1.1.0",
- "tracing",
- "tracing-subscriber",
- "url",
- "webbrowser",
-]
-
-[[package]]
-name = "maki-storage"
-version = "0.8.3"
-dependencies = [
- "arc-swap",
- "bs58",
- "etcetera",
- "futures",
- "getrandom 0.4.3",
- "insta",
- "reqwest",
- "serde",
- "serde_json",
- "tempfile",
- "test-case",
- "thiserror 2.0.21",
- "tokio",
- "tokio-util",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "maki-ui"
-version = "0.8.3"
-dependencies = [
- "arboard",
- "arc-swap",
- "base64 0.23.1",
- "color-eyre",
- "criterion",
- "crossterm",
- "fastrand",
- "futures",
- "getrandom 0.4.3",
- "image",
- "insta",
- "jiff 1.1.0",
- "libc",
- "maki-agent",
- "maki-config",
- "maki-highlight",
- "maki-lua",
- "maki-markdown",
- "maki-otel",
- "maki-providers",
- "maki-storage",
- "notify",
- "notify-rust",
- "nucleo",
- "nucleo-matcher",
- "ratatui",
- "ratatui-image",
- "rustix 1.1.6",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "shell-words",
- "strum",
- "syntect",
- "tempfile",
- "termini",
- "test-case",
- "tokio",
- "tokio-util",
- "toml 1.2.3+spec-1.1.0",
- "tracing",
- "tui-test-rs",
- "unicode-segmentation",
- "unicode-width",
- "windows-sys 0.101.0",
-]
 
 [[package]]
 name = "manyhow"
@@ -4558,6 +4003,462 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
+name = "nigiri"
+version = "0.0.3"
+dependencies = [
+ "clap",
+ "color-eyre",
+ "futures",
+ "insta",
+ "jiff 1.1.0",
+ "libc",
+ "nigiri-acp",
+ "nigiri-agent",
+ "nigiri-config",
+ "nigiri-lua",
+ "nigiri-otel",
+ "nigiri-providers",
+ "nigiri-storage",
+ "nigiri-ui",
+ "reqwest",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "test-case",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "tui-test-rs",
+ "unicode-width",
+ "uuid",
+]
+
+[[package]]
+name = "nigiri-acp"
+version = "0.0.3"
+dependencies = [
+ "agent-client-protocol-schema",
+ "color-eyre",
+ "futures",
+ "insta",
+ "jiff 1.1.0",
+ "nigiri-agent",
+ "nigiri-config",
+ "nigiri-otel",
+ "nigiri-providers",
+ "nigiri-storage",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "test-case",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
+name = "nigiri-agent"
+version = "0.0.3"
+dependencies = [
+ "arc-swap",
+ "async-trait",
+ "bitflags 2.13.2",
+ "futures",
+ "grep-regex",
+ "grep-searcher",
+ "ignore",
+ "jiff 1.1.0",
+ "nigiri-config",
+ "nigiri-otel",
+ "nigiri-providers",
+ "nigiri-storage",
+ "nucleo-matcher",
+ "oauth2",
+ "rcgen",
+ "regex",
+ "reqwest",
+ "rmcp",
+ "rustix 1.1.6",
+ "serde",
+ "serde-saphyr",
+ "serde_json",
+ "serde_path_to_error",
+ "sha2 0.11.3",
+ "similar 3.2.1",
+ "strum",
+ "tempfile",
+ "test-case",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "tokio-util",
+ "toml 1.2.3+spec-1.1.0",
+ "toml_edit",
+ "toon-format",
+ "tracing",
+ "unicode-segmentation",
+ "url",
+]
+
+[[package]]
+name = "nigiri-config"
+version = "0.0.3"
+dependencies = [
+ "arc-swap",
+ "dotenvy",
+ "globset",
+ "inventory",
+ "nigiri-config-macro",
+ "nigiri-storage",
+ "serde",
+ "serde_json",
+ "strum",
+ "tempfile",
+ "test-case",
+ "thiserror 2.0.21",
+ "toml 1.2.3+spec-1.1.0",
+ "toml_edit",
+ "tracing",
+]
+
+[[package]]
+name = "nigiri-config-macro"
+version = "0.0.3"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
+name = "nigiri-db"
+version = "0.0.3"
+dependencies = [
+ "rusqlite",
+ "tempfile",
+ "test-case",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "nigiri-docgen"
+version = "0.0.3"
+dependencies = [
+ "nigiri-agent",
+ "nigiri-config",
+ "nigiri-lua",
+ "nigiri-providers",
+ "nigiri-ui",
+ "regex",
+ "serde_json",
+ "test-case",
+ "tokio",
+]
+
+[[package]]
+name = "nigiri-highlight"
+version = "0.0.3"
+dependencies = [
+ "arc-swap",
+ "serde_json",
+ "syntect",
+ "test-case",
+ "tokio",
+ "tracing",
+ "two-face",
+]
+
+[[package]]
+name = "nigiri-interpreter"
+version = "0.0.3"
+dependencies = [
+ "getrandom 0.4.3",
+ "monty",
+ "monty-types",
+ "serde_json",
+ "tempfile",
+ "test-case",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "nigiri-lua"
+version = "0.0.3"
+dependencies = [
+ "arc-swap",
+ "base64 0.23.1",
+ "criterion",
+ "crossterm",
+ "fastrand",
+ "futures",
+ "htmd",
+ "image",
+ "include_dir",
+ "insta",
+ "jiff 1.1.0",
+ "jsonschema",
+ "mlua",
+ "nigiri-agent",
+ "nigiri-config",
+ "nigiri-db",
+ "nigiri-highlight",
+ "nigiri-interpreter",
+ "nigiri-lua-macro",
+ "nigiri-markdown",
+ "nigiri-pack",
+ "nigiri-providers",
+ "nigiri-script",
+ "nigiri-storage",
+ "nucleo-matcher",
+ "pin-project-lite",
+ "regex",
+ "reqwest",
+ "rustix 1.1.6",
+ "semver",
+ "serde",
+ "serde-saphyr",
+ "serde-value",
+ "serde_json",
+ "sha2 0.11.3",
+ "shell-words",
+ "skill-engine",
+ "socket2",
+ "strum",
+ "taskchampion",
+ "tempfile",
+ "test-case",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "toml 1.2.3+spec-1.1.0",
+ "tracing",
+ "tree-sitter",
+ "tree-sitter-bash",
+ "tree-sitter-c",
+ "tree-sitter-c-sharp",
+ "tree-sitter-cpp",
+ "tree-sitter-go",
+ "tree-sitter-java",
+ "tree-sitter-javascript",
+ "tree-sitter-json",
+ "tree-sitter-language",
+ "tree-sitter-lua",
+ "tree-sitter-md",
+ "tree-sitter-php",
+ "tree-sitter-python",
+ "tree-sitter-rust",
+ "tree-sitter-toml-ng",
+ "tree-sitter-typescript",
+ "tree-sitter-yaml",
+ "unicode-segmentation",
+ "unicode-width",
+ "url",
+ "wasmparser",
+ "wasmtime",
+ "zstd",
+]
+
+[[package]]
+name = "nigiri-lua-macro"
+version = "0.0.3"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
+name = "nigiri-markdown"
+version = "0.0.3"
+dependencies = [
+ "fastrand",
+ "nigiri-highlight",
+ "syntect",
+ "test-case",
+ "unicode-segmentation",
+ "unicode-width",
+]
+
+[[package]]
+name = "nigiri-otel"
+version = "0.0.3"
+dependencies = [
+ "http",
+ "nigiri-config",
+ "opentelemetry",
+ "opentelemetry-otlp",
+ "opentelemetry-proto",
+ "opentelemetry_sdk",
+ "percent-encoding",
+ "serde_json",
+ "test-case",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "nigiri-pack"
+version = "0.0.3"
+dependencies = [
+ "nigiri-storage",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "test-case",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "nigiri-providers"
+version = "0.0.3"
+dependencies = [
+ "apple-native-keyring-store",
+ "arc-swap",
+ "aws-config",
+ "aws-credential-types",
+ "aws-sigv4",
+ "base64 0.23.1",
+ "bytes",
+ "fastrand",
+ "futures",
+ "getrandom 0.4.3",
+ "image",
+ "indexmap 2.14.2",
+ "insta",
+ "inventory",
+ "jiff 1.1.0",
+ "keyring-core",
+ "nigiri-config",
+ "nigiri-storage",
+ "percent-encoding",
+ "rcgen",
+ "reqwest",
+ "rustls",
+ "rustls-native-certs",
+ "rustls-platform-verifier",
+ "rustls-webpki",
+ "serde",
+ "serde-saphyr",
+ "serde_json",
+ "sha2 0.11.3",
+ "sse-stream 0.3.0",
+ "strum",
+ "tempfile",
+ "test-case",
+ "thiserror 2.0.21",
+ "tokio",
+ "toml 1.2.3+spec-1.1.0",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "webbrowser",
+ "windows-native-keyring-store",
+ "zbus-secret-service-keyring-store",
+]
+
+[[package]]
+name = "nigiri-script"
+version = "0.0.3"
+dependencies = [
+ "nigiri-agent",
+ "nigiri-config",
+ "nigiri-providers",
+ "nigiri-storage",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "test-case",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
+name = "nigiri-storage"
+version = "0.0.3"
+dependencies = [
+ "arc-swap",
+ "bs58",
+ "etcetera",
+ "event-memory",
+ "futures",
+ "getrandom 0.4.3",
+ "insta",
+ "jiff 1.1.0",
+ "reqwest",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "test-case",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "nigiri-ui"
+version = "0.0.3"
+dependencies = [
+ "arboard",
+ "arc-swap",
+ "base64 0.23.1",
+ "color-eyre",
+ "criterion",
+ "crossterm",
+ "fastrand",
+ "futures",
+ "getrandom 0.4.3",
+ "image",
+ "insta",
+ "jiff 1.1.0",
+ "libc",
+ "nigiri-agent",
+ "nigiri-config",
+ "nigiri-highlight",
+ "nigiri-lua",
+ "nigiri-markdown",
+ "nigiri-otel",
+ "nigiri-providers",
+ "nigiri-storage",
+ "notify",
+ "notify-rust",
+ "nucleo",
+ "nucleo-matcher",
+ "ratatui",
+ "ratatui-image",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "shell-words",
+ "strum",
+ "syntect",
+ "tempfile",
+ "termini",
+ "test-case",
+ "tokio",
+ "tokio-util",
+ "toml 1.2.3+spec-1.1.0",
+ "tracing",
+ "tui-test-rs",
+ "unicode-segmentation",
+ "unicode-width",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
 name = "nix"
 version = "0.28.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4650,7 +4551,7 @@ dependencies = [
  "mac-notification-sys",
  "serde",
  "tauri-winrt-notification",
- "zbus 6.11.0",
+ "zbus",
 ]
 
 [[package]]
@@ -5628,15 +5529,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "proc-macro-crate"
-version = "3.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e67ba7e9b2b56446f1d419b1d807906278ffa1a658a8a5d8a39dcb1f5a78614f"
-dependencies = [
- "toml_edit",
-]
-
-[[package]]
 name = "proc-macro-utils"
 version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6420,6 +6312,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rsqlite-vfs"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "353b74f9810d5b085b6c42c9d86a5f0fdb795553235cdd48753b32e3809d18a7"
+dependencies = [
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ruff_python_ast"
 version = "0.0.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6553,6 +6454,21 @@ checksum = "a3b540b2b312bde02dbfd5261013e06dda9d3ecd33cb6e62f962b019903ae56c"
 dependencies = [
  "phf_codegen 0.14.0",
  "rand 0.10.4",
+]
+
+[[package]]
+name = "rusqlite"
+version = "0.41.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "da9bba6f3506135e120a6586df05be18b48d18896600646a4bec8f993d91a594"
+dependencies = [
+ "bitflags 2.13.2",
+ "fallible-iterator",
+ "fallible-streaming-iterator",
+ "hashlink",
+ "libsqlite3-sys",
+ "smallvec",
+ "sqlite-wasm-rs",
 ]
 
 [[package]]
@@ -6797,9 +6713,9 @@ dependencies = [
 
 [[package]]
 name = "secret-service"
-version = "5.2.0"
+version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5107b24b91445dd2aa449a258a1807b63240942157292354dc5bfdbeb8bc6db8"
+checksum = "02ce5a46d499a2841b922de2d0f11f190efe0013dbd3b9d0fd0fc2bf5a0c24d8"
 dependencies = [
  "aes",
  "cbc",
@@ -6808,10 +6724,10 @@ dependencies = [
  "hkdf",
  "hybrid-array",
  "num",
- "once_cell",
  "serde",
  "sha2 0.11.3",
- "zbus 5.19.2",
+ "zbus",
+ "zruntime 0.2.5",
 ]
 
 [[package]]
@@ -6888,6 +6804,17 @@ checksum = "f3a1a3341211875ef120e117ea7fd5228530ae7e7036a779fdc9117be6b3282c"
 dependencies = [
  "ordered-float 2.10.1",
  "serde",
+]
+
+[[package]]
+name = "serde-wasm-bindgen"
+version = "0.6.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8302e169f0eddcc139c70f139d19d6467353af16f9fce27e8c30158036a1e16b"
+dependencies = [
+ "js-sys",
+ "serde",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -7055,6 +6982,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "sha1_smol"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bbfa15b3dddfee50a0fff136974b3e1bde555604ba463834a7eb7deb6417705d"
+
+[[package]]
 name = "sha2"
 version = "0.10.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7203,6 +7136,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "33f4fe9184a62d842c9ef383018f3306d8ba224fd9d836f56d7288308847c256"
 
 [[package]]
+name = "skill-engine"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a60a8845cf5e3c1189c7394555cb6ca27092ed9d3245774c15b0801e748ad05f"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7247,6 +7192,16 @@ checksum = "7ef958a98b9d5da290cfc78946e9f3e61e1e62a18db0d92cac0b83cc161491a9"
 dependencies = [
  "base64ct",
  "der",
+]
+
+[[package]]
+name = "sqlite-wasm-rs"
+version = "0.6.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a6cd504cecbfe7eef649988840f9a6cb768d11085efec138f8e99f160632d867"
+dependencies = [
+ "cc",
+ "rsqlite-vfs",
 ]
 
 [[package]]
@@ -7462,6 +7417,32 @@ name = "target-lexicon"
 version = "0.13.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8c447be3a2abfa84b2d91680c56600bd6b2873866de27b36ec911be705e291da"
+
+[[package]]
+name = "taskchampion"
+version = "3.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e606da750f8e430b0392469ed9dd05173005d5270d48e4a09c3276577ed3aa3b"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "byteorder",
+ "chrono",
+ "flate2",
+ "getrandom 0.4.3",
+ "log",
+ "rusqlite",
+ "serde",
+ "serde-wasm-bindgen",
+ "serde_json",
+ "strum",
+ "strum_macros",
+ "thiserror 2.0.21",
+ "tokio",
+ "uuid",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+]
 
 [[package]]
 name = "tauri-winrt-notification"
@@ -7940,6 +7921,18 @@ dependencies = [
  "prost",
  "prost-types",
  "tonic",
+]
+
+[[package]]
+name = "toon-format"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ee91127810858e0dbcecb2947a0074a7d18bd191d56bcb581f5962374aed9fb8"
+dependencies = [
+ "indexmap 2.14.2",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -8461,6 +8454,7 @@ dependencies = [
  "getrandom 0.4.3",
  "js-sys",
  "serde_core",
+ "sha1_smol",
  "wasm-bindgen",
 ]
 
@@ -8479,6 +8473,12 @@ name = "valuable"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
+
+[[package]]
+name = "vcpkg"
+version = "0.2.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 
 [[package]]
 name = "version_check"
@@ -9578,41 +9578,6 @@ dependencies = [
 
 [[package]]
 name = "zbus"
-version = "5.19.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ab2f4ff70bd33dde7eeb4f4cc8d227d919fdbb45227c26ea72e4e343fb9ffd7b"
-dependencies = [
- "async-broadcast",
- "async-executor",
- "async-io",
- "async-lock",
- "async-process",
- "async-recursion",
- "async-task",
- "async-trait",
- "blocking",
- "enumflags2",
- "event-listener",
- "futures-core",
- "futures-lite",
- "hex",
- "libc",
- "ordered-stream",
- "rustix 1.1.6",
- "serde",
- "serde_repr",
- "tracing",
- "uds_windows",
- "uuid",
- "windows-sys 0.61.2",
- "winnow 1.0.5",
- "zbus_macros 5.19.2",
- "zbus_names",
- "zvariant",
-]
-
-[[package]]
-name = "zbus"
 version = "6.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8be2b504253f0d71dd7b6ac3c8e192b8074715b8a1ab368be6701223a8f35788"
@@ -9630,37 +9595,22 @@ dependencies = [
  "uuid",
  "windows-sys 0.101.0",
  "winnow 1.0.5",
- "zbus_macros 6.11.0",
+ "zbus_macros",
  "zbus_utils",
  "zcheapstr",
  "zocket",
- "zruntime",
+ "zruntime 0.3.1",
 ]
 
 [[package]]
 name = "zbus-secret-service-keyring-store"
-version = "1.0.1"
+version = "2.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "74801d001b9e7729adb4f1825b67b398185fed424749aa3d8bacf70417137d9a"
+checksum = "ef257ab0d97569e09b11c55218e88a120959b1ecbb9e265c0776e69b1026cf65"
 dependencies = [
  "keyring-core",
  "secret-service",
- "zbus 5.19.2",
-]
-
-[[package]]
-name = "zbus_macros"
-version = "5.19.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c7c03dd632319a517712c52b4839b3ea69b4fe702dc4d695886db808dc5307bd"
-dependencies = [
- "proc-macro-crate",
- "proc-macro2",
- "quote",
- "syn 3.0.10",
- "zbus_names",
- "zvariant",
- "zvariant_utils",
+ "zbus",
 ]
 
 [[package]]
@@ -9673,17 +9623,6 @@ dependencies = [
  "quote",
  "syn 3.0.10",
  "zbus_utils",
-]
-
-[[package]]
-name = "zbus_names"
-version = "4.3.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "812a12be4ead7a59e18ea8f047d08add0066b73bc62fc1467066a2472ae088dd"
-dependencies = [
- "serde",
- "winnow 1.0.5",
- "zvariant",
 ]
 
 [[package]]
@@ -9812,6 +9751,19 @@ dependencies = [
 
 [[package]]
 name = "zruntime"
+version = "0.2.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "48c0667dd8e1db295f4b839a567215743351653ab1668026f47bf8ebc848eb23"
+dependencies = [
+ "futures-core",
+ "futures-io",
+ "libc",
+ "tracing",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "zruntime"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e2cd8a3fd6e3ebdf7f59450972a15f22d86fb97c6e6b07b574f9c7391ec20e4f"
@@ -9864,45 +9816,4 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "27bc9d5b815bc103f142aa054f561d9187d191692ec7c2d1e2b4737f8dbd7296"
 dependencies = [
  "zune-core",
-]
-
-[[package]]
-name = "zvariant"
-version = "5.15.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e00fd8728c81d48b67a05acc60dae50faeefd3e22affd54593d1012f6d766346"
-dependencies = [
- "endi",
- "enumflags2",
- "serde",
- "winnow 1.0.5",
- "zcheapstr",
- "zvariant_derive",
- "zvariant_utils",
-]
-
-[[package]]
-name = "zvariant_derive"
-version = "5.15.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ef2672456ba1cb54b5eaec136e63135b3c7495fb938e53b28a62e633496d486d"
-dependencies = [
- "proc-macro-crate",
- "proc-macro2",
- "quote",
- "syn 3.0.10",
- "zvariant_utils",
-]
-
-[[package]]
-name = "zvariant_utils"
-version = "4.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4ffb822eb6f6c1e6270fb5b36ed350e44ac6ae864ac333f9e055d72007b507da"
-dependencies = [
- "proc-macro2",
- "quote",
- "serde",
- "syn 3.0.10",
- "winnow 1.0.5",
 ]

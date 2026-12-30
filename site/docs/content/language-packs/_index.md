@@ -8,7 +8,7 @@ group = "Guides"
 # Language packs
 
 The `index` tool reads the structure of a file with a tree-sitter grammar.
-Maki has grammars for these languages:
+Nigiri has grammars for these languages:
 
 - Compiled in: Bash, C, C#, C++, Go, Java, JavaScript, JSON, Lua, Markdown,
   PHP, Python, Rust, TOML, TypeScript, YAML.
@@ -16,7 +16,7 @@ Maki has grammars for these languages:
   Containerfile, CSS, Dart, Elixir, Gleam, HCL, HTML, Kotlin, Make, Nix, Ruby,
   Scala, SQL, Swift, V, Zig.
 
-A language pack adds another language without a new build of maki. It is a
+A language pack adds another language without a new build of nigiri. It is a
 [Lua package](/docs/packages/) that ships a Wasm grammar and an index spec,
 which tells index what to show for the language.
 
@@ -34,29 +34,29 @@ tree-sitter build --wasm -o haskell.wasm
 ```
 
 Use the tree-sitter CLI 0.26 or newer, which downloads the wasi-sdk toolchain
-itself. Maki accepts grammar ABI versions 13 to 15. If your CLI generates a
+itself. Nigiri accepts grammar ABI versions 13 to 15. If your CLI generates a
 newer ABI, run `tree-sitter generate --abi 15` before you build. For a smaller
 file, run `zstd -19 haskell.wasm` and ship `haskell.wasm.zst` instead.
 
 ### 2. Create the package
 
 ```text
-maki-haskell/
+nigiri-haskell/
 ├── plugin.toml
 ├── plugin/haskell.lua       # layers the index.languages slot
 ├── lua/haskell/spec.lua     # the index spec
 └── parser/haskell.wasm      # the grammar from step 1
 ```
 
-`maki.treesitter.language.add("<lang>")` looks for the grammar in `parser/`,
+`nigiri.treesitter.language.add("<lang>")` looks for the grammar in `parser/`,
 as `<lang>.wasm` or `<lang>.wasm.zst`. It searches only built-in plugins and
-packages, so these files cannot live in `~/.config/maki/`.
+packages, so these files cannot live in `~/.config/nigiri/`.
 
 To try the pack on your own machine, put the directory in
-`~/.local/share/maki/site/pack/local/start/` (see
+`~/.local/share/nigiri/site/pack/local/start/` (see
 [Install by hand](/docs/packages/#install-by-hand)). To share it, push it to a
 Git repository, and others can install it with
-[`maki.pack.add`](/docs/packages/#install-from-git).
+[`nigiri.pack.add`](/docs/packages/#install-from-git).
 
 `plugin.toml` asks for two permissions:
 
@@ -76,20 +76,20 @@ A grammar from a package needs `run`, because a grammar is native code (see
 `.hs` files:
 
 ```lua
-maki.api.set_slot("index.languages", function(prev, file)
+nigiri.api.set_slot("index.languages", function(prev, file)
   local specs, err = prev(file)
   specs = specs or { err }
   if file.ext == "hs" then
-    local ok, add_err = maki.treesitter.language.add("haskell")
+    local ok, add_err = nigiri.treesitter.language.add("haskell")
     table.insert(specs, ok and require("haskell.spec") or add_err)
   end
   return specs
 end)
 ```
 
-[`add`](/docs/lua-api/#maki-treesitter-language-add) runs inside the layer, so
+[`add`](/docs/lua-api/#nigiri-treesitter-language-add) runs inside the layer, so
 the grammar loads only when index first sees a `.hs` file. The first load
-compiles the grammar and can take several seconds. Maki caches the compiled
+compiles the grammar and can take several seconds. Nigiri caches the compiled
 code on disk, so later sessions load it fast. If `add` fails, its error goes in
 the list in place of the spec, and index shows it when nothing else can index
 the file.
@@ -125,7 +125,7 @@ top level. The [reference](#spec-fields) lists every field.
 
 ### 5. Reload and check
 
-Run [`/reload`](/docs/commands/), then ask maki to index a `.hs` file. The
+Run [`/reload`](/docs/commands/), then ask nigiri to index a `.hs` file. The
 result lists the module, imports, signatures, and types. Run `/reload` again
 after each change to the grammar or the spec. If index reports an error, see
 [Troubleshooting](#troubleshooting).
@@ -133,7 +133,7 @@ after each change to the grammar or the spec. If index reports an error, see
 ### Start from the languages plugin
 
 For a pack with many languages, copy
-[`plugins/languages`](https://github.com/tontinton/maki/tree/main/plugins/languages).
+[`plugins/languages`](https://github.com/ruivieira/nigiri/tree/main/plugins/languages).
 A built-in plugin has a different layout from a package, so move `init.lua` to
 `plugin/languages.lua` and `languages/` to `lua/languages/`. Keep `parser/` as
 it is. Give the package a name other than `languages`, and ask for `run` and
@@ -142,7 +142,7 @@ it is. Give the package a name other than `languages`, and ask for `run` and
 While the built-in `languages` plugin is enabled, `add` by name finds its
 grammars before yours, and `add` with a path refuses the names it ships. Turn
 it off with `plugins = { languages = { enabled = false } }` in
-[`maki.setup`](/docs/configuration/#plugins), or give your grammars other
+[`nigiri.setup`](/docs/configuration/#plugins), or give your grammars other
 names.
 
 ## The index.languages slot
@@ -204,9 +204,9 @@ Spec version 1:
 | `summaries` | table | no | Maps a capture name to a `(node, source)` function that returns the text for that piece. |
 
 The built-in specs in
-[`plugins/index/lang/`](https://github.com/tontinton/maki/tree/main/plugins/index/lang)
+[`plugins/index/lang/`](https://github.com/ruivieira/nigiri/tree/main/plugins/index/lang)
 and
-[`plugins/languages/languages/`](https://github.com/tontinton/maki/tree/main/plugins/languages/languages)
+[`plugins/languages/languages/`](https://github.com/ruivieira/nigiri/tree/main/plugins/languages/languages)
 are good examples. They leave out `version` and `parser`, because their
 plugins set those two fields. Your spec must set both.
 
@@ -267,7 +267,7 @@ Most of them are for an `extract` function that builds entries itself.
 ### Grammar requirements
 
 Besides the name rules in the
-[`add` reference](/docs/lua-api/#maki-treesitter-language-add), `add` refuses
+[`add` reference](/docs/lua-api/#nigiri-treesitter-language-add), `add` refuses
 a grammar when:
 
 - The file does not end in `.wasm` or `.wasm.zst`, or is not a regular file.
@@ -280,7 +280,7 @@ a grammar when:
 
 A Wasm scanner cannot call stdio functions or `exit`. Patch such calls out
 before you build, as the
-[`build.sh`](https://github.com/tontinton/maki/blob/main/plugins/languages/build.sh)
+[`build.sh`](https://github.com/ruivieira/nigiri/blob/main/plugins/languages/build.sh)
 of the `languages` plugin does for Swift.
 
 ## Permissions and trust
@@ -288,7 +288,7 @@ of the `languages` plugin does for Swift.
 A grammar is native code. tree-sitter runs the lexer and scanner inside Wasm,
 so a memory bug there only fails the parse. However, tree-sitter's C code
 trusts the parse tables the grammar hands it, so a broken or hostile grammar
-can crash maki or read its memory. That is why a grammar from a package needs
+can crash nigiri or read its memory. That is why a grammar from a package needs
 `run`. Install a language pack only from a source you would let run commands
 on your machine.
 
@@ -297,7 +297,7 @@ on your machine.
 | `add` by name, for a grammar an enabled built-in plugin ships | nothing |
 | `add` by name, for a grammar a package ships | `run` in that package |
 | `add` with a path | `run` in the calling plugin. Without it, `add` raises. |
-| Layering `index.languages` | `fs_read`. Without it, maki skips the layer. |
+| Layering `index.languages` | `fs_read`. Without it, nigiri skips the layer. |
 
 ## Troubleshooting
 
@@ -306,22 +306,22 @@ on your machine.
 | Nothing ships the grammar | `add` returns `nil` and "language not found". Check the file name in `parser/`. |
 | Only packages without `run` ship it | `add` returns `nil` and an error that names the package and the permission to grant. |
 | `add` refuses the file (see [Grammar requirements](#grammar-requirements)) | `add` returns `nil` and an error. A fixed file loads on the next `add`. |
-| The grammar fails to load: it does not compile, lacks its `tree_sitter_<symbol>` function, or has an unsupported ABI | `add` returns `nil` and an error. The same file fails the same way until maki restarts, even after `/reload`. A rebuilt file is tried again. |
+| The grammar fails to load: it does not compile, lacks its `tree_sitter_<symbol>` function, or has an unsupported ABI | `add` returns `nil` and an error. The same file fails the same way until nigiri restarts, even after `/reload`. A rebuilt file is tried again. |
 | A load takes more than 60 seconds | `add` fails. The compile continues in the background, so a later `add` succeeds. |
 | The name is bound to another file | `add` fails until `/reload`. |
 | A parse traps, needs more than 128 MiB of memory, or takes more than 10 seconds | That parse fails and index tries the next entry. The next parse tries again. |
-| The scanner never returns | After 10 seconds, later parses with that grammar fail with "still busy" until the scanner returns. It holds one thread until maki exits. |
-| A layer throws | Maki skips that layer and runs the rest of the chain. |
+| The scanner never returns | After 10 seconds, later parses with that grammar fail with "still busy" until the scanner returns. It holds one thread until nigiri exits. |
+| A layer throws | Nigiri skips that layer and runs the rest of the chain. |
 
-Maki keeps compiled grammars in the `wasmtime` directory under its
+Nigiri keeps compiled grammars in the `wasmtime` directory under its
 [cache directory](/docs/configuration/#directory-layout), like
-`~/.cache/maki/wasmtime` on Linux. You can delete it at any time, and the next
+`~/.cache/nigiri/wasmtime` on Linux. You can delete it at any time, and the next
 load compiles again.
 
 ## Use a grammar outside index
 
 Once `add` has loaded a grammar,
-[`maki.treesitter.get_parser`](/docs/lua-api/#maki-treesitter-get_parser) and
+[`nigiri.treesitter.get_parser`](/docs/lua-api/#nigiri-treesitter-get_parser) and
 queries work with it like with a compiled-in one. For example, call
 `add("kotlin")` first to parse Kotlin with the grammar of the `languages`
 plugin.

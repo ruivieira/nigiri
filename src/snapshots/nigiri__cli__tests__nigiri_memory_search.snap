@@ -1,0 +1,23 @@
+---
+source: src/cli.rs
+expression: command.render_long_help()
+---
+Search memory facts
+
+Usage: nigiri memory search [OPTIONS] <QUERY>
+
+Arguments:
+  <QUERY>
+          Search terms
+
+Options:
+      --project <DIR>
+          Project directory to scope to (default: current directory)
+
+      --scope <SCOPE>
+          Only facts in this scope
+          
+          [possible values: user, project]
+
+  -h, --help
+          Print help

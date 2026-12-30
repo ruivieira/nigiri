@@ -1,0 +1,19 @@
+---
+source: src/cli.rs
+expression: command.render_long_help()
+---
+List facts for the current project and user
+
+Usage: nigiri memory list [OPTIONS]
+
+Options:
+      --project <DIR>
+          Project directory to scope to (default: current directory)
+
+      --scope <SCOPE>
+          Only facts in this scope
+          
+          [possible values: user, project]
+
+  -h, --help
+          Print help

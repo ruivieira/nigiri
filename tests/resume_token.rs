@@ -1,6 +1,6 @@
 use std::process::{Command, Stdio};
 
-use maki_providers::test_support::{Canned, isolated_home, serve};
+use nigiri_providers::test_support::{Canned, isolated_home, serve};
 
 const TOKEN_VAR: &str = "OSC7577_TOKEN";
 const TOKEN: &str = "dummy-token-replace-me";
@@ -30,7 +30,7 @@ fn a_tool_does_not_inherit_the_resume_token() {
     let home = isolated_home();
     let (base_url, requests) = serve(&[PRINT_TOKEN, STOP]);
 
-    let output = Command::new(env!("CARGO_BIN_EXE_maki"))
+    let output = Command::new(env!("CARGO_BIN_EXE_nigiri"))
         .args(["-p", "--no-plugins", "--yolo"])
         .args(["-m", "anthropic/claude-haiku-5-5", "hi"])
         .current_dir(home.path())

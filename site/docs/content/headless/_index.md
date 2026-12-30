@@ -7,19 +7,19 @@ group = "Guides"
 
 # Headless Mode
 
-Run Maki non-interactively with `--print` / `-p`. Useful for scripts, CI, and automation.
+Run Nigiri non-interactively with `--print` / `-p`. Useful for scripts, CI, and automation.
 
 ```bash
-maki "explain this codebase" --print
+nigiri "explain this codebase" --print
 ```
 
 Pipe via stdin:
 
 ```bash
-echo "list all TODO comments" | maki -p
+echo "list all TODO comments" | nigiri -p
 ```
 
-If you pass a prompt as an argument, Maki does not read stdin. To send both, pipe
+If you pass a prompt as an argument, Nigiri does not read stdin. To send both, pipe
 both, as in the [examples](#examples).
 
 ## Permissions
@@ -29,7 +29,7 @@ ask is denied and the run goes on without it. Add
 [allow rules](/docs/permissions/#toml-configuration) for what the run needs, or
 pass `--yolo` in a container or another place where it can do no harm.
 
-A project's `.maki` directory is skipped with a warning on stderr until you
+A project's `.nigiri` directory is skipped with a warning on stderr until you
 [trust the folder](/docs/folder-trust/). In a container, pass `--trust` to load it for that run.
 
 ## Output Formats
@@ -41,7 +41,7 @@ A project's `.maki` directory is skipped with a warning on stderr until you
 | `stream-json` | JSONL stream, one event per line |
 
 ```bash
-maki "fix the tests" --print --output-format json
+nigiri "fix the tests" --print --output-format json
 ```
 
 JSON output includes `type`, `subtype`, `is_error`, `duration_ms`, `num_turns`, `result`, `stop_reason`, `session_id`, `total_cost_usd`, and `usage`.
@@ -67,14 +67,14 @@ message, so check `is_error` in each result.
 
 ## Sessions
 
-A `--print` run stores its session, so `maki session list` shows it and the next
+A `--print` run stores its session, so `nigiri session list` shows it and the next
 run can resume it with `-c` or `-r <id>`. `text` output prints `session: <id>`
 on stderr to keep stdout clean for pipes. `json` and `stream-json` return it as
 `session_id`.
 
-Maki saves at the end of each turn, so a run that dies during its first turn
+Nigiri saves at the end of each turn, so a run that dies during its first turn
 stores nothing. If a save fails, for example on a full disk, the exit code does
-not change. Look for `maki: failed to save session <id>` on stderr before a
+not change. Look for `nigiri: failed to save session <id>` on stderr before a
 script resumes with `-c`.
 
 To choose the id yourself, pass `--session-id <ID>` with an id that is not taken.
@@ -86,20 +86,20 @@ To build on a session that exists:
 | Copy its history under a generated id | `-r <id> --fork-session` |
 | Copy its history under an id you choose | `-r <old> --session-id <new>` |
 
-A copy belongs to the directory you run it in, so `maki -c` there continues the
+A copy belongs to the directory you run it in, so `nigiri -c` there continues the
 copy.
 
 ### One process per session
 
-Only one Maki process can have a session open. A second one that resumes it with `-c` or `-r` exits with an error before it sends any request. Pass `--fork-session` to work on a copy instead.
+Only one Nigiri process can have a session open. A second one that resumes it with `-c` or `-r` exits with an error before it sends any request. Pass `--fork-session` to work on a copy instead.
 
-Some network filesystems, such as some NFS mounts, have no file locks. There Maki only logs a warning, and two runs can overwrite each other's turns.
+Some network filesystems, such as some NFS mounts, have no file locks. There Nigiri only logs a warning, and two runs can overwrite each other's turns.
 
 ## Background Tasks
 
 By default, `--print` and SDK mode wait for every tool call to finish, even one with `background = true`. Otherwise a dev server the model moved to the background would hold up a CI job, and an SDK client would read a turn as finished while its subagents still run.
 
-Pass `--background-timeout <SECS>` to allow [background tasks](/docs/background-tasks/). Maki then waits up to that long for them after the run ends:
+Pass `--background-timeout <SECS>` to allow [background tasks](/docs/background-tasks/). Nigiri then waits up to that long for them after the run ends:
 
 | Mode | When a task finishes |
 |------|----------------------|
@@ -107,7 +107,7 @@ Pass `--background-timeout <SECS>` to allow [background tasks](/docs/background-
 | SDK, stdin open | Its result goes to the model with your next message |
 | SDK, stdin closed | Its result starts a new turn, which sends a result of its own |
 
-If the time runs out, Maki stops the remaining tasks and warns on stderr. Their results are lost.
+If the time runs out, Nigiri stops the remaining tasks and warns on stderr. Their results are lost.
 
 The stream has two extra messages:
 
@@ -143,33 +143,33 @@ Parallel subagents interleave their messages in `--verbose`, `stream-json` and S
 | `failed` | The call failed | The error |
 | `stopped` | It was stopped or cancelled, or the run ended first | The reason |
 
-`output_file` is always empty, because Maki keeps subagent transcripts in the session.
+`output_file` is always empty, because Nigiri keeps subagent transcripts in the session.
 
 ## Stopping a Run
 
-`Ctrl+C` (SIGINT) or SIGTERM stops a `--print` or SDK run cleanly. Maki cancels the turn, stops background tasks and the processes its tools started, and still sends the result. It holds what the turn produced so far, with `"is_error":true`. `--print` also sets `"stop_reason":"cancelled"`.
+`Ctrl+C` (SIGINT) or SIGTERM stops a `--print` or SDK run cleanly. Nigiri cancels the turn, stops background tasks and the processes its tools started, and still sends the result. It holds what the turn produced so far, with `"is_error":true`. `--print` also sets `"stop_reason":"cancelled"`.
 
 The exit code is 130 after SIGINT and 143 after SIGTERM. A second signal exits at once and can leave processes running.
 
-To go on, run Maki again with `-c` or `-r <id>` and a prompt such as `continue`. The model can also [resume a subagent](/docs/context/#resume-a-subagent) that was cut.
+To go on, run Nigiri again with `-c` or `-r <id>` and a prompt such as `continue`. The model can also [resume a subagent](/docs/context/#resume-a-subagent) that was cut.
 
 After SIGKILL, a crash or a second signal, the last turn is missing from the session, so the model does not know which subagent to resume. Put its id in your prompt. It is the `task_id` of the [`task_started`](#subagents) message.
 
 ## Claude Code Compatibility
 
-Maki's `--print` is a drop-in replacement for Claude Code:
+Nigiri's `--print` is a drop-in replacement for Claude Code:
 
 ```bash
 # Before
 claude "fix the bug" --print --output-format json
 
 # After
-maki "fix the bug" --print --output-format json
+nigiri "fix the bug" --print --output-format json
 ```
 
 The JSON fields, `--output-format` options and `--verbose` work the same. Two things differ:
 
-- Maki accepts [some flags](/docs/cli/#ignored-claude-code-flags) but ignores them, such as `--mcp-config` and `--json-schema`.
+- Nigiri accepts [some flags](/docs/cli/#ignored-claude-code-flags) but ignores them, such as `--mcp-config` and `--json-schema`.
 - `--allowed-tools` chooses which tools exist. It does not [approve](#permissions) them.
 
 ## SDK / Stream Mode
@@ -177,13 +177,13 @@ The JSON fields, `--output-format` options and `--verbose` work the same. Two th
 For tools like Conductor, Windsurf, or custom orchestrators that speak the Claude Code SDK wire protocol, use `--input-format stream-json`:
 
 ```bash
-maki --print --input-format stream-json
+nigiri --print --input-format stream-json
 ```
 
 Messages go both ways over stdio, one JSON object per line:
 
 ```
-your orchestrator                     maki --print --input-format stream-json
+your orchestrator                     nigiri --print --input-format stream-json
         │                                             │
         │  {"type":"user",...}            (stdin)     │
         ├─────────────────────────────────────────────►
@@ -193,12 +193,12 @@ your orchestrator                     maki --print --input-format stream-json
         │  one JSON object per line       (stdout)    │
 ```
 
-Maki reads `user`, `control_request`, `control_response` and `control_cancel_request` messages, and answers in the Claude Code SDK format.
+Nigiri reads `user`, `control_request`, `control_response` and `control_cancel_request` messages, and answers in the Claude Code SDK format.
 
 - **Control requests:** `initialize`, `interrupt`, `set_permission_mode` and `set_model` work, others get an error response. `hooks` and `agents` in `initialize` are ignored.
-- **Permissions:** Maki sends a `can_use_tool` control request and waits for your answer. Once stdin closes, it denies every call that needs one.
+- **Permissions:** Nigiri sends a `can_use_tool` control request and waits for your answer. Once stdin closes, it denies every call that needs one.
 - **Interrupt:** `interrupt` cancels every message sent before it, queued ones included. Each still gets a result, with subtype `error_during_execution` and `"is_error":true`.
-- **Plugin compactions:** a compaction that a plugin [requests](/docs/lua-api/#maki-session-request_compact) sends no result. Its cost is part of the next result or of [`background_usage`](#background-tasks).
+- **Plugin compactions:** a compaction that a plugin [requests](/docs/lua-api/#nigiri-session-request_compact) sends no result. Its cost is part of the next result or of [`background_usage`](#background-tasks).
 
 SDK mode can also run in [plan mode](/docs/cli/#permission-modes-sdk). One-shot `--print` always runs in build mode.
 
@@ -208,7 +208,7 @@ For SDK-only flags, see the [CLI flag matrix](/docs/cli/#flags-by-run-path).
 
 ```bash
 echo '{"type":"user","message":{"content":"explain this repo"}}' \
-  | maki --print --input-format stream-json --max-turns 3
+  | nigiri --print --input-format stream-json --max-turns 3
 ```
 
 ## Examples
@@ -216,21 +216,21 @@ echo '{"type":"user","message":{"content":"explain this repo"}}' \
 Pipe compiler errors back for a fix:
 
 ```bash
-{ echo "Fix these compiler errors."; cargo build 2>&1; } | maki -p --yolo
+{ echo "Fix these compiler errors."; cargo build 2>&1; } | nigiri -p --yolo
 ```
 
 Generate a changelog from recent commits:
 
 ```bash
 { echo "Write a user-facing changelog grouped by: Added, Changed, Fixed. Skip chores."
-  git log --oneline v1.2.0..HEAD; } | maki -p
+  git log --oneline v1.2.0..HEAD; } | nigiri -p
 ```
 
 Automated PR summaries in CI:
 
 ```bash
 SUMMARY=$({ echo "Write a 2-3 sentence summary of this diff for a PR description."
-  git diff main..HEAD; } | maki -p)
+  git diff main..HEAD; } | nigiri -p)
 gh pr edit --body "$SUMMARY"
 ```
 
@@ -238,7 +238,7 @@ Migrate an API across many files:
 
 ```bash
 grep -rl 'old_api_call' src/ | while read file; do
-  maki "In $file, migrate old_api_call() to new_api_call(). \
+  nigiri "In $file, migrate old_api_call() to new_api_call(). \
     Keep behavior identical." -p --yolo --allowed-tools Read,Edit
 done
 ```
@@ -246,5 +246,5 @@ done
 Cost tracking:
 
 ```bash
-maki "refactor the database layer" -p --output-format json | jq '.total_cost_usd'
+nigiri "refactor the database layer" -p --output-format json | jq '.total_cost_usd'
 ```

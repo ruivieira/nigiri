@@ -1,5 +1,5 @@
 -- task_stop lives next to the /tasks picker: both act on tasks the user can
--- see in the task tab, and the host's maki.task.stop does the work.
+-- see in the task tab, and the host's nigiri.task.stop does the work.
 
 local DESCRIPTION = "Stop a background task by id."
 local ID_DESCRIPTION = "Task id, the <id> of the '(task <id>)' tag shown when the task moved to the background"
@@ -10,7 +10,7 @@ local STOP_REQUESTED_REPLY = "Stop requested. Its output arrives later and will 
 local NESTED_STOPPED_REPLY = "Stopped. What it did so far arrives later as the result of task %s."
 
 local function header_buf(name)
-  local buf = maki.ui.buf()
+  local buf = nigiri.ui.buf()
   buf:line({ { name } })
   return buf
 end
@@ -27,7 +27,7 @@ local function reply(stopped, id)
   }
 end
 
-maki.api.register_tool({
+nigiri.api.register_tool({
   name = "task_stop",
   description = DESCRIPTION,
   kind = "execute",
@@ -49,7 +49,7 @@ maki.api.register_tool({
     return state and state.name and { header = header_buf(state.name) } or {}
   end,
   handler = function(input, ctx)
-    local stopped, err = maki.task.stop(ctx, input.id)
+    local stopped, err = nigiri.task.stop(ctx, input.id)
     if not stopped then
       return { llm_output = err, is_error = true }
     end
