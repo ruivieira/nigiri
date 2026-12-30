@@ -7706,7 +7706,7 @@ print(task.status, task.description)
 nigiri.todo.modify({path}, {uuid}, {changes})
 ```
 
-Change fields of a task. Requires `fs_write`.
+Change fields of a task. Requires `fs_read` and `fs_write`.
 
 Only the fields present change, and the call is one undo step. `modified`
 is updated automatically. An empty {changes} table leaves the task alone
@@ -7725,7 +7725,7 @@ without recording an undo step.
 `add_tags`, `remove_tags` (string[]) Tags to add or remove.
 
 
-Requires the `fs_write` [plugin permission](#plugin-permissions).
+Requires the `fs_read` and `fs_write` [plugin permissions](#plugin-permissions).
 
 **Parameters:**
 
@@ -7750,9 +7750,9 @@ if not task then return nil, err end
 nigiri.todo.done({path}, {uuid})
 ```
 
-Mark a task completed. Requires `fs_write`.
+Mark a task completed. Requires `fs_read` and `fs_write`.
 
-Requires the `fs_write` [plugin permission](#plugin-permissions).
+Requires the `fs_read` and `fs_write` [plugin permissions](#plugin-permissions).
 
 **Parameters:**
 

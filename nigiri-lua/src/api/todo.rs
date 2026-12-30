@@ -373,7 +373,7 @@ async fn get(lua: Lua, path: String, uuid: String) -> LuaResult<Pair<Table>> {
     Ok((Some(task_to_lua(&lua, &task)?), None))
 }
 
-/// Change fields of a task. Requires `fs_write`.
+/// Change fields of a task. Requires `fs_read` and `fs_write`.
 ///
 /// Only the fields present change, and the call is one undo step. `modified`
 /// is updated automatically. An empty {changes} table leaves the task alone
@@ -397,7 +397,7 @@ async fn get(lua: Lua, path: String, uuid: String) -> LuaResult<Pair<Table>> {
 /// @example
 /// local task, err = nigiri.todo.modify(dir, uuid, { due = "2027-01-15", add_tags = { "next" } })
 /// if not task then return nil, err end
-#[lua_fn(guard = FsWrite)]
+#[lua_fn(guard = [FsRead, FsWrite])]
 async fn modify(lua: Lua, path: String, uuid: String, changes: Table) -> LuaResult<Pair<Table>> {
     reject_unknown_fields(&changes, &MODIFY_FIELDS, "nigiri.todo.modify")?;
     let uuid = try_pair!(parse_uuid(&uuid));
@@ -465,7 +465,7 @@ async fn modify(lua: Lua, path: String, uuid: String, changes: Table) -> LuaResu
     Ok((Some(task_to_lua(&lua, &task)?), None))
 }
 
-/// Mark a task completed. Requires `fs_write`.
+/// Mark a task completed. Requires `fs_read` and `fs_write`.
 ///
 /// @param path string Directory holding `taskchampion.sqlite3`.
 /// @param uuid string Task uuid.
@@ -474,7 +474,7 @@ async fn modify(lua: Lua, path: String, uuid: String, changes: Table) -> LuaResu
 /// local task, err = nigiri.todo.done(dir, uuid)
 /// if not task then return nil, err end
 /// assert(task.status == "completed")
-#[lua_fn(guard = FsWrite)]
+#[lua_fn(guard = [FsRead, FsWrite])]
 async fn done(lua: Lua, path: String, uuid: String) -> LuaResult<Pair<Table>> {
     let uuid = try_pair!(parse_uuid(&uuid));
     let mut replica = try_pair!(open(&path, true).await);
@@ -845,8 +845,8 @@ assert(task == nil and err:find({uuid_err:?}, 1, true), tostring(err))
     }
 
     #[test_case(r"todo.add(dir, 't')", "fs_write" ; "add_needs_fs_write")]
-    #[test_case(r"todo.modify(dir, id, {})", "fs_write" ; "modify_needs_fs_write")]
-    #[test_case(r"todo.done(dir, id)", "fs_write" ; "done_needs_fs_write")]
+    #[test_case(r"todo.modify(dir, id, {})", "fs_read" ; "modify_needs_fs_read_and_fs_write")]
+    #[test_case(r"todo.done(dir, id)", "fs_read" ; "done_needs_fs_read_and_fs_write")]
     #[test_case(r"todo.delete(dir, id)", "fs_write" ; "delete_needs_fs_write")]
     #[test_case(r"todo.undo(dir)", "fs_write" ; "undo_needs_fs_write")]
     #[test_case(r"todo.list(dir)", "fs_read" ; "list_needs_fs_read")]
@@ -864,6 +864,23 @@ assert(task == nil and err:find({uuid_err:?}, 1, true), tostring(err))
         let text = error.to_string();
         assert!(text.contains("permission denied"), "got {text}");
         assert!(text.contains(perm), "got {text}");
+    }
+
+    #[tokio::test]
+    async fn modify_and_done_need_read_permission_too() {
+        let lua = lua_with_todo(PluginPermissions::from_approved(["fs_write"]));
+        lua.globals().set("dir", "/nonexistent-todo-dir").unwrap();
+        lua.globals().set("id", Uuid::new_v4().to_string()).unwrap();
+        for call in ["todo.modify(dir, id, {})", "todo.done(dir, id)"] {
+            let error = lua
+                .load(format!("return {call}"))
+                .eval_async::<Value>()
+                .await
+                .unwrap_err();
+            let text = error.to_string();
+            assert!(text.contains("permission denied"), "got {text}");
+            assert!(text.contains("fs_read"), "got {text}");
+        }
     }
 
     #[tokio::test]
