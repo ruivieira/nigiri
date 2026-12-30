@@ -1,8 +1,8 @@
 -- /zfork: `/fork` in a new zellij pane. The copy runs as its own nigiri
 -- process next to this one, so both conversations stay on screen at once,
 -- and it starts in the session's working directory. It forks from the stored
--- transcript, so every turn that completed is in the copy; a turn still
--- running when the pane opens is not.
+-- transcript as it is when the pane opens, so a running turn's saved messages
+-- come along, as `/fork` copies them, but its later output does not.
 
 local helpers = require("zfork_helpers")
 
@@ -24,13 +24,9 @@ nigiri.api.register_command({
       return
     end
     local live, _live_err = nigiri.session.live()
-    if live then
-      for _, entry in ipairs(live) do
-        if entry.focused and entry.resumable == false then
-          nigiri.ui.flash(NOTHING_TO_FORK)
-          return
-        end
-      end
+    if helpers.nothing_to_copy(live, session.id) then
+      nigiri.ui.flash(NOTHING_TO_FORK)
+      return
     end
     -- Off Linux there is no /proc, and realpath says so; the PATH nigiri
     -- takes over.

@@ -15,6 +15,20 @@ function M.pane_name(title)
   return NAME_PREFIX .. (title or FALLBACK_EXE)
 end
 
+-- Whether the live list says {id} has no transcript to copy. Matched by id
+-- because focus can move between `session.read` and `session.live`.
+function M.nothing_to_copy(live, id)
+  if not live then
+    return false
+  end
+  for _, entry in ipairs(live) do
+    if entry.id == id then
+      return entry.resumable == false
+    end
+  end
+  return false
+end
+
 function M.build_argv(session, exe)
   return {
     "zellij",
