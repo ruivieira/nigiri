@@ -64,6 +64,7 @@ of the action leaves its permission out, see
 - `fs_read`: reading files, and locating the directories nigiri keeps them in
 - `fs_write`: creating, changing, and removing files
 - `net`: outbound network requests
+- `k8s`: accessing Kubernetes clusters: reading and changing resources, watching them, and streaming pod logs
 - `run`: starting processes
 - `env`: reading the process environment, where secrets live
 - `agent`: starting model turns: prompting a chat, or running its own sessions
@@ -82,6 +83,7 @@ min_nigiri_version = "0.4.12"
 fs_read = true
 fs_write = true
 net = true
+k8s = true
 run = true
 env = true
 agent = true
@@ -137,6 +139,10 @@ The rules:
 | [`nigiri.interpreter`](#nigiri-interpreter) | Run Python code in a memory-safe, time-limited sandbox. |
 | [`nigiri.json`](#nigiri-json) | JSON encoding, decoding, and schema validation. |
 | [`nigiri.json.SchemaValidator`](#nigiri-json-SchemaValidator) | A compiled JSON Schema validator. |
+| [`nigiri.k8s`](#nigiri-k8s) | Kubernetes primitives for plugins, backed by the `kube` client. |
+| [`nigiri.k8s.Client`](#nigiri-k8s-Client) | A Kubernetes API client from `nigiri.k8s.client`. |
+| [`nigiri.k8s.Watch`](#nigiri-k8s-Watch) | A watch stream from `nigiri.k8s.Client:watch`. |
+| [`nigiri.k8s.LogStream`](#nigiri-k8s-LogStream) | A pod log stream from `nigiri.k8s.Client:logs`. |
 | [`nigiri.keymap`](#nigiri-keymap) | Key mappings, modeled after `vim.keymap`. |
 | [`nigiri.log`](#nigiri-log) | Structured logging for plugins. |
 | [`nigiri.memory`](#nigiri-memory) | Durable memory facts stored in SQLite, scoped to the user or the active project. |
@@ -4805,6 +4811,494 @@ if errs then
   for _, msg in ipairs(errs) do print(msg) end
 end
 ```
+
+
+## nigiri.k8s {#nigiri-k8s}
+
+Kubernetes primitives for plugins, backed by the `kube` client.
+
+Every call requires the `k8s` permission. The API server comes from the
+kubeconfig and is not subject to `net_hosts` or the `nigiri.net` SSRF
+guard. Standard kubeconfig resolution and exec credential plugins run
+under this permission, because the user controls the kubeconfig.
+
+```lua
+local client, err = nigiri.k8s.client()
+if not client then return nil, err end
+local pods, err = client:list({ apiVersion = "v1", kind = "Pod" })
+```
+
+---
+
+### `nigiri.k8s.client()` {#nigiri-k8s-client}
+
+```lua
+nigiri.k8s.client({opts?})
+```
+
+Create a Kubernetes client. Requires `k8s`.
+
+The client resolves credentials like `kubectl`: a kubeconfig file, the
+`KUBECONFIG` and `~/.kube/config` files, or an in-cluster service account.
+Exec credential plugins in the kubeconfig run as helper processes without
+needing the `run` permission, because `k8s` covers cluster credentials.
+
+{opts} fields:
+- `kubeconfig` (`string`) Path to a kubeconfig file. Omitted uses the standard
+  `KUBECONFIG` and `~/.kube/config` resolution, including in-cluster auth.
+- `context` (`string`) Context name to select.
+- `namespace` (`string`) Default namespace for calls that omit one. Defaults
+  to the context namespace, or `"default"` when the config has none.
+- `field_manager` (`string`) Default field manager for apply and patch calls
+  (default `"nigiri"`).
+
+Requires the `k8s` [plugin permission](#plugin-permissions).
+
+**Parameters:**
+
+- `{opts?}` (`table?`) Options (see above).
+
+**Returns:** ([`nigiri.k8s.Client?`](#nigiri-k8s-Client), `string?`) The client, or nil plus an error string.
+
+**Example:**
+
+```lua
+local client, err = nigiri.k8s.client({ context = "staging" })
+if not client then return nil, err end
+local deploy, err = client:get({ apiVersion = "apps/v1", kind = "Deployment" }, "web")
+```
+
+
+## nigiri.k8s.Client {#nigiri-k8s-Client}
+
+A Kubernetes API client from `nigiri.k8s.client`.
+
+Every method requires the `k8s` permission. Resource descriptors name
+`apiVersion` and `kind`; namespaced kinds default to the client's
+namespace. Cancelling a Lua task drops the in-flight request and aborts
+the call, so a cancelled write may already have reached the API server.
+
+---
+
+### `Client:get()` {#Client-get}
+
+```lua
+Client:get({resource}, {name}, {opts?})
+```
+
+Get one resource by name. Requires `k8s`.
+
+{resource} fields:
+- `apiVersion` (`string`) Required. `"v1"` or `"group/version"`.
+- `kind` (`string`) Required.
+- `namespace` (`string`) Namespace for a namespaced kind. Omitted uses the
+  client default namespace.
+
+`plural` and `scope` (string) Both required together to identify the
+resource directly and skip discovery, for restricted RBAC or a new CRD.
+`scope` is `"namespaced"` or `"cluster"`.
+
+
+{opts} fields:
+- `resource_version` (`string`) Exact resource version to read.
+- `subresource` (`string`) `"status"` reads the status subresource.
+
+**Parameters:**
+
+- `{resource}` (`table`) Resource descriptor (see above).
+- `{name}` (`string`) Object name.
+- `{opts?}` (`table?`) Options (see above).
+
+**Returns:** (`table?`, `string?`) The object, or nil plus an error string.
+
+**Example:**
+
+```lua
+local deploy, err = client:get({ apiVersion = "apps/v1", kind = "Deployment" }, "web")
+```
+
+---
+
+### `Client:list()` {#Client-list}
+
+```lua
+Client:list({resource}, {opts?})
+```
+
+List resources. Requires `k8s`.
+
+{resource} fields are the same as `get`, except that `namespace = "*"`
+lists every namespace.
+
+{opts} fields:
+- `labels` (`string`) Label selector.
+- `fields` (`string`) Field selector.
+- `limit` (`integer`) Page size.
+- `continue_token` (`string`) Continue a previous list.
+- `resource_version` (`string`) Resource version to list at.
+
+**Parameters:**
+
+- `{resource}` (`table`) Resource descriptor.
+- `{opts?}` (`table?`) Options (see above).
+
+**Returns:** (`table?`, `string?`) The list object, or nil plus an error string.
+
+**Example:**
+
+```lua
+local pods, err = client:list({ apiVersion = "v1", kind = "Pod", namespace = "*" })
+```
+
+---
+
+### `Client:create()` {#Client-create}
+
+```lua
+Client:create({object}, {opts?})
+```
+
+Create a resource. Requires `k8s`.
+
+{object} needs `apiVersion`, `kind` and `metadata.name`. For a namespaced
+kind, a missing `metadata.namespace` is filled from the resolved namespace.
+
+{opts} fields:
+- `dry_run` (`boolean`) Ask the server to validate without persisting
+  (default false).
+
+**Parameters:**
+
+- `{object}` (`table`) Resource object.
+- `{opts?}` (`table?`) Options (see above).
+
+**Returns:** (`table?`, `string?`) The created object, or nil plus an error string.
+
+**Example:**
+
+```lua
+local pod = { apiVersion = "v1", kind = "Pod", metadata = { name = "web" }, spec = {} }
+local created, err = client:create(pod, { dry_run = true })
+```
+
+---
+
+### `Client:replace()` {#Client-replace}
+
+```lua
+Client:replace({object}, {opts?})
+```
+
+Replace a resource. Requires `k8s`.
+
+{object} needs `apiVersion`, `kind`, `metadata.name` and the
+`metadata.resourceVersion` the server expects. For a namespaced kind, a
+missing `metadata.namespace` is filled from the resolved namespace.
+
+{opts} fields:
+- `dry_run` (`boolean`) Ask the server to validate without persisting
+  (default false).
+- `subresource` (`string`) `"status"` replaces the status subresource.
+
+**Parameters:**
+
+- `{object}` (`table`) Resource object.
+- `{opts?}` (`table?`) Options (see above).
+
+**Returns:** (`table?`, `string?`) The replaced object, or nil plus an error string.
+
+**Example:**
+
+```lua
+local updated, err = client:replace(obj, { subresource = "status" })
+```
+
+---
+
+### `Client:patch()` {#Client-patch}
+
+```lua
+Client:patch({resource}, {name}, {patch}, {opts?})
+```
+
+Patch a resource. Requires `k8s`.
+
+{patch} is converted from a Lua table to JSON. Use an object for merge and
+strategic patches and an array of operations for a JSON patch.
+
+{opts} fields:
+- `type` (`string`) `"merge"`, `"strategic"` or `"json"` (default `"merge"`).
+- `dry_run` (`boolean`) Ask the server to validate without persisting
+  (default false).
+- `field_manager` (`string`) Field manager, default the client's.
+- `subresource` (`string`) `"status"` patches the status subresource.
+
+**Parameters:**
+
+- `{resource}` (`table`) Resource descriptor.
+- `{name}` (`string`) Object name.
+- `{patch}` (`table`) Patch body.
+- `{opts?}` (`table?`) Options (see above).
+
+**Returns:** (`table?`, `string?`) The patched object, or nil plus an error string.
+
+**Example:**
+
+```lua
+local scaled, err = client:patch(
+  { apiVersion = "apps/v1", kind = "Deployment" },
+  "web",
+  { spec = { replicas = 3 } }
+)
+```
+
+---
+
+### `Client:apply()` {#Client-apply}
+
+```lua
+Client:apply({object}, {opts?})
+```
+
+Apply a resource with server-side apply. Requires `k8s`.
+
+{object} needs `apiVersion`, `kind` and `metadata.name`. For a namespaced
+kind, a missing `metadata.namespace` is filled from the resolved namespace.
+
+{opts} fields:
+- `force` (`boolean`) Force ownership on conflicts (default false).
+- `dry_run` (`boolean`) Ask the server to validate without persisting
+  (default false).
+- `field_manager` (`string`) Field manager, default the client's.
+
+**Parameters:**
+
+- `{object}` (`table`) Resource object.
+- `{opts?}` (`table?`) Options (see above).
+
+**Returns:** (`table?`, `string?`) The applied object, or nil plus an error string.
+
+**Example:**
+
+```lua
+local applied, err = client:apply({
+  apiVersion = "v1",
+  kind = "ConfigMap",
+  metadata = { name = "cfg" },
+  data = { mode = "prod" },
+}, { force = true })
+```
+
+---
+
+### `Client:delete()` {#Client-delete}
+
+```lua
+Client:delete({resource}, {name}, {opts?})
+```
+
+Delete a resource. Requires `k8s`.
+
+{opts} fields:
+- `dry_run` (`boolean`) Ask the server to validate without deleting
+  (default false).
+- `grace_period_seconds` (`integer`) Grace period before deletion.
+- `propagation_policy` (`string`) `"Background"`, `"Foreground"` or
+  `"Orphan"`.
+- `ignore_not_found` (`boolean`) Turn a 404 into `(true, nil)` (default
+  false).
+
+**Parameters:**
+
+- `{resource}` (`table`) Resource descriptor.
+- `{name}` (`string`) Object name.
+- `{opts?}` (`table?`) Options (see above).
+
+**Returns:** (`table|boolean?`, `string?`) The deleted object or Status table, `true` for an ignored 404, or nil plus an error string.
+
+**Example:**
+
+```lua
+local deleted, err = client:delete(
+  { apiVersion = "apps/v1", kind = "Deployment" },
+  "web",
+  { propagation_policy = "Foreground" }
+)
+```
+
+---
+
+### `Client:watch()` {#Client-watch}
+
+```lua
+Client:watch({resource}, {opts?})
+```
+
+Watch resources. Requires `k8s`.
+
+The server may end a watch on timeout, log compaction or a dropped
+connection. Re-watch with the last seen `metadata.resourceVersion` when
+`next()` returns `nil, nil` or an error.
+
+{resource} fields are the same as `get`, except that `namespace = "*"`
+watches every namespace.
+
+{opts} fields:
+- `labels` (`string`) Label selector.
+- `fields` (`string`) Field selector.
+- `resource_version` (`string`) Resource version to start at (default `"0"`).
+- `timeout_seconds` (`integer`) Server-side watch timeout.
+
+**Parameters:**
+
+- `{resource}` (`table`) Resource descriptor.
+- `{opts?}` (`table?`) Options (see above).
+
+**Returns:** ([`nigiri.k8s.Watch?`](#nigiri-k8s-Watch), `string?`) The watch handle, or nil plus an error string.
+
+**Example:**
+
+```lua
+local watch, err = client:watch({ apiVersion = "v1", kind = "Pod" }, { labels = "app=web" })
+if not watch then return nil, err end
+while true do
+  local event, err = watch:next()
+  if err then break end
+  if not event then break end
+  print(event.type, event.object.metadata.name)
+end
+watch:close()
+```
+
+---
+
+### `Client:logs()` {#Client-logs}
+
+```lua
+Client:logs({name}, {opts?})
+```
+
+Stream logs from a pod. Requires `k8s`.
+
+Pod logs only. A cancelled Lua task drops the in-flight read. The stream
+ends cleanly with `nil, nil` at EOF.
+
+{opts} fields:
+- `namespace` (`string`) Pod namespace, default the client's.
+- `container` (`string`) Container name.
+- `follow` (`boolean`) Follow the stream (default false).
+- `previous` (`boolean`) Return the previous container's logs.
+- `timestamps` (`boolean`) Prefix lines with timestamps.
+- `tail_lines` (`integer`) Number of lines from the end.
+- `since_seconds` (`integer`) Only logs newer than this many seconds.
+- `limit_bytes` (`integer`) Maximum bytes to return.
+
+**Parameters:**
+
+- `{name}` (`string`) Pod name.
+- `{opts?}` (`table?`) Options (see above).
+
+**Returns:** ([`nigiri.k8s.LogStream?`](#nigiri-k8s-LogStream), `string?`) The log stream, or nil plus an error string.
+
+**Example:**
+
+```lua
+local stream, err = client:logs("web-0", { container = "app", follow = true })
+if not stream then return nil, err end
+while true do
+  local line, err = stream:next()
+  if err then break end
+  if not line then break end
+  print(line)
+end
+stream:close()
+```
+
+
+## nigiri.k8s.Watch {#nigiri-k8s-Watch}
+
+A watch stream from `nigiri.k8s.Client:watch`.
+
+The server can end a watch on timeout, log compaction or a dropped
+connection. Re-watch with the last seen `metadata.resourceVersion` when
+`next()` answers `nil, nil` or an error. Dropping the handle also drops
+the stream.
+
+---
+
+### `Watch:next()` {#Watch-next}
+
+```lua
+Watch:next()
+```
+
+Read the next event from the watch. Requires `k8s`.
+
+The event table has `type` (`"added"`, `"modified"`, `"deleted"` or
+`"bookmark"`) and `object`. A clean end of stream answers `nil, nil`, and a
+Kubernetes `ERROR` event or stream error answers `nil` plus an error string.
+
+**Returns:** (`table?`, `string?`) The event, or nil at the end of the stream, or nil plus an error string.
+
+**Example:**
+
+```lua
+local event, err = watch:next()
+if err then return nil, err end
+if not event then return nil end
+print(event.type)
+```
+
+---
+
+### `Watch:close()` {#Watch-close}
+
+```lua
+Watch:close()
+```
+
+Close the watch and drop its stream. Extra calls do nothing.
+
+
+## nigiri.k8s.LogStream {#nigiri-k8s-LogStream}
+
+A pod log stream from `nigiri.k8s.Client:logs`.
+
+Dropping the handle on garbage collection drops the reader.
+
+---
+
+### `LogStream:next()` {#LogStream-next}
+
+```lua
+LogStream:next()
+```
+
+Read the next line from the log stream. Requires `k8s`.
+
+The trailing newline is removed. End of stream answers `nil, nil`, and a
+read error answers `nil` plus an error string.
+
+**Returns:** (`string?`, `string?`) The line, or nil at EOF, or nil plus an error string.
+
+**Example:**
+
+```lua
+local line, err = stream:next()
+if err then return nil, err end
+if not line then return nil end
+print(line)
+```
+
+---
+
+### `LogStream:close()` {#LogStream-close}
+
+```lua
+LogStream:close()
+```
+
+Close the log stream. Extra calls do nothing.
 
 
 ## nigiri.keymap {#nigiri-keymap}

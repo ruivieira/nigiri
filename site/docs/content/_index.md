@@ -30,6 +30,7 @@ The docs are sorted by what you came here to do:
     <a class="card" href="/docs/plugins/"><span class="card-title">Plugins</span><span class="card-desc">Add your own tools and commands in Lua, or let the agent write them.</span></a>
     <a class="card" href="/docs/database/"><span class="card-title">Database</span><span class="card-desc">Run SQL against SQLite databases from Lua plugins.</span></a>
     <a class="card" href="/docs/toon/"><span class="card-title">TOON</span><span class="card-desc">Convert JSON to TOON, a compact format for sending structured data to models.</span></a>
+    <a class="card" href="/docs/kubernetes/"><span class="card-title">Kubernetes</span><span class="card-desc">Talk to clusters from Lua plugins with generic Kubernetes primitives.</span></a>
     <a class="card" href="/docs/language-packs/"><span class="card-title">Language Packs</span><span class="card-desc">Teach the index tool a new language with a Wasm grammar and a spec.</span></a>
     <a class="card" href="/docs/background-tasks/"><span class="card-title">Background Tasks</span><span class="card-desc">Press Ctrl+B to keep a build or subagent running while the agent carries on.</span></a>
     <a class="card" href="/docs/headless/"><span class="card-title">Headless Mode</span><span class="card-desc">--print for scripts and CI. Drop-in Claude Code compatible.</span></a>

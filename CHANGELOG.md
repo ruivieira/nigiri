@@ -10,6 +10,7 @@ Entries start at the maki fork (`maki-fork`). Upstream changes are synced from m
 
 - The `@` completion popup lists directory entries for scoped paths (`~`, `~/`, `./`, `../`, nested relative paths ending in `/` and absolute paths). It keeps the typed prefix, matches against the last segment, and accepts directories with a trailing `/` and no space, reopening the popup for the next segment. Unscoped queries keep the whole-tree `nigiri.fs.fuzzy_files` search.
 - The `zfork` built-in plugin adds `/zfork`, which forks the focused session into a new zellij pane: the copy runs as its own `nigiri --fork-session` process in the session's working directory, from the stored transcript, and the pane is named after the session's title. The plugin holds the `run`, `env` and `fs_read` permissions, and the commands reference lists it (#44).
+- The `nigiri.k8s` Lua API exposes generic Kubernetes primitives through the `kube` client: client setup from kubeconfig or in-cluster config, lazy discovery with explicit `plural` and `scope` bypass, get, list, create, replace, merge/strategic/JSON patch, server-side apply, delete, watch handles, and pod log streams. Every call requires the new `k8s` plugin permission, which also covers kubeconfig exec credential plugins, and the new Kubernetes guide documents the API.
 
 ## [0.0.3] - 2026-12-30
 

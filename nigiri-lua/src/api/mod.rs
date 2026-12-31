@@ -12,6 +12,7 @@ pub(crate) mod fs;
 pub(crate) mod image;
 pub(crate) mod interpreter;
 pub(crate) mod json;
+pub(crate) mod k8s;
 pub(crate) mod keymap;
 pub(crate) mod log;
 pub(crate) mod memory;
@@ -107,6 +108,10 @@ pub(crate) fn create_nigiri_global(
     nigiri.set(
         "db",
         db::create_db_table(lua, permissions, reach.clone(), db)?,
+    )?;
+    nigiri.set(
+        "k8s",
+        k8s::create_k8s_table(lua, permissions, reach.clone())?,
     )?;
     nigiri.set(
         "treesitter",

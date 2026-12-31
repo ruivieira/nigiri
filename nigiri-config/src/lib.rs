@@ -261,6 +261,7 @@ pub enum Permission {
     FsRead,
     FsWrite,
     Net,
+    K8s,
     Run,
     Env,
     Agent,
@@ -298,6 +299,7 @@ impl Permission {
             Permission::FsRead => "fs_read",
             Permission::FsWrite => "fs_write",
             Permission::Net => "net",
+            Permission::K8s => "k8s",
             Permission::Run => "run",
             Permission::Env => "env",
             Permission::Agent => "agent",
@@ -318,6 +320,9 @@ impl Permission {
             }
             Permission::FsWrite => "creating, changing, and removing files",
             Permission::Net => "outbound network requests",
+            Permission::K8s => {
+                "accessing Kubernetes clusters: reading and changing resources, watching them, and streaming pod logs"
+            }
             Permission::Run => "starting processes",
             Permission::Env => "reading the process environment, where secrets live",
             Permission::Agent => {

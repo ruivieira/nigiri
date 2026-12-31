@@ -311,6 +311,10 @@ The list also covers the `base_url` of any [provider the plugin registers](/docs
 
 `nigiri.net.connect` opens raw TCP and only reaches hosts in `net_hosts`, so `net = true` alone is not enough for it. A loopback or LAN address also needs [`net.allowed_private_hosts`](#network-addresses).
 
+### Kubernetes
+
+`k8s = true` lets a plugin create a `nigiri.k8s` client and call Kubernetes APIs. The permission covers cluster credentials, including exec credential plugins the kubeconfig configures. Kubernetes calls go to the API server named in the kubeconfig, so they are not governed by `net_hosts` or the [`nigiri.net` SSRF guard](#network-addresses). See [Kubernetes](/docs/kubernetes/).
+
 ## Network Addresses
 
 `webfetch`, `websearch` and plugins that call `nigiri.net` cannot reach private, loopback or link-local addresses, even through a redirect. The model picks these URLs, so a page it reads could otherwise talk it into fetching `http://169.254.169.254/` or an admin panel on your LAN.

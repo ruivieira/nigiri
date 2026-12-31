@@ -122,6 +122,9 @@ declare nigiri: {
     to_toon: @checked (str: string) -> (string?, string?),
     schema_validator: @checked (schema: any) -> (any, string?),
   },
+  k8s: {
+    client: @checked (opts: any) -> (any, string?),
+  },
   keymap: {
     set: @checked (mode: any, lhs: string, rhs: any, opts: any) -> (),
     del: @checked (mode: any, lhs: string, opts: any) -> (),
