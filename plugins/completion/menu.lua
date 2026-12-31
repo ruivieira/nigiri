@@ -172,15 +172,21 @@ function M.accept()
     return M.close()
   end
   M.close()
+  local token = generation
   local start = view.start
   local insert = choice.insert
+  local reopen = false
   if choice.directory then
     if insert:sub(-1) ~= "/" then
       insert = insert .. "/"
     end
-    -- Leave the `@` in place so the popup can reopen on the same mention for
-    -- the next segment.
-    start = start + 1
+    if not insert:find("%s") then
+      -- Leave the `@` in place so the popup can reopen on the same mention
+      -- for the next segment. A space ends a mention, so a path with
+      -- whitespace is inserted as a final path instead.
+      start = start + 1
+      reopen = true
+    end
   else
     insert = insert .. " "
   end
@@ -195,11 +201,15 @@ function M.accept()
     nigiri.ui.flash(EDIT_REFUSED .. tostring(err))
     return
   end
-  if choice.directory then
-    local st = nigiri.ui.input()
-    if st then
-      M.refresh(st)
-    end
+  if not reopen or generation ~= token then
+    return
+  end
+  local st = nigiri.ui.input()
+  if generation ~= token then
+    return
+  end
+  if st then
+    M.refresh(st)
   end
 end
 

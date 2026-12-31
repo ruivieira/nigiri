@@ -1104,6 +1104,63 @@ case("a_refused_directory_edit_does_not_reopen", function()
   eq(#h.dir_paths, 1, "the next directory is not listed")
 end)
 
+case("a_close_during_the_directory_edit_keeps_the_popup_closed", function()
+  local h = harness(function(hh)
+    hh.session_cwd = "/repo"
+    hh.dir_entries = { { "src", "directory" } }
+    hh.input = mention("./")
+    Menu.refresh(hh.input)
+    local edit = nigiri.ui.input_edit
+    nigiri.ui.input_edit = function(asked)
+      local done = edit(asked)
+      Menu.close()
+      return done
+    end
+    Menu.accept()
+    eq(Menu.session_id(), nil, "the later close wins over the reopen")
+  end)
+  eq(h.input_calls, 0, "no input is read after the later close")
+  eq(#h.dir_paths, 1, "the next directory is not listed")
+end)
+
+case("a_close_during_the_input_read_keeps_the_popup_closed", function()
+  local h = harness(function(hh)
+    hh.session_cwd = "/repo"
+    hh.dir_entries = { { "src", "directory" } }
+    hh.dirs["/repo/./src/"] = { { "app.lua", "file" } }
+    hh.input = mention("./")
+    Menu.refresh(hh.input)
+    local read = nigiri.ui.input
+    nigiri.ui.input = function()
+      local st = read()
+      Menu.close()
+      return st
+    end
+    Menu.accept()
+    eq(Menu.session_id(), nil, "the later close wins over the reopen")
+  end)
+  eq(h.input_calls, 1, "the current input was read once")
+  eq(#h.dir_paths, 1, "the next directory is not listed")
+end)
+
+case("accepting_a_directory_with_whitespace_inserts_a_final_path", function()
+  local h = harness(function(hh)
+    hh.session_cwd = "/repo"
+    hh.dir_entries = { { "My Notes", "directory" } }
+    hh.input = mention("./")
+    Menu.refresh(hh.input)
+    eq(row(hh, 1), " ./My Notes/")
+    Menu.accept()
+    eq(Menu.session_id(), nil, "a space ends the mention, so the popup stays closed")
+  end)
+  eq(#h.edits, 1)
+  eq(h.edits[1].text, "./My Notes/", "the path is inserted without the trigger")
+  eq(h.edits[1].start, 8, "the edit replaces the whole mention including the `@`")
+  eq(h.input.text, "explain ./My Notes/")
+  eq(h.input_calls, 0, "nothing is read back when the popup cannot reopen")
+  eq(#h.dir_paths, 1, "the next directory is not listed")
+end)
+
 case("an_unscoped_relative_query_still_searches_the_whole_tree", function()
   local h = harness(function(hh)
     hh.session_cwd = "/repo"
