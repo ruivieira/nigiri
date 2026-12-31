@@ -2,6 +2,7 @@
 -- and the edit that accepts a row.
 
 local ListPicker = require("@nigiri/list_picker")
+local Paths = require("paths")
 local Sources = require("sources")
 local Trigger = require("trigger")
 
@@ -171,15 +172,50 @@ function M.accept()
     return M.close()
   end
   M.close()
+  local token = generation
+  local start = view.start
+  local insert = choice.insert
+  local reopen = false
+  if choice.directory then
+    if insert:sub(-1) ~= "/" then
+      insert = insert .. "/"
+    end
+    if not insert:find("%s") then
+      -- Leave the `@` in place so the popup can reopen on the same mention
+      -- for the next segment. A space ends a mention, so a path with
+      -- whitespace is inserted as a final path instead.
+      start = start + 1
+      reopen = true
+    end
+  else
+    insert = insert .. " "
+  end
+  -- An accepted path can begin with `/` or `!`. If it opens the input, the
+  -- text would read as a slash command or a shell line, so keep the trigger
+  -- that put the mention there.
+  if not reopen and insert:match("^[/!]") and view.st.text:sub(1, start):match("^%s*$") then
+    start = start + 1
+  end
   local edited, err = nigiri.ui.input_edit({
-    start = view.start,
+    start = start,
     stop = choice.st.cursor,
-    text = choice.insert .. " ",
+    text = insert,
     version = choice.st.version,
     session_id = choice.st.session_id,
   })
   if not edited then
     nigiri.ui.flash(EDIT_REFUSED .. tostring(err))
+    return
+  end
+  if not reopen or generation ~= token then
+    return
+  end
+  local st = nigiri.ui.input()
+  if generation ~= token then
+    return
+  end
+  if st then
+    M.refresh(st)
   end
 end
 
@@ -561,6 +597,33 @@ function M.refresh(st)
     if not stale() then
       unwatch()
     end
+    return
+  end
+
+  local scope = Paths.split(query)
+  if scope then
+    if stale() then
+      return
+    end
+    -- No walk behind a directory listing, so a wait left over from the last
+    -- whole-tree query is no longer this popup's to hold.
+    unwatch()
+    local home = nil
+    if scope.display:sub(1, 2) == "~/" then
+      home = nigiri.uv.os_homedir()
+    end
+    local dir = Paths.resolve(scope, root, home)
+    local entries = nil
+    if dir then
+      entries = nigiri.fs.dir(dir)
+    end
+    if stale() then
+      return
+    end
+    view.ranking = false
+    view.walking = false
+    view.files = ranked_for(Sources.file_rows(Paths.rows(scope, entries or {}, opts.max_items)), st)
+    paint(view)
     return
   end
 

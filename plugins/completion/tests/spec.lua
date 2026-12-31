@@ -1,5 +1,6 @@
 local Events = require("events")
 local Menu = require("menu")
+local Paths = require("paths")
 local Sources = require("sources")
 local Trigger = require("trigger")
 local th = require("@nigiri/test_helpers")
@@ -100,12 +101,16 @@ local HOST_GONE = "the host went away"
 -- turns.
 --
 -- `h.input` is the chat input as the host last reported it, which a case
--- passes to `Menu.refresh` the way `InputChanged` does. `h.found` is the
--- index's answer. `h.before_rank` runs inside the ranking round-trip, which is
--- where a close lands in the race the menu is written against. `h.on_close`
--- runs inside `win:close`, which is how a case makes teardown fail. `h.edits`,
--- `h.rows`, `h.bound`, `h.focus`, `h.opens`, `h.closes`, `h.flashes`,
--- `h.subscriptions` and `h.warnings` are what the menu did.
+-- passes to `Menu.refresh` the way `InputChanged` does, and `h.input_edit`
+-- updates it the way the host applies an edit. `h.found` is the index's
+-- answer, and `h.dir_entries`, `h.dirs` (by resolved path) and `h.dir_fail`
+-- are what `nigiri.fs.dir` answers. `h.home` is the home directory.
+-- `h.before_rank` runs inside the ranking round-trip, which is where a close
+-- lands in the race the menu is written against. `h.on_close` runs inside
+-- `win:close`, which is how a case makes teardown fail. `h.edits`, `h.rows`,
+-- `h.bound`, `h.focus`, `h.opens`, `h.closes`, `h.flashes`, `h.dir_calls`,
+-- `h.dir_paths`, `h.fuzzy_calls`, `h.homedir_calls`, `h.subscriptions` and
+-- `h.warnings` are what the menu did.
 --
 -- A case presses a binding in `h.bound` the way the host does while the
 -- popup is on screen.
@@ -127,6 +132,8 @@ local function harness(body)
     terminal_size = nigiri.ui.terminal_size,
     flash = nigiri.ui.flash,
     fuzzy_files = nigiri.fs.fuzzy_files,
+    fs_dir = nigiri.fs.dir,
+    os_homedir = nigiri.uv.os_homedir,
     session = nigiri.session.read,
     run = nigiri.async.run,
     create_autocmd = nigiri.api.create_autocmd,
@@ -157,6 +164,16 @@ local function harness(body)
     -- the event payload already carries what it would answer.
     input_calls = 0,
     session_reads = 0,
+    -- Directory listings and whole-tree rankings asked for.
+    dir_calls = 0,
+    dir_paths = {},
+    fuzzy_calls = 0,
+    homedir_calls = 0,
+    dir_entries = {},
+    dirs = {},
+    dir_fail = {},
+    home = "/home/rui",
+    session_cwd = ".",
     -- Refreshes handed off and not run yet; see `h.defer`.
     pending = {},
     -- Deadlines armed and not run yet; see `h.fire_timers`.
@@ -191,7 +208,10 @@ local function harness(body)
     if h.refuse_edit then
       return nil, h.refuse_edit
     end
-    return { version = edit.version + 1, cursor = edit.start + #edit.text }
+    local text = h.input.text:sub(1, edit.start) .. edit.text .. h.input.text:sub(edit.stop + 1)
+    local cursor = edit.start + #edit.text
+    h.input = { text = text, cursor = cursor, version = edit.version + 1, session_id = edit.session_id }
+    return { version = edit.version + 1, cursor = cursor }
   end
   nigiri.ui.buf = function()
     return {
@@ -224,6 +244,7 @@ local function harness(body)
   -- without them matched nothing.
   nigiri.fs.fuzzy_files = function(rank_opts)
     h.rank_opts = rank_opts
+    h.fuzzy_calls = h.fuzzy_calls + 1
     if h.before_rank then
       h.before_rank()
     end
@@ -232,9 +253,24 @@ local function harness(body)
     end
     return h.found
   end
+  nigiri.fs.dir = function(path)
+    h.dir_calls = h.dir_calls + 1
+    h.dir_paths[#h.dir_paths + 1] = path
+    if h.dir_fail == true or h.dir_fail[path] then
+      return nil, "cannot read " .. path
+    end
+    if h.dirs[path] then
+      return h.dirs[path]
+    end
+    return h.dir_entries
+  end
+  nigiri.uv.os_homedir = function()
+    h.homedir_calls = h.homedir_calls + 1
+    return h.home
+  end
   nigiri.session.read = function()
     h.session_reads = h.session_reads + 1
-    return { cwd = "." }
+    return { cwd = h.session_cwd }
   end
   -- The menu hands its round-trips off so autocmd dispatch does not wait on
   -- them. Running them here keeps the cases synchronous, unless the case is
@@ -279,6 +315,7 @@ local function harness(body)
   nigiri.ui.buf, nigiri.ui.open_win = saved.buf, saved.open_win
   nigiri.ui.terminal_size, nigiri.ui.flash = saved.terminal_size, saved.flash
   nigiri.fs.fuzzy_files = saved.fuzzy_files
+  nigiri.fs.dir, nigiri.uv.os_homedir = saved.fs_dir, saved.os_homedir
   nigiri.session.read, nigiri.async.run = saved.session, saved.run
   nigiri.api.create_autocmd, nigiri.api.del_autocmd = saved.create_autocmd, saved.del_autocmd
   nigiri.defer_fn = saved.defer_fn
@@ -865,6 +902,319 @@ case("events_close_a_popup_when_the_input_goes_off_screen", function()
     Events.session_status_changed({ focused = true, status = "needs_input" })
     eq(Menu.session_id(), nil)
   end)
+end)
+
+-- ------------------------------------------------------- path scopes
+
+local function mention(query)
+  local text = "explain @" .. query
+  return { text = text, cursor = #text, version = 1, session_id = SESSION }
+end
+
+case("paths_split_and_resolve_the_scoped_queries", function()
+  local function split(query)
+    local scope = Paths.split(query)
+    assert(scope, query .. " opens a scope")
+    return scope
+  end
+  local scope = split("~")
+  eq(scope.display, "~/")
+  eq(scope.name, "")
+  scope = split("~/")
+  eq(scope.display, "~/")
+  eq(scope.name, "")
+  scope = split("~/Dev/ma")
+  eq(scope.display, "~/Dev/")
+  eq(scope.name, "ma")
+  scope = split("./")
+  eq(scope.display, "./")
+  eq(scope.name, "")
+  scope = split("../")
+  eq(scope.display, "../")
+  eq(scope.name, "")
+  scope = split("../../src/")
+  eq(scope.display, "../../src/")
+  eq(scope.name, "")
+  scope = split("src/app/")
+  eq(scope.display, "src/app/")
+  eq(scope.name, "")
+  scope = split("/etc/")
+  eq(scope.display, "/etc/")
+  eq(scope.name, "")
+  eq(Paths.split("foo"), nil, "a bare name stays a whole-tree search")
+  eq(Paths.split("src/ma"), nil, "a relative path without a scope keeps the index search")
+
+  eq(Paths.resolve(split("~"), "/repo", "/home/rui"), "/home/rui/")
+  eq(Paths.resolve(split("~/Dev/ma"), "/repo", "/home/rui"), "/home/rui/Dev/")
+  eq(Paths.resolve(split("~/Dev/ma"), "/repo", nil), nil, "no home means no directory")
+  eq(Paths.resolve(split("./"), "/repo", "/home/rui"), "/repo/./")
+  eq(Paths.resolve(split("../"), "/repo", nil), "/repo/../")
+  eq(Paths.resolve(split("../../src/"), "/repo", nil), "/repo/../../src/")
+  eq(Paths.resolve(split("src/app/"), "/repo", nil), "/repo/src/app/")
+  eq(Paths.resolve(split("/etc/"), "/repo", nil), "/etc/", "an absolute path stays absolute")
+end)
+
+case("scoped_rows_keep_the_prefix_skip_git_and_put_directories_first", function()
+  local entries = {
+    { "foo", "directory" },
+    { "bar", "file" },
+    { ".git", "directory" },
+  }
+  for _, query in ipairs({ "./", "../", "~/", "/", "/etc/" }) do
+    local rows = Paths.rows(Paths.split(query), entries, 10)
+    eq(#rows, 2, query .. " skips .git")
+    eq(rows[1].path, query .. "foo/", query .. " keeps the typed prefix and adds the slash")
+    eq(rows[1].is_dir, true, query .. " puts directories first")
+    eq(#rows[1].highlights, 0)
+    eq(rows[2].path, query .. "bar", query .. " keeps the typed prefix for files")
+    eq(rows[2].is_dir, false)
+  end
+  eq(#Paths.rows(Paths.split("./"), entries, 1), 1, "the limit caps an unfiltered list")
+end)
+
+case("scoped_rows_match_the_last_segment_and_shift_the_highlights", function()
+  local entries = {
+    { "main.rs", "file" },
+    { "lib", "directory" },
+    { ".git", "directory" },
+  }
+  for _, query in ipairs({ "./ma", "../ma", "~/ma", "/etc/ma" }) do
+    local scope = Paths.split(query)
+    local rows = Paths.rows(scope, entries, 10)
+    eq(#rows, 1, query .. " finds main.rs only")
+    eq(rows[1].path, scope.display .. "main.rs")
+    eq(rows[1].is_dir, false)
+    eq(#rows[1].highlights, 1)
+    eq(rows[1].highlights[1][1], #scope.display + 1)
+    eq(rows[1].highlights[1][2], #scope.display + 2)
+  end
+end)
+
+case("a_scoped_mention_lists_the_directory_without_the_index", function()
+  local h = harness(function(hh)
+    hh.session_cwd = "/repo"
+    hh.dir_entries = {
+      { "main.rs", "file" },
+      { "app", "directory" },
+      { ".git", "directory" },
+    }
+    hh.input = mention("./ma")
+    Menu.refresh(hh.input)
+    eq(row(hh, 1), " ./main.rs", "the row keeps the typed prefix")
+    eq(styled(hh, 1), "[ :selected][./:selected][ma:match_selected][in.rs:selected]")
+  end)
+  eq(h.dir_calls, 1)
+  eq(h.dir_paths[1], "/repo/./", "the directory resolves from the session cwd")
+  eq(h.fuzzy_calls, 0, "a scoped list does not search the whole tree")
+  eq(h.homedir_calls, 0, "no home lookup for a relative scope")
+end)
+
+case("a_home_scope_lists_the_home_directory", function()
+  local h = harness(function(hh)
+    hh.session_cwd = "/repo"
+    hh.home = "/home/rui"
+    hh.dir_entries = { { "notes.md", "file" } }
+    hh.input = mention("~/")
+    Menu.refresh(hh.input)
+    eq(row(hh, 1), " ~/notes.md")
+  end)
+  eq(h.homedir_calls, 1, "the home directory is looked up for a ~ scope")
+  eq(h.dir_paths[1], "/home/rui/", "the scope resolves under home")
+  eq(h.fuzzy_calls, 0)
+end)
+
+case("a_missing_scoped_directory_shows_no_matches_and_does_not_hold_enter", function()
+  local h = harness(function(hh)
+    hh.session_cwd = "/repo"
+    hh.dir_fail = true
+    hh.input = mention("./missing/")
+    Menu.refresh(hh.input)
+    eq(row(hh, 1), " " .. NO_MATCHES)
+    eq(#hh.timers, 0, "no walk deadline is armed")
+    hh.bound["<CR>"]({ key = "<CR>" })
+    eq(Menu.session_id(), nil, "Enter closes the empty popup")
+  end)
+  eq(h.dir_calls, 1)
+  eq(h.fuzzy_calls, 0)
+  eq(h.subscriptions, 0)
+  eq(#h.edits, 0)
+end)
+
+case("accepting_a_directory_inserts_no_space_and_reopens_for_the_next_segment", function()
+  local h = harness(function(hh)
+    hh.session_cwd = "/repo"
+    hh.dir_entries = {
+      { "main.rs", "file" },
+      { "src", "directory" },
+    }
+    hh.dirs["/repo/./src/"] = { { "app.lua", "file" } }
+    hh.input = mention("./")
+    Menu.refresh(hh.input)
+    eq(row(hh, 1), " ./src/")
+    Menu.accept()
+    eq(Menu.session_id(), SESSION, "the popup reopened for the next segment")
+    eq(row(hh, 1), " ./src/app.lua")
+  end)
+  eq(#h.edits, 1)
+  eq(h.edits[1].text, "./src/", "no space after a directory")
+  eq(h.edits[1].start, 9, "the edit starts after the `@`, which stays")
+  eq(h.edits[1].stop, 11)
+  eq(h.input.text, "explain @./src/", "the directory replaced the query")
+  eq(h.input.cursor, 15, "the cursor stays after the slash")
+  eq(h.input_calls, 1, "the reopen reads the edited input once")
+  eq(#h.dir_paths, 2)
+  eq(h.dir_paths[1], "/repo/./")
+  eq(h.dir_paths[2], "/repo/./src/")
+  eq(h.fuzzy_calls, 0)
+end)
+
+case("accepting_a_file_still_adds_a_space_and_does_not_reopen", function()
+  local h = harness(function(hh)
+    hh.session_cwd = "/repo"
+    hh.dir_entries = {
+      { "main.rs", "file" },
+      { "src", "directory" },
+    }
+    hh.input = mention("./main")
+    Menu.refresh(hh.input)
+    eq(row(hh, 1), " ./main.rs")
+    Menu.accept()
+    eq(Menu.session_id(), nil, "a file closes the popup")
+  end)
+  eq(#h.edits, 1)
+  eq(h.edits[1].text, "./main.rs ", "files keep the trailing space")
+  eq(h.input.text, "explain ./main.rs ")
+  eq(h.input_calls, 0, "nothing is read back after a file")
+  eq(#h.dir_paths, 1)
+end)
+
+case("a_refused_directory_edit_does_not_reopen", function()
+  local h = harness(function(hh)
+    hh.session_cwd = "/repo"
+    hh.dir_entries = { { "src", "directory" } }
+    hh.input = mention("./")
+    Menu.refresh(hh.input)
+    hh.refuse_edit = "input changed"
+    Menu.accept()
+    eq(Menu.session_id(), nil, "the popup stays closed")
+  end)
+  eq(#h.edits, 1)
+  eq(#h.flashes, 1)
+  eq(h.input_calls, 0, "a failed edit is not read back")
+  eq(#h.dir_paths, 1, "the next directory is not listed")
+end)
+
+case("a_close_during_the_directory_edit_keeps_the_popup_closed", function()
+  local h = harness(function(hh)
+    hh.session_cwd = "/repo"
+    hh.dir_entries = { { "src", "directory" } }
+    hh.input = mention("./")
+    Menu.refresh(hh.input)
+    local edit = nigiri.ui.input_edit
+    nigiri.ui.input_edit = function(asked)
+      local done = edit(asked)
+      Menu.close()
+      return done
+    end
+    Menu.accept()
+    eq(Menu.session_id(), nil, "the later close wins over the reopen")
+  end)
+  eq(h.input_calls, 0, "no input is read after the later close")
+  eq(#h.dir_paths, 1, "the next directory is not listed")
+end)
+
+case("a_close_during_the_input_read_keeps_the_popup_closed", function()
+  local h = harness(function(hh)
+    hh.session_cwd = "/repo"
+    hh.dir_entries = { { "src", "directory" } }
+    hh.dirs["/repo/./src/"] = { { "app.lua", "file" } }
+    hh.input = mention("./")
+    Menu.refresh(hh.input)
+    local read = nigiri.ui.input
+    nigiri.ui.input = function()
+      local st = read()
+      Menu.close()
+      return st
+    end
+    Menu.accept()
+    eq(Menu.session_id(), nil, "the later close wins over the reopen")
+  end)
+  eq(h.input_calls, 1, "the current input was read once")
+  eq(#h.dir_paths, 1, "the next directory is not listed")
+end)
+
+case("accepting_a_directory_with_whitespace_inserts_a_final_path", function()
+  local h = harness(function(hh)
+    hh.session_cwd = "/repo"
+    hh.dir_entries = { { "My Notes", "directory" } }
+    hh.input = mention("./")
+    Menu.refresh(hh.input)
+    eq(row(hh, 1), " ./My Notes/")
+    Menu.accept()
+    eq(Menu.session_id(), nil, "a space ends the mention, so the popup stays closed")
+  end)
+  eq(#h.edits, 1)
+  eq(h.edits[1].text, "./My Notes/", "the path is inserted without the trigger")
+  eq(h.edits[1].start, 8, "the edit replaces the whole mention including the `@`")
+  eq(h.input.text, "explain ./My Notes/")
+  eq(h.input_calls, 0, "nothing is read back when the popup cannot reopen")
+  eq(#h.dir_paths, 1, "the next directory is not listed")
+end)
+
+case("accepting_a_root_file_at_the_start_keeps_the_trigger", function()
+  local h = harness(function(hh)
+    hh.dir_entries = { { "exit", "file" } }
+    hh.input = { text = "@/", cursor = 2, version = 1, session_id = SESSION }
+    Menu.refresh(hh.input)
+    eq(row(hh, 1), " /exit")
+    Menu.accept()
+    eq(Menu.session_id(), nil, "a file closes the popup")
+  end)
+  eq(#h.edits, 1)
+  eq(h.edits[1].start, 1, "the edit starts after the `@`, which stays")
+  eq(h.edits[1].text, "/exit ", "the path is inserted unchanged")
+  eq(h.input.text, "@/exit ", "the input no longer opens with `/`")
+end)
+
+case("accepting_a_spaced_root_directory_at_the_start_keeps_the_trigger", function()
+  local h = harness(function(hh)
+    hh.dir_entries = { { "My Notes", "directory" } }
+    hh.input = { text = "@/", cursor = 2, version = 1, session_id = SESSION }
+    Menu.refresh(hh.input)
+    eq(row(hh, 1), " /My Notes/")
+    Menu.accept()
+    eq(Menu.session_id(), nil, "a spaced directory ends the mention")
+  end)
+  eq(#h.edits, 1)
+  eq(h.edits[1].start, 1, "the edit starts after the `@`, which stays")
+  eq(h.edits[1].text, "/My Notes/")
+  eq(h.input.text, "@/My Notes/", "the input no longer opens with `/`")
+end)
+
+case("accepting_a_root_file_after_text_still_drops_the_trigger", function()
+  local h = harness(function(hh)
+    hh.dir_entries = { { "exit", "file" } }
+    hh.input = { text = "explain @/", cursor = 10, version = 1, session_id = SESSION }
+    Menu.refresh(hh.input)
+    eq(row(hh, 1), " /exit")
+    Menu.accept()
+  end)
+  eq(#h.edits, 1)
+  eq(h.edits[1].start, 8, "the whole mention is replaced")
+  eq(h.edits[1].text, "/exit ")
+  eq(h.input.text, "explain /exit ")
+end)
+
+case("an_unscoped_relative_query_still_searches_the_whole_tree", function()
+  local h = harness(function(hh)
+    hh.session_cwd = "/repo"
+    Menu.refresh(hh.input)
+    eq(row(hh, 1), " " .. MATCH)
+  end)
+  eq(h.fuzzy_calls, 1, "the index answered the unscoped query")
+  eq(h.rank_opts.query, "src/ma")
+  eq(h.dir_calls, 0, "no directory was listed")
+  eq(h.homedir_calls, 0)
 end)
 
 -- ------------------------------------------------------------ sources

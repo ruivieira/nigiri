@@ -8,6 +8,7 @@ Entries start at the maki fork (`maki-fork`). Upstream changes are synced from m
 
 #### Added
 
+- The `@` completion popup lists directory entries for scoped paths (`~`, `~/`, `./`, `../`, nested relative paths ending in `/` and absolute paths). It keeps the typed prefix, matches against the last segment, and accepts directories with a trailing `/` and no space, reopening the popup for the next segment. Unscoped queries keep the whole-tree `nigiri.fs.fuzzy_files` search.
 - The `zfork` built-in plugin adds `/zfork`, which forks the focused session into a new zellij pane: the copy runs as its own `nigiri --fork-session` process in the session's working directory, from the stored transcript, and the pane is named after the session's title. The plugin holds the `run`, `env` and `fs_read` permissions, and the commands reference lists it (#44).
 
 ## [0.0.3] - 2026-12-30

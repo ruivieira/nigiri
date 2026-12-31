@@ -219,7 +219,14 @@ end
 function Sources.file_rows(items)
   local rows = {}
   for i, item in ipairs(items) do
-    rows[i] = { label = item.path, insert = item.path, score = FILE_SCORE, highlights = item.highlights }
+    local directory = item.is_dir == true or item.path:sub(-1) == "/"
+    rows[i] = {
+      label = item.path,
+      insert = item.path,
+      score = FILE_SCORE,
+      highlights = item.highlights,
+      directory = directory,
+    }
   end
   return rows
 end
