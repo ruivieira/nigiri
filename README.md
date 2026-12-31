@@ -43,6 +43,10 @@ Lua plugins open SQLite databases through `nigiri.db`: file or `":memory:"` data
 
 Lua plugins convert JSON to [TOON](https://github.com/toon-format/spec/blob/main/SPEC.md), a compact format for structured data with fewer tokens, with `nigiri.json.to_toon(json_string)` returning a `(toon, err)` pair. Invalid JSON reports an error instead of throwing. See the [TOON documentation](https://ruivieira.dev/nigiri/docs/toon.html).
 
+#### Kubernetes
+
+Lua plugins read and change Kubernetes resources through `nigiri.k8s`, built on the `kube` client. A client comes from a kubeconfig (`KUBECONFIG`, `~/.kube/config` or an explicit path) or from in-cluster config, and resource methods take generic descriptors for any group, version and kind. `get`, `list`, `create`, `replace`, `patch`, `apply`, `delete`, `watch` and pod `logs` cover reading, writing, watching and streaming. Every call needs the `k8s` plugin permission, which also covers exec credential plugins configured in the kubeconfig. See the [Kubernetes documentation](https://ruivieira.dev/nigiri/docs/kubernetes.html) and the [Lua API reference](https://ruivieira.dev/nigiri/docs/lua-api.html#nigiri-k8s).
+
 #### Process runner
 
 `nigiri.fn.run(argv, opts)` runs a command from an argv list without a shell and waits for it to finish. It returns `{ ok, exit_code, stdout, stderr, truncated }`, plus `detail` on failure, or `nil` and an error when the process cannot start or times out. A shell string is rejected.

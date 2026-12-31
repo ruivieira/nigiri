@@ -180,6 +180,14 @@ Lua plugins can open SQLite databases and run SQL through
 `nigiri.db`. See [Database](/docs/database/) for handles,
 parameters, read-only access, backends and permissions.
 
+## Kubernetes
+
+Lua plugins talk to Kubernetes clusters through `nigiri.k8s`. See
+[Kubernetes](/docs/kubernetes/) for the guide and the [Lua API
+reference](/docs/lua-api/#nigiri-k8s) for signatures and options. The `k8s`
+permission in `plugin.toml` grants access to the API and to the exec
+credential helpers the kubeconfig configures.
+
 ## Development loop
 
 `/reload` rebuilds plugins and config in place, no restart needed. Until it
