@@ -1161,6 +1161,50 @@ case("accepting_a_directory_with_whitespace_inserts_a_final_path", function()
   eq(#h.dir_paths, 1, "the next directory is not listed")
 end)
 
+case("accepting_a_root_file_at_the_start_keeps_the_trigger", function()
+  local h = harness(function(hh)
+    hh.dir_entries = { { "exit", "file" } }
+    hh.input = { text = "@/", cursor = 2, version = 1, session_id = SESSION }
+    Menu.refresh(hh.input)
+    eq(row(hh, 1), " /exit")
+    Menu.accept()
+    eq(Menu.session_id(), nil, "a file closes the popup")
+  end)
+  eq(#h.edits, 1)
+  eq(h.edits[1].start, 1, "the edit starts after the `@`, which stays")
+  eq(h.edits[1].text, "/exit ", "the path is inserted unchanged")
+  eq(h.input.text, "@/exit ", "the input no longer opens with `/`")
+end)
+
+case("accepting_a_spaced_root_directory_at_the_start_keeps_the_trigger", function()
+  local h = harness(function(hh)
+    hh.dir_entries = { { "My Notes", "directory" } }
+    hh.input = { text = "@/", cursor = 2, version = 1, session_id = SESSION }
+    Menu.refresh(hh.input)
+    eq(row(hh, 1), " /My Notes/")
+    Menu.accept()
+    eq(Menu.session_id(), nil, "a spaced directory ends the mention")
+  end)
+  eq(#h.edits, 1)
+  eq(h.edits[1].start, 1, "the edit starts after the `@`, which stays")
+  eq(h.edits[1].text, "/My Notes/")
+  eq(h.input.text, "@/My Notes/", "the input no longer opens with `/`")
+end)
+
+case("accepting_a_root_file_after_text_still_drops_the_trigger", function()
+  local h = harness(function(hh)
+    hh.dir_entries = { { "exit", "file" } }
+    hh.input = { text = "explain @/", cursor = 10, version = 1, session_id = SESSION }
+    Menu.refresh(hh.input)
+    eq(row(hh, 1), " /exit")
+    Menu.accept()
+  end)
+  eq(#h.edits, 1)
+  eq(h.edits[1].start, 8, "the whole mention is replaced")
+  eq(h.edits[1].text, "/exit ")
+  eq(h.input.text, "explain /exit ")
+end)
+
 case("an_unscoped_relative_query_still_searches_the_whole_tree", function()
   local h = harness(function(hh)
     hh.session_cwd = "/repo"

@@ -190,6 +190,12 @@ function M.accept()
   else
     insert = insert .. " "
   end
+  -- An accepted path can begin with `/` or `!`. If it opens the input, the
+  -- text would read as a slash command or a shell line, so keep the trigger
+  -- that put the mention there.
+  if not reopen and insert:match("^[/!]") and view.st.text:sub(1, start):match("^%s*$") then
+    start = start + 1
+  end
   local edited, err = nigiri.ui.input_edit({
     start = start,
     stop = choice.st.cursor,
