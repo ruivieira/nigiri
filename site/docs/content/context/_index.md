@@ -131,6 +131,10 @@ Naming the file saves the agent a search, which costs a tool call and a few hund
 
 Keep typing to narrow the list. `Ctrl+N` and `Ctrl+P` move too, and a space ends the mention. While the agent is working, the first `Esc` closes the popup and the next one stops the turn.
 
+Start the path with `~/`, `./`, `../` or `/` to list one directory instead of searching the tree. `~` on its own lists your home directory. A path ending in `/` lists that directory too, so `../../`, nested relative paths such as `src/app/` and absolute paths such as `/etc/` work. The popup shows the immediate entries and matches what you type against the last segment.
+
+Accepting a directory inserts its path with a trailing `/` and keeps the popup open for the next segment. Accepting a file inserts the path and a space, and closes the popup.
+
 The inserted path is plain text in your message. Nothing is attached or read until the agent calls `read`.
 
 To turn the popup off, set this in `init.lua`:
