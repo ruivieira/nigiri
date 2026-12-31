@@ -456,10 +456,10 @@ mod tests {
     #[test]
     fn encode_quotes_ambiguous_strings() {
         let lua = lua_with_yaml();
-        let result: String = lua
+        let (encoded, decoded): (String, String) = lua
             .load(
                 r#"
-                local s = yaml.encode({
+                local values = {
                   truthy = "True",
                   yesno = "yes",
                   nullish = "NULL",
@@ -471,19 +471,56 @@ mod tests {
                   dash = "- x",
                   question = "? x",
                   hash = "a #b",
-                })
+                }
+                local s = yaml.encode(values)
                 local t = yaml.decode(s)
-                return type(t.truthy) .. ":" .. t.truthy .. "|" .. type(t.yesno)
-                  .. ":" .. t.yesno .. "|" .. type(t.date) .. ":" .. t.date
-                  .. "|" .. t.dash .. "|" .. t.question .. "|" .. t.hash
+                local parts = {}
+                for key, value in pairs(values) do
+                  parts[#parts + 1] = key .. "=" .. type(t[key]) .. ":" .. tostring(t[key])
+                end
+                table.sort(parts)
+                return s, table.concat(parts, "|")
                 "#,
             )
             .eval()
             .unwrap();
-        assert_eq!(
-            result,
-            "string:True|string:yes|string:2026-12-30|- x|? x|a #b"
-        );
+        let entries = [
+            ("truthy", "True"),
+            ("yesno", "yes"),
+            ("nullish", "NULL"),
+            ("tilde", "~"),
+            ("sci", "1e3"),
+            ("hex", "0x10"),
+            ("under", "1_000"),
+            ("date", "2026-12-30"),
+            ("dash", "- x"),
+            ("question", "? x"),
+            ("hash", "a #b"),
+        ];
+        for (key, value) in entries {
+            let prefix = format!("{key}:");
+            let line = encoded
+                .lines()
+                .find(|line| line.starts_with(&prefix))
+                .unwrap_or_else(|| panic!("missing {key} in {encoded:?}"));
+            let raw = line[prefix.len()..].trim();
+            assert!(
+                (raw.starts_with('"') && raw.ends_with('"'))
+                    || (raw.starts_with('\'') && raw.ends_with('\'')),
+                "{key} must be quoted, got {raw:?} in {encoded:?}"
+            );
+            assert_eq!(&raw[1..raw.len() - 1], value, "quoted {key} in {encoded:?}");
+        }
+        let expected: String = {
+            let mut sorted = entries.to_vec();
+            sorted.sort_by_key(|(key, _)| *key);
+            sorted
+                .iter()
+                .map(|(key, value)| format!("{key}=string:{value}"))
+                .collect::<Vec<_>>()
+                .join("|")
+        };
+        assert_eq!(decoded, expected);
     }
 
     #[test]
